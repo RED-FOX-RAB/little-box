@@ -2,6 +2,13 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
+    v: '0.9.15', date: '2026-11-29', title: 'Akıcılık Güncellemesi',
+    items: [
+      'Çok sayıda bina olduğunda oyunun kasması giderildi: yüzlerce binalı şehirlerde bile oyun akıcı.',
+      'Kalabalık ordularda da oyun daha akıcı.',
+    ],
+  },
+  {
     v: '0.9.14', date: '2026-11-29', title: 'Takılma Düzeltmesi, Bina Taşıma ve Barış Süresi',
     items: [
       'Birimlerin binalara, surlara, madenlere ve ağaçlara takılıp kalması düzeltildi; artık engelin etrafından dolaşıp hedefe varıyorlar.',
