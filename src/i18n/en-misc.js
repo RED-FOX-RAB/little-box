@@ -599,4 +599,17 @@ export default {
   'Kıyıya taşı: bir kısmı suda olmalı · Sol tık: taşı': 'Move to the shore: part of it must be in water · Left-click: move',
   'Sol tık: yeni konuma taşı': 'Left-click: move to new spot',
   '⛔ Buraya taşınamaz — boş bir alan seç': '⛔ Cannot move here — pick an empty area',
+
+  // peace time
+  'Barış Süresi': 'Peace Time',
+  'Barış:': 'Peace:',
+  'Barış ': 'Peace ',
+  'Yok': 'None',
+  '10 dk': '10 min',
+  '20 dk': '20 min',
+  '30 dk': '30 min',
+  '45 dk': '45 min',
+  'Bu süre bitene kadar kimse başka takımlara saldıramaz veya hasar veremez.': 'Until this timer runs out, no team can attack or damage another team.',
+  '🕊 Barış süresi devam ediyor — düşmana saldırılamaz.': '🕊 Peace time is active — cannot attack enemies.',
+  '⚔ Barış süresi sona erdi! Artık saldırılabilir.': '⚔ Peace time has ended! Fighting can begin.',
 };

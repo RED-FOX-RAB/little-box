@@ -556,6 +556,7 @@ html.theme3 {
 .theme3 .agebar { height: 3px; margin-top: 4px; background: rgba(255, 255, 255, .09); }
 .theme3 .agebar i, .theme3 .agepanel .obar i { background: linear-gradient(90deg, #b9832a, #ffe08a); }
 .theme3 .clock { padding: 0 6px; font-size: 15px; font-weight: 700; color: var(--ink); }
+.theme3 .peace-badge { padding: 3px 9px; margin-left: 4px; border-radius: 7px; font-size: 12.5px; font-weight: 700; color: var(--gold-hi); background: var(--t3-card); border: 1px solid var(--t3-card-edge); }
 
 /* small square buttons (top bar, idle villagers, town bell): dark card, gold icon */
 .theme3 .tbtn {

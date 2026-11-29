@@ -549,6 +549,7 @@ export class Input {
     }
     if (target) {
       if (target.owner >= 0 && target.owner !== this.me() && this.isEnemyOwner(target.owner)) {
+        if (game.isPeace?.()) { this.sfx('error'); app.ui?.hint?.('peace', tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), 'warn', 3); return; }
         if (game.cmdAttack(units, target.id, queue)) { r.addMarker(target.x, target.z, C_ATTACK); this.flash(target.id, C_ATTACK); this.sfx('command', 'attack'); }
         return;
       }
@@ -613,6 +614,10 @@ export class Input {
     const ok = (x, z, col) => { if (!silent) { r.addMarker(x, z, col); this.sfx('command'); } };
     if (target) {
       if (target.owner >= 0 && target.owner !== this.me() && this.isEnemyOwner(target.owner)) {
+        if (game.isPeace?.()) {
+          if (!silent) { this.sfx('error'); this.app.ui?.hint?.('peace', tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), 'warn', 3); }
+          return;
+        }
         const war = ships.filter(id => { const u = this.ent(id); return u && !['fishboat', 'transport'].includes(u.type); });
         if (war.length && game.cmdAttack(war, target.id, queue)) { ok(target.x, target.z, C_ATTACK); }
         const rest = ships.filter(id => !war.includes(id));

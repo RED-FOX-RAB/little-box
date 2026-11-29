@@ -75,6 +75,7 @@ const TILE_COL = [[79, 125, 58], [91, 74, 46], [201, 183, 122], [74, 163, 199], 
 const MM = 220;
 // map climates (view only, src/render/renderer.js CLIMATES); 'random' is picked from the map seed
 const CLIMATE_OPTS = [['random', tr('Rastgele')], ['temperate', tr('Ilıman')], ['spring', tr('İlkbahar')], ['autumn', tr('Sonbahar')], ['winter', tr('Kış')], ['arid', tr('Kurak')]];
+const PEACE_UI_OPTS = [[0, tr('Yok')], [10, tr('10 dk')], [20, tr('20 dk')], [30, tr('30 dk')], [45, tr('45 dk')]];
 const FLARE_MS = 7000;
 const CARD_GUARD_MS = 350;   // after the command card switches page, clicks / hover on it wait this long
 const ATTACK_TEXT = 'Saldırı altındasın!';   // the sim's notify text for underAttack (the attack banner shows it instead of a toast)
@@ -137,7 +138,7 @@ export class UI {
     this.mode = 'menu';
     this.gameOverShown = false;
     this.settings = this._loadSettings();
-    this.setup = { mapSize: 320, mapType: 'random', climate: 'random', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, fog: 'explored' };
+    this.setup = { mapSize: 320, mapType: 'random', climate: 'random', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, fog: 'explored', peaceTime: 0 };
     this._build();
     this._applySettings();
   }
@@ -171,7 +172,9 @@ export class UI {
     this.ageEl = el('div', 'agebox', '<span class="n"></span><div class="agebar"><i></i></div>');
     this._ageNameEl = this.ageEl.querySelector('.n'); this._ageBarEl = this.ageEl.querySelector('i');
     this.clockEl = el('div', 'clock', '00:00');
-    top.append(this.ageEl, el('div', 'sep'), this.clockEl, el('div', 'sep'));
+    this.peaceEl = el('div', 'peace-badge hidden', '');
+    this._tip(this.peaceEl, () => ({ name: tr('Barış Süresi'), desc: tr('Bu süre bitene kadar kimse başka takımlara saldıramaz veya hasar veremez.') }));
+    top.append(this.ageEl, el('div', 'sep'), this.clockEl, this.peaceEl, el('div', 'sep'));
     const tb = (icon, name, desc, fn) => {
       const b = el('button', 'tbtn', icon);
       b.onclick = () => { this._click(); fn(); };
@@ -548,6 +551,7 @@ export class UI {
     row(tr('Başlangıç Kaynakları'), 'startRes', [['low', tr('Düşük')], ['normal', tr('Normal')], ['high', tr('Yüksek')]]);
     row(tr('Başlangıç Çağı'), 'startAge', AGES.map((a, i) => [i, tr(a.name).split(' ')[0]]));
     row(tr('Harita Görünürlüğü'), 'fog', [['explored', tr('Keşfedilmiş')], ['dark', tr('Karanlık')]]);   // (explored: land shaded, nothing seen until scouted)
+    row(tr('Barış Süresi'), 'peaceTime', PEACE_UI_OPTS);
     // developer mode (devModeOffered): a sandbox game (no TP, no match history) with the map open and endless resources
     const dev = el('label', 'frow devrow hidden', tr('<input type="checkbox"> <span>Geliştirici modu</span> <small>tüm harita açık, sınırsız kaynak, çağ değiştirme</small>'));
     const devBox = dev.querySelector('input'); devBox.checked = !!this.devOn;
@@ -1208,8 +1212,22 @@ export class UI {
     return Math.max(0, Math.min(1, f));
   }
 
+  _refreshPeace(g) {
+    if (!this.peaceEl) return;
+    const pr = typeof g.peaceRemaining === 'function' ? g.peaceRemaining() : 0;
+    if (pr > 0) {
+      const pt = tr('Barış ') + fmtTime(Math.ceil(pr));
+      if (this._peaceTxt !== pt) { this._peaceTxt = pt; this.peaceEl.textContent = pt; }
+      if (this.peaceEl.classList.contains('hidden')) this.peaceEl.classList.remove('hidden');
+    } else if (!this.peaceEl.classList.contains('hidden')) {
+      this.peaceEl.classList.add('hidden');
+      this._peaceTxt = '';
+    }
+  }
+
   _refreshTop() {
     const g = this.game, p = g.players[this._me()]; if (!p) return;
+    this._refreshPeace(g);
     if (p.spectator) {
       const an = tr('👁 İzleme Modu');
       const n = this._ageNameEl || this.ageEl.querySelector('.n'); if (n.textContent !== an) n.textContent = an;
@@ -2528,12 +2546,13 @@ export class UI {
         srow(tr('Başlangıç Kaynakları'), sel([['low', tr('Düşük')], ['normal', tr('Normal')], ['high', tr('Yüksek')]], sets.startRes ?? 'normal', (v) => call('setSettings', { startRes: v })));
         srow(tr('Başlangıç Çağı'), sel(AGES.map((a, j) => [j, tr(a.name)]), sets.startAge ?? 0, (v) => call('setSettings', { startAge: +v })));
         srow(tr('Harita'), sel([['explored', tr('Keşfedilmiş')], ['dark', tr('Karanlık')]], sets.fog ?? 'explored', (v) => call('setSettings', { fog: v })));
+        srow(tr('Barış Süresi'), sel(PEACE_UI_OPTS, sets.peaceTime ?? 0, (v) => call('setSettings', { peaceTime: +v })));
         srow(tr('Oda Listesi'), sel([['1', tr('Herkese açık')], ['0', tr('Sadece davetle')]], st.listed === false ? '0' : '1', (v) => call('setListed', v === '1')));
         body.append(sg);
       } else {
         const sets = st.settings || {}, activeN = slots.filter((s) => !s.spectator).length;
         body.append(this._lobbyMap(sets, activeN, null));
-        body.append(el('div', 'lb-hint', `${tr('Harita:')} ${esc(({ 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') })[sets.mapSize] || sets.mapSize || '-')} · ${tr('Tür:')} ${MAP_TYPE_TR[sets.mapType || 'river'] || '-'} · ${tr('İklim:')} ${(CLIMATE_OPTS.find((c) => c[0] === (sets.climate || 'random')) || CLIMATE_OPTS[0])[1]} · ${tr('Kaynak:')} ${({ low: tr('Düşük'), normal: tr('Normal'), high: tr('Yüksek') })[sets.startRes] || '-'} · ${tr('Çağ:')} ${tr(AGES[sets.startAge ?? 0]?.name) || '-'}`));
+        body.append(el('div', 'lb-hint', `${tr('Harita:')} ${esc(({ 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') })[sets.mapSize] || sets.mapSize || '-')} · ${tr('Tür:')} ${MAP_TYPE_TR[sets.mapType || 'river'] || '-'} · ${tr('İklim:')} ${(CLIMATE_OPTS.find((c) => c[0] === (sets.climate || 'random')) || CLIMATE_OPTS[0])[1]} · ${tr('Kaynak:')} ${({ low: tr('Düşük'), normal: tr('Normal'), high: tr('Yüksek') })[sets.startRes] || '-'} · ${tr('Çağ:')} ${tr(AGES[sets.startAge ?? 0]?.name) || '-'} · ${tr('Barış:')} ${(PEACE_UI_OPTS.find((c) => c[0] === (sets.peaceTime || 0)) || PEACE_UI_OPTS[0])[1]}`));
       }
       foot.innerHTML = '';
       const mySlot = slots.find((s) => s.kind === 'human' && s.peer === me);

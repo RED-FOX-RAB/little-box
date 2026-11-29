@@ -1690,7 +1690,7 @@ export class AIController {
     const hurt = war.filter(w => w.hp < w.maxHp * 0.4), hs = hurt.length ? g._navShore(dock.x, dock.z, this.pid, 6, true) : null;
     if (hs) { const h = hurt.filter(w => d2(w.x, w.z, hs.wx, hs.wz) > 4 * 4 && !(w.order && w.order.type === 'move')).map(w => w.id); if (h.length) g.cmdMove(h, hs.wx, hs.wz); }
     const fit = war.filter(w => w.hp >= w.maxHp * 0.4), free = fit.filter(w => !w.order || w.order.auto);
-    if (tgt) { const f = free.filter(w => !(w.order && w.order.targetId === tgt.id)); if (f.length) g.cmdAttack(f.map(w => w.id), tgt.id); return; }
+    if (tgt && !(g.isPeace && g.isPeace())) { const f = free.filter(w => !(w.order && w.order.targetId === tgt.id)); if (f.length) g.cmdAttack(f.map(w => w.id), tgt.id); return; }
     if (this._navBombard(c, fit, dock)) return;
     const s = this._shoalNear(shoals, dock), gx = s ? s.x : dock.x, gz = s ? s.z : dock.z;
     const idle = war.filter(w => !w.order && d2(w.x, w.z, gx, gz) > 8 * 8);
@@ -1712,6 +1712,7 @@ export class AIController {
   // water tile within the ship's range, sail there, then attack it
   _navBombard(c, war, dock) {
     const g = this.game;
+    if (g.isPeace && g.isPeace()) return false;
     if (war.length < (this.difficulty === 'hard' ? 1 : 2)) return false;
     const big = war.filter(w => w.type === 'galleon' || w.type === 'ironclad'), use = big.length ? big : war;
     const R = Math.max(3, Math.floor((Math.min(...use.map(w => UNITS[w.type].range)) - 0.5) * 0.7));
@@ -1772,6 +1773,7 @@ export class AIController {
   // them there and hand them over as a push group
   _ferryAI(c) {
     const g = this.game, now = g.time;
+    if (g.isPeace && g.isPeace()) return;
     if (this.difficulty === 'easy' || typeof g.cmdBoard !== 'function' || !this._seaMode(c)) return;
     const cut = this._navCut(c);   // (cut off: every push goes by sea; else landings come on their own timer beside the land pushes)
     if (this.nextFerry == null) this.nextFerry = (this.d.pushFrom + 2) * MIN;
@@ -1881,6 +1883,7 @@ export class AIController {
   // ---------- defence ----------
   _defend(c) {
     const g = this.game, now = g.time;
+    if (g.isPeace && g.isPeace()) { this._baseThreat = false; this._defending = false; return; }
     this.threats = this.threats.filter(t => now - t.t < 8);
     const H = c.home;
     const nearBase = (x, z) => { if (d2(x, z, H.x, H.z) < 26 * 26) return true; for (const b of c.blds) if (d2(x, z, b.x, b.z) < 12 * 12) return true; return false; };
@@ -1992,6 +1995,7 @@ export class AIController {
 
   _raidPlanner(c) {
     const g = this.game, d = this.d, now = g.time;
+    if (g.isPeace && g.isPeace()) return;
     if (now < this.nextRaid || this._baseThreat) return;
     if (d.attackAge && c.age < d.attackAge) return;
     if (this._navCut(c)) return;   // (no land path to the enemy: only the transport landings attack)
@@ -2014,6 +2018,7 @@ export class AIController {
 
   _pushPlanner(c) {
     const g = this.game, d = this.d, now = g.time;
+    if (g.isPeace && g.isPeace()) return;
     const live = this.groups.find(gr => gr.kind === 'push');
     if (live) { this._reinforce(c, live); return; }
     if (now < this.nextPush || this._baseThreat) return;
