@@ -55,6 +55,8 @@ export const FORMATIONS = ['line', 'box', 'wedge'];
 const DEF_LEASH = 5;
 // body radius per class for the idle separation (two infantry stay 0.56 apart as before; siege engines need more room)
 const SEP_R = { siege: 0.75, cavalry: 0.38, other: 0.28 };
+// ship body radii matching the 3x drawn hulls (SEA_K) so ships do not overlap on water
+const SHIP_SEP = { fishboat: 1.2, transport: 1.7, galley: 1.8, ironclad: 1.9, galleon: 2.1 };
 const WALL_TRY = 4;   // out-of-range targets a shooter tests for a wall in the way per scan (see _acquire)
 const CELL = 4;
 const FF_GAP = 15;   // ticks between two rebuilds of one group's stale flow field (see _flowField)
@@ -883,6 +885,39 @@ export class Game {
     for (let r = 1; r < 16; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue; if (this._pass(cx + i, cz + j, owner)) return { x: cx + i + 0.5, z: cz + j + 0.5 }; }
     return { x, z };
   }
+  // true when (tx, tz) is passable and connects to open space (>= 16 tiles), avoiding closed pockets between buildings/walls
+  _isOpen(tx, tz, owner) {
+    if (!this._pass(tx, tz, owner)) return false;
+    const R = 5, W = R * 2 + 1, vis = this._openVis || (this._openVis = new Uint8Array(W * W)), q = this._openQ || (this._openQ = new Int16Array(W * W));
+    vis.fill(0);
+    const ox = tx - R, oz = tz - R, s0 = R * W + R;
+    vis[s0] = 1; q[0] = s0;
+    let h = 0, t = 1;
+    while (h < t) {
+      const c = q[h++], cx = c % W, cz = (c / W) | 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const nx = cx + dx, nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= W || nz >= W) return true;
+        const ni = nz * W + nx; if (vis[ni]) continue;
+        const wx = ox + nx, wz = oz + nz;
+        if (!this._pass(wx, wz, owner)) continue;
+        if (dx && dz && (!this._pass(ox + cx + dx, oz + cz, owner) || !this._pass(ox + cx, oz + cz + dz, owner))) continue;
+        vis[ni] = 1; q[t++] = ni;
+        if (t >= 16) return true;
+      }
+    }
+    return false;
+  }
+  _freeOpenNear(x, z, owner) {
+    const cx = Math.floor(x), cz = Math.floor(z);
+    if (this._isOpen(cx, cz, owner)) return { x, z };
+    for (let r = 1; r < 16; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+      if (this._isOpen(cx + i, cz + j, owner)) return { x: cx + i + 0.5, z: cz + j + 0.5 };
+    }
+    return this._freeNear(x, z, owner);
+  }
   _popCap(p) { let c = 0; for (const b of this.buildings) if (b.owner === p.id && b.done) c += BUILDINGS[b.type].popCap; p.popCap = 1000; } // owner request: fixed 1000 cap, houses not needed
 
   // ---------- public queries ----------
@@ -1041,7 +1076,7 @@ export class Game {
       if (u.dead || u.naval || u.aboard || u.train) continue;
       const ux = u.x | 0, uz = u.z | 0;
       if (ux < b.tx || ux >= b.tx + s || uz < b.tz || uz >= b.tz + s || this._pass(ux, uz, u.owner)) continue;
-      const f = this._freeNear(u.x, u.z, u.owner); u.x = f.x; u.z = f.z; u.path = null; u.pk = null;
+      const f = this._freeOpenNear(u.x, u.z, u.owner); u.x = f.x; u.z = f.z; u.path = null; u.pk = null;
     }
     // animals too: since hunting (a carcass never moves) a deer / wolf / bear left inside a finished footprint could
     // never be reached again, and gatherers sent to it stood idle forever (sim-smoke 2026-11-23)
@@ -1049,7 +1084,7 @@ export class Game {
       if (a.dead) continue;
       const ax = a.x | 0, az = a.z | 0;
       if (ax < b.tx || ax >= b.tx + s || az < b.tz || az >= b.tz + s || this._pass(ax, az, -1)) continue;
-      const f = this._freeNear(a.x, a.z, -1); a.x = a.wx = f.x; a.z = a.wz = f.z; if (a.hx !== undefined) { a.hx = f.x; a.hz = f.z; }
+      const f = this._freeOpenNear(a.x, a.z, -1); a.x = a.wx = f.x; a.z = a.wz = f.z; if (a.hx !== undefined) { a.hx = f.x; a.hz = f.z; }
     }
   }
   // Place a line of 1-tile segments (walls). Pays per segment, stops when resources run out.
@@ -1197,13 +1232,14 @@ export class Game {
           const k = nz * N + nx; if (d[k] < 0 || used.has(k)) continue;
           used.add(k); return r === 0 ? { x: sx, z: sz } : { x: nx + 0.5, z: nz + 0.5 };
         }
-        return this._freeNear(sx, sz, owner);
+        return { x: grp.sx + 0.5, z: grp.sz + 0.5 };
       };
       for (const s of this._formation(land, grp.sx + 0.5, grp.sz + 0.5, face)) { const p = spot(s.x, s.z); this._setOrder(s.u, mv(s.u, { type: 'move', x: p.x, z: p.z, grp }), queue); }
     }
     if (sea.length) {
       this._navMode = true;
       try {
+        const D = this._navCoastDist();
         const needFF = sea.length >= 4 || sea.some(u => dhypot(u.x - x, u.z - z) > 20 && !this._los(u.x, u.z, x, z, u.owner));
         const sgrp = needFF ? { path: null, tx: x, tz: z, nav: 1 } : null;
         const sd = sgrp ? this._flowField(sgrp, sea[0].owner, sea[0], sea) : null;
@@ -1211,18 +1247,18 @@ export class Game {
         const used = sd ? new Set() : null;
         const sspot = (sx, sz) => {
           const cx = Math.min(N - 1, Math.max(0, sx | 0)), cz = Math.min(N - 1, Math.max(0, sz | 0));
-          for (let r = 0; r <= 12; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+          for (const minD of [2, 0]) for (let r = 0; r <= 12; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
             if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
             const nx = cx + i, nz = cz + j; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
-            const k = nz * N + nx; if (sd[k] < 0 || used.has(k)) continue;
+            const k = nz * N + nx; if (sd[k] < 0 || D[k] < minD || used.has(k)) continue;
             used.add(k); return r === 0 ? { x: sx, z: sz } : { x: nx + 0.5, z: nz + 0.5 };
           }
-          return this._freeNear(sx, sz, sea[0].owner);
+          return { x: sgrp.sx + 0.5, z: sgrp.sz + 0.5 };
         };
         const bx = sgrp ? sgrp.sx + 0.5 : x, bz = sgrp ? sgrp.sz + 0.5 : z;
         sea.forEach((u, i) => {
-          const ox = ((i % cols) - (cols - 1) / 2) * 1.6, oz = (Math.floor(i / cols) - (Math.ceil(sea.length / cols) - 1) / 2) * 1.6;
-          const f = sd ? sspot(bx + ox, bz + oz) : this._freeNear(x + ox, z + oz, u.owner);
+          const ox = ((i % cols) - (cols - 1) / 2) * 3.8, oz = (Math.floor(i / cols) - (Math.ceil(sea.length / cols) - 1) / 2) * 3.8;
+          const f = sd ? sspot(bx + ox, bz + oz) : this._navOpenNear(x + ox, z + oz);
           this._setOrder(u, mv(u, sgrp ? { type: 'move', x: f.x, z: f.z, grp: sgrp } : { type: 'move', x: f.x, z: f.z }), queue);
         });
       } finally { this._navMode = false; }
@@ -1347,9 +1383,9 @@ export class Game {
     }
     return best;
   }
-  // Walkable exit tiles around a shelter building (front/door side first, deterministic).
+  // Walkable exit tiles around a shelter building (front/door side first, deterministic; prefers open non-pocket tiles).
   _exitSpots(b, owner) {
-    const N = this.map.size, spots = [];
+    const N = this.map.size, open = [], all = [];
     const fx = b.x, fz = b.z + b.size / 2 + 0.8;
     const x0 = Math.max(1, b.tx - 2), x1 = Math.min(N - 2, b.tx + b.size + 1);
     const z0 = Math.max(1, b.tz - 2), z1 = Math.min(N - 2, b.tz + b.size + 1);
@@ -1357,8 +1393,11 @@ export class Game {
       if (!b.dead && tx >= b.tx && tx < b.tx + b.size && tz >= b.tz && tz < b.tz + b.size) continue;
       if (!this._pass(tx, tz, owner)) continue;
       const sx = tx + 0.5, sz = tz + 0.5;
-      spots.push({ x: sx, z: sz, d: sq(sx - fx) + sq(sz - fz), tx, tz });
+      const spot = { x: sx, z: sz, d: sq(sx - fx) + sq(sz - fz), tx, tz };
+      all.push(spot);
+      if (this._isOpen(tx, tz, owner)) open.push(spot);
     }
+    const spots = open.length ? open : all;
     spots.sort((a, c) => a.d - c.d || a.tz - c.tz || a.tx - c.tx);
     return spots;
   }
@@ -1386,10 +1425,11 @@ export class Game {
       u.garrisoned = 0; delete u.garrisoned;
       if (spots.length) {
         const s = spots[k % spots.length], ring = Math.floor(k / spots.length) * 0.25;
-        u.x = s.x + (ring ? dcos(k * 2.4) * ring : 0);
-        u.z = s.z + (ring ? dsin(k * 2.4) * ring : 0);
+        const nx = s.x + (ring ? dcos(k * 2.4) * ring : 0);
+        const nz = s.z + (ring ? dsin(k * 2.4) * ring : 0);
+        if (this._pass(nx | 0, nz | 0, u.owner)) { u.x = nx; u.z = nz; } else { u.x = s.x; u.z = s.z; }
       } else {
-        const f = this._freeNear(b.x, b.z + b.size / 2 + 0.8, u.owner);
+        const f = this._freeOpenNear(b.x, b.z + b.size / 2 + 0.8, u.owner);
         u.x = f.x; u.z = f.z;
       }
       k++;
@@ -1662,13 +1702,21 @@ export class Game {
   _findPath(sx, sz, gx, gz, half, owner) {
     const N = this.map.size, g = this._g, st = this._st, par = this._par, hn = this._hn, hf = this._hf;
     const stamp = ++this._stamp; hn.length = 0; hf.length = 0;
-    const s0x = Math.min(N - 1, Math.max(0, sx | 0)), s0z = Math.min(N - 1, Math.max(0, sz | 0));
+    let s0x = Math.min(N - 1, Math.max(0, sx | 0)), s0z = Math.min(N - 1, Math.max(0, sz | 0));
+    let escPt = null;
+    if (!this._pass(s0x, s0z, owner)) {
+      // unit standing inside a blocked tile (e.g. corner clip or building interior): step to the nearest open passable tile first
+      const esc = this._freeOpenNear(sx, sz, owner);
+      const ex = Math.min(N - 1, Math.max(0, esc.x | 0)), ez = Math.min(N - 1, Math.max(0, esc.z | 0));
+      if ((ex !== s0x || ez !== s0z) && this._pass(ex, ez, owner)) { s0x = ex; s0z = ez; escPt = [ex + 0.5, ez + 0.5]; }
+    }
     const gtx = gx | 0, gtz = gz | 0, reach = half + 0.75;
     const isGoal = half < 0 ? ((x, z) => x === gtx && z === gtz) : ((x, z) => Math.abs(x + 0.5 - gx) <= reach && Math.abs(z + 0.5 - gz) <= reach);
     const hh = (x, z) => { const dx = Math.abs(x + 0.5 - gx), dz = Math.abs(z + 0.5 - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
     const push = (n, f) => { let i = hn.length; hn.push(n); hf.push(f); while (i > 0) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hn[i] = hn[p]; hf[i] = hf[p]; i = p; } hn[i] = n; hf[i] = f; };
     const pop = () => { const top = hn[0], n = hn.pop(), f = hf.pop(), len = hn.length; if (len > 0) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= len) break; if (c + 1 < len && hf[c + 1] < hf[c]) c++; if (hf[c] >= f) break; hn[i] = hn[c]; hf[i] = hf[c]; i = c; } hn[i] = n; hf[i] = f; } return top; };
     const start = s0z * N + s0x; g[start] = 0; st[start] = stamp; par[start] = -1; push(start, hh(s0x, s0z));
+    const navD = this._navMode ? this._navCoastDist() : null;
     let best = start, bestH = hh(s0x, s0z), found = -1, count = 0;
     while (hn.length) {
       const cur = pop(), cx = cur % N, cz = (cur / N) | 0;
@@ -1679,19 +1727,23 @@ export class Game {
         if (!dx && !dz) continue; const nx = cx + dx, nz = cz + dz;
         if (!this._pass(nx, nz, owner)) continue;
         if (dx && dz && (!this._pass(cx + dx, cz, owner) || !this._pass(cx, cz + dz, owner))) continue;
-        const ni = nz * N + nx, ng = cg + (dx && dz ? 1.414 : 1);
+        const ni = nz * N + nx;
+        const pen = navD ? (navD[ni] >= 4 ? 0 : navD[ni] === 3 ? 0.8 : navD[ni] === 2 ? 2.5 : 6.0) : 0;
+        const ng = cg + (dx && dz ? 1.414 : 1) + pen;
         if (st[ni] === stamp && g[ni] <= ng) continue;
         st[ni] = stamp; g[ni] = ng; par[ni] = cur; const h = hh(nx, nz);
         if (h < bestH) { bestH = h; best = ni; }
         push(ni, ng + h);
       }
     }
-    if (this._navMode && found < 0 && hn.length > 0) {
-      // A* hit its node cap around a large island / continent: fall back to a full naval BFS so ships never stall on the near shore
-      const d = this._ffSweep(s0x, s0z, owner, null);
+    if (found < 0 && hn.length > 0) {
+      // A* hit its node cap around a large wall / building line / forest / island: fall back to BFS so units never stall on the near side
       const P = this._passMap(owner);
+      const gk = half < 0 && gtx >= 0 && gtz >= 0 && gtx < N && gtz < N && P[gtz * N + gtx] ? [gtz * N + gtx] : null;
+      const d = this._ffSweep(s0x, s0z, owner, null, Infinity, gk);
       let goalK = -1, goalD = 1e9, nearK = -1, nearH = 1e9, nearD = 1e9;
-      for (let k = 0; k < N * N; k++) {
+      if (gk && d[gk[0]] >= 0) { goalK = gk[0]; goalD = d[goalK]; }
+      else for (let k = 0; k < N * N; k++) {
         const dk = d[k]; if (dk < 0) continue;
         const x = k % N, z = (k / N) | 0;
         if (isGoal(x, z)) { if (dk < goalD) { goalD = dk; goalK = k; } }
@@ -1701,21 +1753,22 @@ export class Game {
       if (endK >= 0 && endK !== start) {
         const rev = []; let c = endK;
         while (c !== start && d[c] > 0) {
-          const cx = c % N, cz = (c / N) | 0, want = d[c] - 1;
+          const cx = c % N, cz = (c / N) | 0;
           rev.push(cz + 0.5, cx + 0.5);
-          let next = -1;
-          for (let dz = -1; dz <= 1 && next < 0; dz++) for (let dx = -1; dx <= 1; dx++) {
+          let next = -1, bestD = d[c];
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
             if (!dx && !dz) continue; const nx = cx + dx, nz = cz + dz;
             if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
-            const ni = nz * N + nx; if (d[ni] !== want) continue;
+            const ni = nz * N + nx; if (d[ni] < 0 || d[ni] >= bestD) continue;
             if (dx && dz && (!P[cz * N + nx] || !P[nz * N + cx])) continue;
-            next = ni; break;
+            bestD = d[ni]; next = ni;
           }
           if (next < 0) break;
           c = next;
         }
         rev.reverse();
-        const path = []; for (let i = 0; i < rev.length; i += 2) path.push(rev[i], rev[i + 1]);
+        const path = escPt ? [escPt[0], escPt[1]] : [];
+        for (let i = 0; i < rev.length; i += 2) path.push(rev[i], rev[i + 1]);
         if (goalK >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
         this._pn = (this._pn || 0) + count;
         return path;
@@ -1724,18 +1777,35 @@ export class Game {
     let n = found >= 0 ? found : best; const out = [];
     while (n !== start && n >= 0) { out.push((n / N | 0) + 0.5, (n % N) + 0.5); n = par[n]; }
     out.reverse(); // now [x,z,...] reversed pairs -> fix order
-    const path = []; for (let i = 0; i < out.length; i += 2) path.push(out[i], out[i + 1]);
+    const path = escPt ? [escPt[0], escPt[1]] : [];
+    for (let i = 0; i < out.length; i += 2) path.push(out[i], out[i + 1]);
     if (found >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
     this._pn = (this._pn || 0) + count;
     return path;
   }
-  // straight-line walkability (centre + two side samples so corners are not clipped)
+  // straight-line walkability (centre + two side samples so corners are not clipped; ships keep wider clearance matching 3x hulls)
   _los(x0, z0, x1, z1, owner) {
     const dx = x1 - x0, dz = z1 - z0, L = dhypot(dx, dz); if (L < 0.01) return true;
-    const n = Math.ceil(L / 0.25), ox = -dz / L * 0.3, oz = dx / L * 0.3;
+    const nav = !!this._navMode;
+    const n = Math.ceil(L / 0.25);
+    if (!nav) {
+      const ox = -dz / L * 0.3, oz = dx / L * 0.3;
+      for (let i = 0; i <= n; i++) {
+        const x = x0 + dx * i / n, z = z0 + dz * i / n;
+        if (!this._pass(x | 0, z | 0, owner) || !this._pass((x + ox) | 0, (z + oz) | 0, owner) || !this._pass((x - ox) | 0, (z - oz) | 0, owner)) return false;
+      }
+      return true;
+    }
+    const N = this.map.size, D = this._navCoastDist();
+    const cl = v => Math.min(N - 1, Math.max(0, v | 0));
+    const minD = Math.min(3, D[cl(z0) * N + cl(x0)], D[cl(z1) * N + cl(x1)]);
+    const w = minD >= 2 ? 1.5 : 0.3, ox = -dz / L * w, oz = dx / L * w;
     for (let i = 0; i <= n; i++) {
       const x = x0 + dx * i / n, z = z0 + dz * i / n;
-      if (!this._pass(x | 0, z | 0, owner) || !this._pass((x + ox) | 0, (z + oz) | 0, owner) || !this._pass((x - ox) | 0, (z - oz) | 0, owner)) return false;
+      const tx = x | 0, tz = z | 0;
+      if (!this._pass(tx, tz, owner)) return false;
+      if (minD >= 2 && D[tz * N + tx] < minD) return false;
+      if (!this._pass((x + ox) | 0, (z + oz) | 0, owner) || !this._pass((x - ox) | 0, (z - oz) | 0, owner)) return false;
     }
     return true;
   }
@@ -1774,16 +1844,19 @@ export class Game {
       const N = this.map.size, cl = v => Math.min(N - (nav ? 1 : 2), Math.max(nav ? 0 : 1, v | 0));
       if (grp.sx !== undefined && grp.fv !== V && this.tick - (grp.fb | 0) < FF_GAP) return null;
       grp.fv = V; grp.fb = this.tick;
-      if (grp.sx === undefined) {   // first build: seed at the click, or, if the leader cannot get there, at the nearest point it can reach
-        const gx = grp.tx !== undefined ? grp.tx : from.x, gz = grp.tz !== undefined ? grp.tz : from.z, f = this._freeNear(gx, gz, owner);
+      if (grp.sx === undefined) {   // first build: seed at the click, or, if no unit can get there, at the nearest point the leader can reach
+        const gx = grp.tx !== undefined ? grp.tx : from.x, gz = grp.tz !== undefined ? grp.tz : from.z, f = nav ? this._navOpenNear(gx, gz) : this._freeNear(gx, gz, owner);
         grp.sx = cl(f.x); grp.sz = cl(f.z);
         grp.fd = -1;
         if (from) {
           const P = this._passMap(owner), want = [];
           for (const u of units && units.length ? units : [from]) { const k = cl(u.z) * N + cl(u.x); if (P[k]) want.push(k); }
-          let d0 = this._ffSweep(grp.sx, grp.sz, owner, null, Infinity, want); const fc = cl(from.z) * N + cl(from.x);
-          if (d0[fc] < 0) {   // the click is out of reach: sweep from the leader, take its reachable cell closest to the click
-            const dl = this._ffSweep(cl(from.x), cl(from.z), owner, null); let bk = -1, bd = 1e18;
+          let d0 = this._ffSweep(grp.sx, grp.sz, owner, null, Infinity, want);
+          const fc = cl(from.z) * N + cl(from.x);
+          const reached = want.length ? want.some(k => d0[k] >= 0) : d0[fc] >= 0;
+          if (!reached) {   // the click is out of reach: sweep from the first passable unit, take its reachable cell closest to the click
+            const lead = (units && units.length ? units.find(u => P[cl(u.z) * N + cl(u.x)]) : null) || from;
+            const dl = this._ffSweep(cl(lead.x), cl(lead.z), owner, null); let bk = -1, bd = 1e18;
             for (let k = 0; k < N * N; k++) { if (dl[k] < 0) continue; const ddx = (k % N) + 0.5 - gx, ddz = ((k / N) | 0) + 0.5 - gz, dd = ddx * ddx + ddz * ddz; if (dd < bd) { bd = dd; bk = k; } }
             if (bk >= 0) { grp.sx = bk % N; grp.sz = (bk / N) | 0; d0 = this._ffSweep(grp.sx, grp.sz, owner, d0, Infinity, want); }
           }
@@ -1791,7 +1864,12 @@ export class Game {
           return this._ffKeep(grp, d0);
         }
       }
-      return this._ffKeep(grp, this._ffSweep(grp.sx, grp.sz, owner, grp.ff && grp.ff.length === N * N ? grp.ff : null, grp.fd >= 0 ? grp.fd : Infinity));
+      let d = this._ffSweep(grp.sx, grp.sz, owner, grp.ff && grp.ff.length === N * N ? grp.ff : null, grp.fd >= 0 ? grp.fd : Infinity);
+      if (grp.fd >= 0 && from) {
+        const fc = cl(from.z) * N + cl(from.x);
+        if (d[fc] < 0 && this._passMap(owner)[fc]) { grp.fd = -1; d = this._ffSweep(grp.sx, grp.sz, owner, d, Infinity); }
+      }
+      return this._ffKeep(grp, d);
     } finally { this._navMode = nm; }
   }
   _ffKeep(grp, d) {
@@ -1828,9 +1906,39 @@ export class Game {
   _ffSweep(sx, sz, owner, into, maxD = Infinity, want = null) {
     const N = this.map.size, s0 = sz * N + sx;
     const d = into || new Int32Array(N * N); d.fill(-1);
-    const q = this._ffq && this._ffq.length === N * N ? this._ffq : (this._ffq = new Int32Array(N * N));
     const P = this._passMap(owner), ws = want && want.length ? new Set(want) : null;
     let lim = maxD, need = ws ? ws.size : 0;
+    if (this._navMode) {
+      // naval sweep: bucketed Dijkstra with shore proximity weights so ships keep open-sea clearance (3x drawn hulls)
+      const D = this._navCoastDist(), B = 9, bk = Array.from({ length: B }, () => []);
+      let curD = 0, rem = 1, cut = false;
+      d[s0] = 0; bk[0].push(s0);
+      while (rem > 0) {
+        let arr = bk[curD % B];
+        while (!arr.length) { curD++; arr = bk[curD % B]; }
+        if (curD >= lim) { cut = true; break; }
+        for (let bi = 0; bi < arr.length; bi++) {
+          const c = arr[bi]; rem--;
+          if (d[c] !== curD) continue;
+          if (need > 0 && ws.has(c) && --need === 0) lim = Math.min(lim, curD + FF_MARGIN);
+          const cx = c % N, cz = (c / N) | 0;
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue; const nx = cx + dx, nz = cz + dz;
+            if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+            const k = nz * N + nx; if (!P[k]) continue;
+            if (dx && dz && (!P[cz * N + nx] || !P[nz * N + cx])) continue;
+            const cd = D[k], w = cd >= 4 ? 1 : cd === 3 ? 2 : cd === 2 ? 4 : 8;
+            const nd = curD + w;
+            if (d[k] >= 0 && d[k] <= nd) continue;
+            d[k] = nd; bk[nd % B].push(k); rem++;
+          }
+        }
+        arr.length = 0;
+      }
+      this._ffLim = cut ? lim : Infinity;
+      return d;
+    }
+    const q = this._ffq && this._ffq.length === N * N ? this._ffq : (this._ffq = new Int32Array(N * N));
     if (ws && ws.has(s0) && --need === 0) lim = Math.min(lim, FF_MARGIN);
     let h = 0, t = 0, cut = false; d[s0] = 0; q[t++] = s0;
     while (h < t) {
@@ -1855,9 +1963,15 @@ export class Game {
     if ((this._fpn || 0) > FF_WALK) return false;   // this tick's budget is spent: wait (deterministic, like _pn)
     const N = this.map.size, d = this._flowField(o.grp, u.owner, u); if (!d) return false;
     let c = Math.min(N - 1, Math.max(0, u.z | 0)) * N + Math.min(N - 1, Math.max(0, u.x | 0));
-    if (d[c] < 0) {   // a cell joined to the rest only through a diagonal squeeze (straight lines may cut corners, the sweep may not): start next door
-      const cx = c % N, cz = (c / N) | 0; let bk = -1;
-      for (let r = 1; r <= 2 && bk < 0; r++) for (let j = -r; j <= r && bk < 0; j++) for (let i = -r; i <= r; i++) { const nx = cx + i, nz = cz + j; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue; const k = nz * N + nx; if (d[k] >= 0) { bk = k; break; } }
+    if (d[c] < 0) {   // a cell joined to the rest only through a diagonal squeeze or blocked tile: step to an adjacent reachable cell without hopping across walls
+      const cx = c % N, cz = (c / N) | 0, blocked = !this._pass(cx, cz, u.owner); let bk = -1;
+      for (let j = -1; j <= 1 && bk < 0; j++) for (let i = -1; i <= 1; i++) {
+        if (!i && !j) continue;
+        const nx = cx + i, nz = cz + j; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+        const k = nz * N + nx; if (d[k] < 0) continue;
+        if (!blocked && i && j && !this._pass(cx + i, cz, u.owner) && !this._pass(cx, cz + j, u.owner)) continue;
+        bk = k; break;
+      }
       if (bk < 0) return null;
       c = bk;
     }
@@ -1878,10 +1992,39 @@ export class Game {
       c = bn; p.push((c % N) + 0.5, ((c / N) | 0) + 0.5);
     }
     this._fpn = (this._fpn || 0) + p.length / 2 + 8;
-    // (the unit's own spot is added only when it is in a straight walkable line from the field's last cell: when the
-    // click lies behind a closed wall the field ends at the nearest reachable cell, and the spot past it used to be
-    // appended blindly - units walked straight through intact walls, owner report 2026-11-24)
-    if (part) u.fpp = 1; else { if (u.fpp) delete u.fpp; const lx = p[p.length - 2], lz = p[p.length - 1]; if (this._los(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z); }
+    // (the unit's own spot is added only via obstacle-free steps: when the click lies behind a closed wall d[oc] < 0
+    // so the unit stops outside the wall; when an obstacle like a building, tree or mine merely sits between the
+    // group seed and the formation spot, d[oc] >= 0 so we trace downhill from oc back to the seed and reverse it)
+    if (part) u.fpp = 1; else {
+      if (u.fpp) delete u.fpp;
+      const lx = p[p.length - 2], lz = p[p.length - 1];
+      if (this._los(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z);
+      else if (d[c] === 0) {
+        const ox = Math.min(N - 1, Math.max(0, o.x | 0)), oz = Math.min(N - 1, Math.max(0, o.z | 0)), oc = oz * N + ox;
+        if (d[oc] > 0) {
+          const tail = []; let tc = oc;
+          for (let g2 = 0; d[tc] > 0 && g2 < 128; g2++) {
+            tail.push((tc % N) + 0.5, ((tc / N) | 0) + 0.5);
+            const tcx = tc % N, tcz = (tc / N) | 0; let bn = -1, bd = d[tc];
+            for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dz) continue; const nx = tcx + dx, nz = tcz + dz;
+              if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+              const k = nz * N + nx; if (d[k] < 0 || d[k] >= bd) continue;
+              if (dx && dz && (!this._pass(tcx + dx, tcz, u.owner) || !this._pass(tcx, tcz + dz, u.owner))) continue;
+              bd = d[k]; bn = k;
+            }
+            if (bn < 0) break;
+            tc = bn;
+          }
+          if (d[tc] === 0 && tail.length) {
+            for (let i = tail.length - 2; i >= 0; i -= 2) p.push(tail[i], tail[i + 1]);
+            const ex = p[p.length - 2], ez = p[p.length - 1];
+            if (this._los(ex, ez, o.x, o.z, u.owner) || this._losC(ex, ez, o.x, o.z, u.owner)) p.push(o.x, o.z);
+            this._fpn = (this._fpn || 0) + tail.length / 2;
+          }
+        } else if (d[oc] === 0 && this._losC(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z);
+      }
+    }
     return this._smooth(p, u.x, u.z, u.owner);
   }
   _steer(u, x, z, dt) {
@@ -2020,12 +2163,12 @@ export class Game {
       const tx = v.order && v.order.type === 'move' ? v.order.x : v.x, tz = v.order && v.order.type === 'move' ? v.order.z : v.z;
       if (Math.abs(tx - x) < 12 && Math.abs(tz - z) < 12) taken.push(tx, tz);
     }
-    const free = (px, pz) => { for (let i = 0; i < taken.length; i += 2) if (Math.abs(taken[i] - px) < sp * 0.6 && Math.abs(taken[i + 1] - pz) < sp * 0.6) return false; return this._pass(Math.floor(px), Math.floor(pz), self.owner); };
+    const free = (px, pz) => { for (let i = 0; i < taken.length; i += 2) if (Math.abs(taken[i] - px) < sp * 0.6 && Math.abs(taken[i + 1] - pz) < sp * 0.6) return false; return this._isOpen(Math.floor(px), Math.floor(pz), self.owner); };
     for (let r = 0; r < 6; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
       const px = x + i * sp, pz = z + j * sp; if (free(px, pz)) return { x: px, z: pz };
     }
-    return this._freeNear(x, z, self.owner);
+    return this._freeOpenNear(x, z, self.owner);
   }
   // At most HELP_N of the nearest idle soldiers answer; a foe marked out of reach for their side (_giveUp) is skipped.
   _callHelp(victim, foe) {
@@ -2231,7 +2374,8 @@ export class Game {
         if (this._step(u, dt)) {
           if (u.fpp) { delete u.fpp; u.path = null; break; }   // end of a flow-field stretch: next one
           // a route that ends short of the goal (a partial search, or something built across it): plan again from here
-          if (dhypot(u.x - o.x, u.z - o.z) > 1.6 && (o.rp = (o.rp || 0) + 1) <= 3) { u.path = null; break; }
+          // (skip retrying when the search already returned an empty path, i.e. no reachable step gets closer, to avoid burning A* budget)
+          if (u.path && u.path.length > 0 && dhypot(u.x - o.x, u.z - o.z) > 1.6 && (o.rp = (o.rp || 0) + 1) <= 3) { u.path = null; break; }
           // patrol: turn round (each unit on its own path back: the group's field leads to the old end only); one
           // whose two ends are a step apart just stops there (it would turn and ask for a path every tick)
           if (o.pat && sq(o.px - o.x) + sq(o.pz - o.z) > 1.6 * 1.6) { const x = o.x, z = o.z; o.x = o.px; o.z = o.pz; o.px = x; o.pz = z; o.rp = 0; delete o.grp; u.path = null; u.pk = null; break; }
@@ -2663,7 +2807,7 @@ export class Game {
       const ud = UNITS[q.id];
       if (p.pop + ud.pop > p.popCap) { if (b.owner === this.me && this.time > this._popWarnT) { this._popWarnT = this.time + 20; this.events.emit('notify', { text: tr('Nüfus sınırı dolu (1000)!'), type: 'warn' }); } return; }
       b.queue.shift();
-      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._freeNear(b.x + (this.rand() - 0.5) * b.size, b.z + b.size / 2 + 0.6, b.owner); this._navMode = false;
+      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._freeOpenNear(b.x + (this.rand() - 0.5) * b.size, b.z + b.size / 2 + 0.6, b.owner); this._navMode = false;
       const up = ud.upgradedBy && p.techs.has(ud.upgradedBy) ? TECHS[ud.upgradedBy].upgrade.to : q.id;   // (queued before the line's upgrade)
       const u = this._addUnit(up, b.owner, f.x, f.z); p.stats.unitsTrained++;
       this.events.emit('trained', { e: u, building: b });
@@ -2723,12 +2867,52 @@ export class Game {
     // cannons clump up and lock together"); siege engines are also spread while they fire (they stand still then).
     for (let i = 0; i < units.length; i++) {
       const u = units[i]; if (u.dead || u.train || u.aboard || u.garrisoned) continue;
-      const ru = u.naval ? 0 : SEP_R[UNITS[u.type].cls] || SEP_R.other;
+      if (u.naval) {
+        // ship separation on water matching 3x drawn hulls (SEA_K) so ships do not overlap while sailing, fighting, fishing or idle
+        const ru = SHIP_SEP[u.type] || 1.7;
+        const mv = !!u.order && u.state === 'move', gath = !!u.order && u.state === 'gather';
+        const r = ru + 2.1 + 0.2, ux = u.x, uz = u.z;
+        let px = 0, pz = 0;
+        const c0 = Math.max(0, ((ux - r) / CELL) | 0), c1 = Math.min(hc - 1, ((ux + r) / CELL) | 0);
+        const r0 = Math.max(0, ((uz - r) / CELL) | 0), r1 = Math.min(hc - 1, ((uz + r) / CELL) | 0);
+        for (let cj = r0; cj <= r1; cj++) {
+          const row = cj * hc;
+          for (let ci = c0; ci <= c1; ci++) {
+            const cell = cells[row + ci];
+            for (let k = 0; k < cell.length; k++) {
+              const e = cell[k];
+              if (e === u || e.dead || !e.naval) continue;
+              const re = SHIP_SEP[e.type] || 1.7;
+              const sr = gath ? Math.min(1.8, (ru + re) * 0.7) : mv ? (ru + re) * 0.75 : (ru + re);
+              let dx = ux - e.x, dz = uz - e.z;
+              if (dx >= sr || dx <= -sr || dz >= sr || dz <= -sr) continue;
+              const d = dhypot(dx, dz);
+              if (d < sr) {
+                const w = Math.min(1.5, (sr - d) / sr * 2.2 + 0.35);
+                if (d < 0.01) { const a = u.id * 2.39996; px += dcos(a) * w; pz += dsin(a) * w; }
+                else { px += (dx / d) * w; pz += (dz / d) * w; }
+              }
+            }
+          }
+        }
+        if (px || pz) {
+          const L = dhypot(px, pz), cap = mv ? this._speed(u) * 0.5 : 2.8, sp = Math.min(cap, L * 2.4);
+          const nx = ux + (px / L) * sp * dt, nz = uz + (pz / L) * sp * dt;
+          const N = this.map.size, D = this._navCoastDist();
+          const cl = v => Math.min(N - 1, Math.max(0, v | 0));
+          const oldD = D[cl(uz) * N + cl(ux)], newD = D[cl(nz) * N + cl(nx)];
+          this._navMode = true;
+          if (newD >= Math.min(2, oldD) && this._canStep(ux, uz, nx, nz, u.owner)) { u.x = nx; u.z = nz; }
+          this._navMode = false;
+        }
+        continue;
+      }
+      const ru = SEP_R[UNITS[u.type].cls] || SEP_R.other;
       if (u.order && u.state !== 'move' && !(u.state === 'attack' && ru === SEP_R.siege)) continue;
       const mv = !!u.order && u.state === 'move';   // (a walking unit keeps the old small gap: a bigger push stalls slow siege)
       let px = 0, pz = 0;
-      const r = u.naval ? 1.2 : mv ? 0.7 : ru + SEP_R.siege + 0.15;
-      const ux = u.x, uz = u.z, uNav = !u.naval, fixedSr = u.naval || mv ? (u.order ? 0.42 : 0.55) : 0;
+      const r = mv ? 0.7 : ru + SEP_R.siege + 0.15;
+      const ux = u.x, uz = u.z, fixedSr = mv ? (u.order ? 0.42 : 0.55) : 0;
       const c0 = Math.max(0, ((ux - r) / CELL) | 0), c1 = Math.min(hc - 1, ((ux + r) / CELL) | 0);
       const r0 = Math.max(0, ((uz - r) / CELL) | 0), r1 = Math.min(hc - 1, ((uz + r) / CELL) | 0);
       for (let cj = r0; cj <= r1; cj++) {
@@ -2737,7 +2921,7 @@ export class Game {
           const cell = cells[row + ci];
           for (let k = 0; k < cell.length; k++) {
             const e = cell[k];
-            if (e === u || e.dead || !e.naval !== uNav) continue;
+            if (e === u || e.dead || e.naval) continue;
             let dx = ux - e.x, dz = uz - e.z;
             const sr = fixedSr || (ru + (SEP_R[UNITS[e.type].cls] || SEP_R.other));
             if (dx >= sr || dx <= -sr || dz >= sr || dz <= -sr) continue;
@@ -2749,7 +2933,7 @@ export class Game {
       // a walking unit is nudged at most at half its own speed, whatever the crowd (2026-11-17: four cannons at a ford
       // pushed each other back as fast as they walk and never got through)
       if (mv && (px || pz)) { const L = dhypot(px, pz), c = Math.min(1.2, this._speed(u) * 0.5) / Math.max(1, L) / 1.2; px *= c; pz *= c; }
-      if (px || pz) { const nx = u.x + px * dt * 1.2, nz = u.z + pz * dt * 1.2; this._navMode = !!u.naval; if (this._canStep(u.x, u.z, nx, nz, u.owner)) { u.x = nx; u.z = nz; } this._navMode = false; }
+      if (px || pz) { const nx = u.x + px * dt * 1.2, nz = u.z + pz * dt * 1.2; if (this._canStep(u.x, u.z, nx, nz, u.owner)) { u.x = nx; u.z = nz; } }
     }
     const bs = this.buildings; for (let i = bs.length - 1; i >= 0; i--) { const b = bs[i]; if (b && !b.dead) this._updateBuilding(b, dt); }
     // healers: one pulse a second for all of them (see _healTick)
@@ -3121,10 +3305,40 @@ export class Game {
     }
     this._navSailM = s; this._navSailMap = m; return s;
   }
+  // cached 8-way distance (in tiles, 0 = land, 1 = shore water, capped at 5) from each tile to the nearest land tile
+  _navCoastDist() {
+    const m = this.map; if (this._navCoastD && this._navCoastMap === m) return this._navCoastD;
+    const N = m.size, T = m.tiles, D = new Uint8Array(N * N).fill(5), q = new Int32Array(N * N);
+    let h = 0, t = 0;
+    for (let i = 0; i < N * N; i++) if (T[i] !== 3 && T[i] !== 4) { D[i] = 0; q[t++] = i; }
+    while (h < t) {
+      const c = q[h++], cd = D[c];
+      if (cd >= 4) continue;
+      const cx = c % N, cz = (c / N) | 0, nd = cd + 1;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const nx = cx + dx, nz = cz + dz; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+        const k = nz * N + nx; if (D[k] <= nd) continue;
+        D[k] = nd; q[t++] = k;
+      }
+    }
+    this._navCoastD = D; this._navCoastMap = m; return D;
+  }
+  // nearest sailable water spot to (x, z), preferring offshore tiles (D >= 3, then D >= 2) when (x, z) is on land or right against the beach
+  _navOpenNear(x, z) {
+    const N = this.map.size, D = this._navCoastDist(), cx = Math.floor(x), cz = Math.floor(z);
+    if (this._navPass(cx, cz) && D[cz * N + cx] >= 2) return { x, z };
+    for (const minD of [3, 2]) for (let r = 1; r < 16; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+      const nx = cx + i, nz = cz + j;
+      if (this._navPass(nx, nz) && D[nz * N + nx] >= minD) return { x: nx + 0.5, z: nz + 0.5 };
+    }
+    return this._freeNear(x, z, 0);
+  }
   // spawn spot for a ship from dock b: nearest free sailable tile OUTSIDE the footprint (prefers deep / open water),
   // plus a rally point 2-3 tiles further out along the dock -> spawn direction
   _navSpawn(b) {
-    const N = this.map.size, T = this.map.tiles, x0 = b.tx, z0 = b.tz, x1 = b.tx + b.size - 1, z1 = b.tz + b.size - 1;
+    const N = this.map.size, T = this.map.tiles, D = this._navCoastDist(), x0 = b.tx, z0 = b.tz, x1 = b.tx + b.size - 1, z1 = b.tz + b.size - 1;
     const open = (tx, tz) => { let n = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (this._navPass(tx + i, tz + j)) n++; return n; };
     // (player report 2026-11-25: ships appeared under the dock model, which is drawn ~3x its footprint) spawn clear of the
     // drawn dock, on the side of the rally flag when there is one
@@ -3135,7 +3349,8 @@ export class Game {
       if (pass === 0 ? !this._navPass(tx, tz) : !(this._navWater(tx, tz) && this.map.blocked[tz * N + tx] === 0)) continue;
       const d = Math.max(x0 - tx, tx - x1, 0) + Math.max(z0 - tz, tz - z1, 0);
       const dc = dhypot(tx + 0.5 - b.x, tz + 0.5 - b.z);
-      const sc = d * 0.6 + (dc < CLEAR ? (CLEAR - dc) * 4 : 0) + (T[tz * N + tx] === 4 ? 0 : 1.5) - open(tx, tz) * 0.15 + (ra ? dhypot(tx + 0.5 - ra.x, tz + 0.5 - ra.z) * 0.25 : 0) + (this.units.some(u => u.naval && !u.dead && (u.x | 0) === tx && (u.z | 0) === tz) ? 1 : 0);
+      const cd = D[tz * N + tx];
+      const sc = d * 0.6 + (dc < CLEAR ? (CLEAR - dc) * 4 : 0) + (cd < 3 ? (3 - cd) * 1.2 : 0) + (T[tz * N + tx] === 4 ? 0 : 1.5) - open(tx, tz) * 0.15 + (ra ? dhypot(tx + 0.5 - ra.x, tz + 0.5 - ra.z) * 0.25 : 0) + (this.units.some(u => u.naval && !u.dead && (u.x | 0) === tx && (u.z | 0) === tz) ? 1 : 0);
       if (sc < bs) { bs = sc; best = { tx, tz }; }
     }
     if (!best) { const f = this._freeNear(b.x, b.z, b.owner); return { x: f.x, z: f.z, rx: f.x, rz: f.z }; }

@@ -125,6 +125,37 @@ ok(true, 'final save/load runs');
   gIsl.cmdAttack([attacker.id], target.id);
   for (let s = 0; s < 180 && !target.dead; s++) run(gIsl, 1);
   ok(target.dead, 'warship pathed around continent to sink target on far shore');
+
+  // shore clearance (open-sea routing matching 3x hulls) and ship-to-ship separation on water
+  const D = gIsl._navCoastDist(), N2 = gIsl.map.size;
+  gIsl._navMode = true;
+  const o0 = gIsl._navOpenNear(15, 128), o1 = gIsl._navOpenNear(241, 128);
+  gIsl._navMode = false;
+  const gal = gIsl._addUnit('galleon', 0, o0.x, o0.z);
+  gIsl.cmdMove([gal.id], o1.x, o1.z);
+  let minD = 99, landTicks = 0, shore1Ticks = 0;
+  for (let t = 0; t < 1800 && gal.order; t++) {
+    gIsl.update(0.1);
+    const cd = D[(gal.z | 0) * N2 + (gal.x | 0)];
+    if (cd < minD) minD = cd;
+    if (cd === 0) landTicks++;
+    if (cd <= 1) shore1Ticks++;
+  }
+  ok(landTicks === 0 && shore1Ticks === 0 && minD >= 2, 'galleon stayed clear of shore around continent (minD ' + minD + ', land ' + landTicks + ', shore1 ' + shore1Ticks + ')');
+
+  // 6 stacked galleys separate cleanly on open water without overlapping
+  let ox = 0, oz = 0;
+  for (let z = 20; z < N2 - 20 && !ox; z += 4) for (let x = 20; x < N2 - 20 && !ox; x += 4) {
+    if (D[z * N2 + x] >= 5 && D[(z + 8) * N2 + x + 8] >= 5 && D[(z - 8) * N2 + x - 8] >= 5) { ox = x + 0.5; oz = z + 0.5; }
+  }
+  const fleet = [];
+  for (let i = 0; i < 6; i++) fleet.push(gIsl._addUnit('galley', 0, ox + (i % 3) * 0.1, oz + ((i / 3) | 0) * 0.1));
+  run(gIsl, 8);
+  let minPair = 99;
+  for (let i = 0; i < fleet.length; i++) for (let j = i + 1; j < fleet.length; j++) {
+    minPair = Math.min(minPair, Math.hypot(fleet[i].x - fleet[j].x, fleet[i].z - fleet[j].z));
+  }
+  ok(minPair >= 3.0, 'stacked galleys separated on water (minPair ' + minPair.toFixed(2) + ')');
 }
 
 if (fails.length) { console.log('FAIL', fails); process.exit(1); }
