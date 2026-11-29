@@ -883,6 +883,39 @@ export class Game {
     for (let r = 1; r < 16; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue; if (this._pass(cx + i, cz + j, owner)) return { x: cx + i + 0.5, z: cz + j + 0.5 }; }
     return { x, z };
   }
+  // true when (tx, tz) is passable and connects to open space (>= 16 tiles), avoiding closed pockets between buildings/walls
+  _isOpen(tx, tz, owner) {
+    if (!this._pass(tx, tz, owner)) return false;
+    const R = 5, W = R * 2 + 1, vis = this._openVis || (this._openVis = new Uint8Array(W * W)), q = this._openQ || (this._openQ = new Int16Array(W * W));
+    vis.fill(0);
+    const ox = tx - R, oz = tz - R, s0 = R * W + R;
+    vis[s0] = 1; q[0] = s0;
+    let h = 0, t = 1;
+    while (h < t) {
+      const c = q[h++], cx = c % W, cz = (c / W) | 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const nx = cx + dx, nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= W || nz >= W) return true;
+        const ni = nz * W + nx; if (vis[ni]) continue;
+        const wx = ox + nx, wz = oz + nz;
+        if (!this._pass(wx, wz, owner)) continue;
+        if (dx && dz && (!this._pass(ox + cx + dx, oz + cz, owner) || !this._pass(ox + cx, oz + cz + dz, owner))) continue;
+        vis[ni] = 1; q[t++] = ni;
+        if (t >= 16) return true;
+      }
+    }
+    return false;
+  }
+  _freeOpenNear(x, z, owner) {
+    const cx = Math.floor(x), cz = Math.floor(z);
+    if (this._isOpen(cx, cz, owner)) return { x, z };
+    for (let r = 1; r < 16; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+      if (this._isOpen(cx + i, cz + j, owner)) return { x: cx + i + 0.5, z: cz + j + 0.5 };
+    }
+    return this._freeNear(x, z, owner);
+  }
   _popCap(p) { let c = 0; for (const b of this.buildings) if (b.owner === p.id && b.done) c += BUILDINGS[b.type].popCap; p.popCap = 1000; } // owner request: fixed 1000 cap, houses not needed
 
   // ---------- public queries ----------
@@ -1041,7 +1074,7 @@ export class Game {
       if (u.dead || u.naval || u.aboard || u.train) continue;
       const ux = u.x | 0, uz = u.z | 0;
       if (ux < b.tx || ux >= b.tx + s || uz < b.tz || uz >= b.tz + s || this._pass(ux, uz, u.owner)) continue;
-      const f = this._freeNear(u.x, u.z, u.owner); u.x = f.x; u.z = f.z; u.path = null; u.pk = null;
+      const f = this._freeOpenNear(u.x, u.z, u.owner); u.x = f.x; u.z = f.z; u.path = null; u.pk = null;
     }
     // animals too: since hunting (a carcass never moves) a deer / wolf / bear left inside a finished footprint could
     // never be reached again, and gatherers sent to it stood idle forever (sim-smoke 2026-11-23)
@@ -1049,7 +1082,7 @@ export class Game {
       if (a.dead) continue;
       const ax = a.x | 0, az = a.z | 0;
       if (ax < b.tx || ax >= b.tx + s || az < b.tz || az >= b.tz + s || this._pass(ax, az, -1)) continue;
-      const f = this._freeNear(a.x, a.z, -1); a.x = a.wx = f.x; a.z = a.wz = f.z; if (a.hx !== undefined) { a.hx = f.x; a.hz = f.z; }
+      const f = this._freeOpenNear(a.x, a.z, -1); a.x = a.wx = f.x; a.z = a.wz = f.z; if (a.hx !== undefined) { a.hx = f.x; a.hz = f.z; }
     }
   }
   // Place a line of 1-tile segments (walls). Pays per segment, stops when resources run out.
@@ -1197,7 +1230,7 @@ export class Game {
           const k = nz * N + nx; if (d[k] < 0 || used.has(k)) continue;
           used.add(k); return r === 0 ? { x: sx, z: sz } : { x: nx + 0.5, z: nz + 0.5 };
         }
-        return this._freeNear(sx, sz, owner);
+        return { x: grp.sx + 0.5, z: grp.sz + 0.5 };
       };
       for (const s of this._formation(land, grp.sx + 0.5, grp.sz + 0.5, face)) { const p = spot(s.x, s.z); this._setOrder(s.u, mv(s.u, { type: 'move', x: p.x, z: p.z, grp }), queue); }
     }
@@ -1217,7 +1250,7 @@ export class Game {
             const k = nz * N + nx; if (sd[k] < 0 || used.has(k)) continue;
             used.add(k); return r === 0 ? { x: sx, z: sz } : { x: nx + 0.5, z: nz + 0.5 };
           }
-          return this._freeNear(sx, sz, sea[0].owner);
+          return { x: sgrp.sx + 0.5, z: sgrp.sz + 0.5 };
         };
         const bx = sgrp ? sgrp.sx + 0.5 : x, bz = sgrp ? sgrp.sz + 0.5 : z;
         sea.forEach((u, i) => {
@@ -1347,9 +1380,9 @@ export class Game {
     }
     return best;
   }
-  // Walkable exit tiles around a shelter building (front/door side first, deterministic).
+  // Walkable exit tiles around a shelter building (front/door side first, deterministic; prefers open non-pocket tiles).
   _exitSpots(b, owner) {
-    const N = this.map.size, spots = [];
+    const N = this.map.size, open = [], all = [];
     const fx = b.x, fz = b.z + b.size / 2 + 0.8;
     const x0 = Math.max(1, b.tx - 2), x1 = Math.min(N - 2, b.tx + b.size + 1);
     const z0 = Math.max(1, b.tz - 2), z1 = Math.min(N - 2, b.tz + b.size + 1);
@@ -1357,8 +1390,11 @@ export class Game {
       if (!b.dead && tx >= b.tx && tx < b.tx + b.size && tz >= b.tz && tz < b.tz + b.size) continue;
       if (!this._pass(tx, tz, owner)) continue;
       const sx = tx + 0.5, sz = tz + 0.5;
-      spots.push({ x: sx, z: sz, d: sq(sx - fx) + sq(sz - fz), tx, tz });
+      const spot = { x: sx, z: sz, d: sq(sx - fx) + sq(sz - fz), tx, tz };
+      all.push(spot);
+      if (this._isOpen(tx, tz, owner)) open.push(spot);
     }
+    const spots = open.length ? open : all;
     spots.sort((a, c) => a.d - c.d || a.tz - c.tz || a.tx - c.tx);
     return spots;
   }
@@ -1386,10 +1422,11 @@ export class Game {
       u.garrisoned = 0; delete u.garrisoned;
       if (spots.length) {
         const s = spots[k % spots.length], ring = Math.floor(k / spots.length) * 0.25;
-        u.x = s.x + (ring ? dcos(k * 2.4) * ring : 0);
-        u.z = s.z + (ring ? dsin(k * 2.4) * ring : 0);
+        const nx = s.x + (ring ? dcos(k * 2.4) * ring : 0);
+        const nz = s.z + (ring ? dsin(k * 2.4) * ring : 0);
+        if (this._pass(nx | 0, nz | 0, u.owner)) { u.x = nx; u.z = nz; } else { u.x = s.x; u.z = s.z; }
       } else {
-        const f = this._freeNear(b.x, b.z + b.size / 2 + 0.8, u.owner);
+        const f = this._freeOpenNear(b.x, b.z + b.size / 2 + 0.8, u.owner);
         u.x = f.x; u.z = f.z;
       }
       k++;
@@ -1662,7 +1699,14 @@ export class Game {
   _findPath(sx, sz, gx, gz, half, owner) {
     const N = this.map.size, g = this._g, st = this._st, par = this._par, hn = this._hn, hf = this._hf;
     const stamp = ++this._stamp; hn.length = 0; hf.length = 0;
-    const s0x = Math.min(N - 1, Math.max(0, sx | 0)), s0z = Math.min(N - 1, Math.max(0, sz | 0));
+    let s0x = Math.min(N - 1, Math.max(0, sx | 0)), s0z = Math.min(N - 1, Math.max(0, sz | 0));
+    let escPt = null;
+    if (!this._pass(s0x, s0z, owner)) {
+      // unit standing inside a blocked tile (e.g. corner clip or building interior): step to the nearest open passable tile first
+      const esc = this._freeOpenNear(sx, sz, owner);
+      const ex = Math.min(N - 1, Math.max(0, esc.x | 0)), ez = Math.min(N - 1, Math.max(0, esc.z | 0));
+      if ((ex !== s0x || ez !== s0z) && this._pass(ex, ez, owner)) { s0x = ex; s0z = ez; escPt = [ex + 0.5, ez + 0.5]; }
+    }
     const gtx = gx | 0, gtz = gz | 0, reach = half + 0.75;
     const isGoal = half < 0 ? ((x, z) => x === gtx && z === gtz) : ((x, z) => Math.abs(x + 0.5 - gx) <= reach && Math.abs(z + 0.5 - gz) <= reach);
     const hh = (x, z) => { const dx = Math.abs(x + 0.5 - gx), dz = Math.abs(z + 0.5 - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
@@ -1686,12 +1730,14 @@ export class Game {
         push(ni, ng + h);
       }
     }
-    if (this._navMode && found < 0 && hn.length > 0) {
-      // A* hit its node cap around a large island / continent: fall back to a full naval BFS so ships never stall on the near shore
-      const d = this._ffSweep(s0x, s0z, owner, null);
+    if (found < 0 && hn.length > 0) {
+      // A* hit its node cap around a large wall / building line / forest / island: fall back to BFS so units never stall on the near side
       const P = this._passMap(owner);
+      const gk = half < 0 && gtx >= 0 && gtz >= 0 && gtx < N && gtz < N && P[gtz * N + gtx] ? [gtz * N + gtx] : null;
+      const d = this._ffSweep(s0x, s0z, owner, null, Infinity, gk);
       let goalK = -1, goalD = 1e9, nearK = -1, nearH = 1e9, nearD = 1e9;
-      for (let k = 0; k < N * N; k++) {
+      if (gk && d[gk[0]] >= 0) { goalK = gk[0]; goalD = d[goalK]; }
+      else for (let k = 0; k < N * N; k++) {
         const dk = d[k]; if (dk < 0) continue;
         const x = k % N, z = (k / N) | 0;
         if (isGoal(x, z)) { if (dk < goalD) { goalD = dk; goalK = k; } }
@@ -1715,7 +1761,8 @@ export class Game {
           c = next;
         }
         rev.reverse();
-        const path = []; for (let i = 0; i < rev.length; i += 2) path.push(rev[i], rev[i + 1]);
+        const path = escPt ? [escPt[0], escPt[1]] : [];
+        for (let i = 0; i < rev.length; i += 2) path.push(rev[i], rev[i + 1]);
         if (goalK >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
         this._pn = (this._pn || 0) + count;
         return path;
@@ -1724,7 +1771,8 @@ export class Game {
     let n = found >= 0 ? found : best; const out = [];
     while (n !== start && n >= 0) { out.push((n / N | 0) + 0.5, (n % N) + 0.5); n = par[n]; }
     out.reverse(); // now [x,z,...] reversed pairs -> fix order
-    const path = []; for (let i = 0; i < out.length; i += 2) path.push(out[i], out[i + 1]);
+    const path = escPt ? [escPt[0], escPt[1]] : [];
+    for (let i = 0; i < out.length; i += 2) path.push(out[i], out[i + 1]);
     if (found >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
     this._pn = (this._pn || 0) + count;
     return path;
@@ -1774,16 +1822,19 @@ export class Game {
       const N = this.map.size, cl = v => Math.min(N - (nav ? 1 : 2), Math.max(nav ? 0 : 1, v | 0));
       if (grp.sx !== undefined && grp.fv !== V && this.tick - (grp.fb | 0) < FF_GAP) return null;
       grp.fv = V; grp.fb = this.tick;
-      if (grp.sx === undefined) {   // first build: seed at the click, or, if the leader cannot get there, at the nearest point it can reach
+      if (grp.sx === undefined) {   // first build: seed at the click, or, if no unit can get there, at the nearest point the leader can reach
         const gx = grp.tx !== undefined ? grp.tx : from.x, gz = grp.tz !== undefined ? grp.tz : from.z, f = this._freeNear(gx, gz, owner);
         grp.sx = cl(f.x); grp.sz = cl(f.z);
         grp.fd = -1;
         if (from) {
           const P = this._passMap(owner), want = [];
           for (const u of units && units.length ? units : [from]) { const k = cl(u.z) * N + cl(u.x); if (P[k]) want.push(k); }
-          let d0 = this._ffSweep(grp.sx, grp.sz, owner, null, Infinity, want); const fc = cl(from.z) * N + cl(from.x);
-          if (d0[fc] < 0) {   // the click is out of reach: sweep from the leader, take its reachable cell closest to the click
-            const dl = this._ffSweep(cl(from.x), cl(from.z), owner, null); let bk = -1, bd = 1e18;
+          let d0 = this._ffSweep(grp.sx, grp.sz, owner, null, Infinity, want);
+          const fc = cl(from.z) * N + cl(from.x);
+          const reached = want.length ? want.some(k => d0[k] >= 0) : d0[fc] >= 0;
+          if (!reached) {   // the click is out of reach: sweep from the first passable unit, take its reachable cell closest to the click
+            const lead = (units && units.length ? units.find(u => P[cl(u.z) * N + cl(u.x)]) : null) || from;
+            const dl = this._ffSweep(cl(lead.x), cl(lead.z), owner, null); let bk = -1, bd = 1e18;
             for (let k = 0; k < N * N; k++) { if (dl[k] < 0) continue; const ddx = (k % N) + 0.5 - gx, ddz = ((k / N) | 0) + 0.5 - gz, dd = ddx * ddx + ddz * ddz; if (dd < bd) { bd = dd; bk = k; } }
             if (bk >= 0) { grp.sx = bk % N; grp.sz = (bk / N) | 0; d0 = this._ffSweep(grp.sx, grp.sz, owner, d0, Infinity, want); }
           }
@@ -1791,7 +1842,12 @@ export class Game {
           return this._ffKeep(grp, d0);
         }
       }
-      return this._ffKeep(grp, this._ffSweep(grp.sx, grp.sz, owner, grp.ff && grp.ff.length === N * N ? grp.ff : null, grp.fd >= 0 ? grp.fd : Infinity));
+      let d = this._ffSweep(grp.sx, grp.sz, owner, grp.ff && grp.ff.length === N * N ? grp.ff : null, grp.fd >= 0 ? grp.fd : Infinity);
+      if (grp.fd >= 0 && from) {
+        const fc = cl(from.z) * N + cl(from.x);
+        if (d[fc] < 0 && this._passMap(owner)[fc]) { grp.fd = -1; d = this._ffSweep(grp.sx, grp.sz, owner, d, Infinity); }
+      }
+      return this._ffKeep(grp, d);
     } finally { this._navMode = nm; }
   }
   _ffKeep(grp, d) {
@@ -1855,9 +1911,15 @@ export class Game {
     if ((this._fpn || 0) > FF_WALK) return false;   // this tick's budget is spent: wait (deterministic, like _pn)
     const N = this.map.size, d = this._flowField(o.grp, u.owner, u); if (!d) return false;
     let c = Math.min(N - 1, Math.max(0, u.z | 0)) * N + Math.min(N - 1, Math.max(0, u.x | 0));
-    if (d[c] < 0) {   // a cell joined to the rest only through a diagonal squeeze (straight lines may cut corners, the sweep may not): start next door
-      const cx = c % N, cz = (c / N) | 0; let bk = -1;
-      for (let r = 1; r <= 2 && bk < 0; r++) for (let j = -r; j <= r && bk < 0; j++) for (let i = -r; i <= r; i++) { const nx = cx + i, nz = cz + j; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue; const k = nz * N + nx; if (d[k] >= 0) { bk = k; break; } }
+    if (d[c] < 0) {   // a cell joined to the rest only through a diagonal squeeze or blocked tile: step to an adjacent reachable cell without hopping across walls
+      const cx = c % N, cz = (c / N) | 0, blocked = !this._pass(cx, cz, u.owner); let bk = -1;
+      for (let j = -1; j <= 1 && bk < 0; j++) for (let i = -1; i <= 1; i++) {
+        if (!i && !j) continue;
+        const nx = cx + i, nz = cz + j; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+        const k = nz * N + nx; if (d[k] < 0) continue;
+        if (!blocked && i && j && !this._pass(cx + i, cz, u.owner) && !this._pass(cx, cz + j, u.owner)) continue;
+        bk = k; break;
+      }
       if (bk < 0) return null;
       c = bk;
     }
@@ -1878,10 +1940,39 @@ export class Game {
       c = bn; p.push((c % N) + 0.5, ((c / N) | 0) + 0.5);
     }
     this._fpn = (this._fpn || 0) + p.length / 2 + 8;
-    // (the unit's own spot is added only when it is in a straight walkable line from the field's last cell: when the
-    // click lies behind a closed wall the field ends at the nearest reachable cell, and the spot past it used to be
-    // appended blindly - units walked straight through intact walls, owner report 2026-11-24)
-    if (part) u.fpp = 1; else { if (u.fpp) delete u.fpp; const lx = p[p.length - 2], lz = p[p.length - 1]; if (this._los(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z); }
+    // (the unit's own spot is added only via obstacle-free steps: when the click lies behind a closed wall d[oc] < 0
+    // so the unit stops outside the wall; when an obstacle like a building, tree or mine merely sits between the
+    // group seed and the formation spot, d[oc] >= 0 so we trace downhill from oc back to the seed and reverse it)
+    if (part) u.fpp = 1; else {
+      if (u.fpp) delete u.fpp;
+      const lx = p[p.length - 2], lz = p[p.length - 1];
+      if (this._los(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z);
+      else if (d[c] === 0) {
+        const ox = Math.min(N - 1, Math.max(0, o.x | 0)), oz = Math.min(N - 1, Math.max(0, o.z | 0)), oc = oz * N + ox;
+        if (d[oc] > 0) {
+          const tail = []; let tc = oc;
+          for (let g2 = 0; d[tc] > 0 && g2 < 128; g2++) {
+            tail.push((tc % N) + 0.5, ((tc / N) | 0) + 0.5);
+            const tcx = tc % N, tcz = (tc / N) | 0; let bn = -1, bd = d[tc];
+            for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dz) continue; const nx = tcx + dx, nz = tcz + dz;
+              if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+              const k = nz * N + nx; if (d[k] < 0 || d[k] >= bd) continue;
+              if (dx && dz && (!this._pass(tcx + dx, tcz, u.owner) || !this._pass(tcx, tcz + dz, u.owner))) continue;
+              bd = d[k]; bn = k;
+            }
+            if (bn < 0) break;
+            tc = bn;
+          }
+          if (d[tc] === 0 && tail.length) {
+            for (let i = tail.length - 2; i >= 0; i -= 2) p.push(tail[i], tail[i + 1]);
+            const ex = p[p.length - 2], ez = p[p.length - 1];
+            if (this._los(ex, ez, o.x, o.z, u.owner) || this._losC(ex, ez, o.x, o.z, u.owner)) p.push(o.x, o.z);
+            this._fpn = (this._fpn || 0) + tail.length / 2;
+          }
+        } else if (d[oc] === 0 && this._losC(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z);
+      }
+    }
     return this._smooth(p, u.x, u.z, u.owner);
   }
   _steer(u, x, z, dt) {
@@ -2020,12 +2111,12 @@ export class Game {
       const tx = v.order && v.order.type === 'move' ? v.order.x : v.x, tz = v.order && v.order.type === 'move' ? v.order.z : v.z;
       if (Math.abs(tx - x) < 12 && Math.abs(tz - z) < 12) taken.push(tx, tz);
     }
-    const free = (px, pz) => { for (let i = 0; i < taken.length; i += 2) if (Math.abs(taken[i] - px) < sp * 0.6 && Math.abs(taken[i + 1] - pz) < sp * 0.6) return false; return this._pass(Math.floor(px), Math.floor(pz), self.owner); };
+    const free = (px, pz) => { for (let i = 0; i < taken.length; i += 2) if (Math.abs(taken[i] - px) < sp * 0.6 && Math.abs(taken[i + 1] - pz) < sp * 0.6) return false; return this._isOpen(Math.floor(px), Math.floor(pz), self.owner); };
     for (let r = 0; r < 6; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
       const px = x + i * sp, pz = z + j * sp; if (free(px, pz)) return { x: px, z: pz };
     }
-    return this._freeNear(x, z, self.owner);
+    return this._freeOpenNear(x, z, self.owner);
   }
   // At most HELP_N of the nearest idle soldiers answer; a foe marked out of reach for their side (_giveUp) is skipped.
   _callHelp(victim, foe) {
@@ -2231,7 +2322,8 @@ export class Game {
         if (this._step(u, dt)) {
           if (u.fpp) { delete u.fpp; u.path = null; break; }   // end of a flow-field stretch: next one
           // a route that ends short of the goal (a partial search, or something built across it): plan again from here
-          if (dhypot(u.x - o.x, u.z - o.z) > 1.6 && (o.rp = (o.rp || 0) + 1) <= 3) { u.path = null; break; }
+          // (skip retrying when the search already returned an empty path, i.e. no reachable step gets closer, to avoid burning A* budget)
+          if (u.path && u.path.length > 0 && dhypot(u.x - o.x, u.z - o.z) > 1.6 && (o.rp = (o.rp || 0) + 1) <= 3) { u.path = null; break; }
           // patrol: turn round (each unit on its own path back: the group's field leads to the old end only); one
           // whose two ends are a step apart just stops there (it would turn and ask for a path every tick)
           if (o.pat && sq(o.px - o.x) + sq(o.pz - o.z) > 1.6 * 1.6) { const x = o.x, z = o.z; o.x = o.px; o.z = o.pz; o.px = x; o.pz = z; o.rp = 0; delete o.grp; u.path = null; u.pk = null; break; }
@@ -2663,7 +2755,7 @@ export class Game {
       const ud = UNITS[q.id];
       if (p.pop + ud.pop > p.popCap) { if (b.owner === this.me && this.time > this._popWarnT) { this._popWarnT = this.time + 20; this.events.emit('notify', { text: tr('Nüfus sınırı dolu (1000)!'), type: 'warn' }); } return; }
       b.queue.shift();
-      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._freeNear(b.x + (this.rand() - 0.5) * b.size, b.z + b.size / 2 + 0.6, b.owner); this._navMode = false;
+      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._freeOpenNear(b.x + (this.rand() - 0.5) * b.size, b.z + b.size / 2 + 0.6, b.owner); this._navMode = false;
       const up = ud.upgradedBy && p.techs.has(ud.upgradedBy) ? TECHS[ud.upgradedBy].upgrade.to : q.id;   // (queued before the line's upgrade)
       const u = this._addUnit(up, b.owner, f.x, f.z); p.stats.unitsTrained++;
       this.events.emit('trained', { e: u, building: b });
