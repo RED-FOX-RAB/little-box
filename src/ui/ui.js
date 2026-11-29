@@ -697,6 +697,21 @@ export class UI {
       eseg.append(b);
     }
     erow.append(eseg); parent.append(erow);
+    // block incoming game invites silently (friends list keeps working)
+    const irow = el('div', 'frow', `<label>${tr('Oyun davetlerini kapat')}</label>`);
+    const iseg = el('div', 'seg');
+    for (const [v, t] of [[false, tr('Kapalı')], [true, tr('Açık')]]) {
+      const b = el('button', !!this.settings.blockInvites === v ? 'on' : '', t);
+      b.title = tr('Açık: gelen oyun davetleri gösterilmez; arkadaş listen çalışmaya devam eder.');
+      b.onclick = () => {
+        this._click(); this.settings.blockInvites = v;
+        iseg.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on');
+        this._saveSettings();
+        if (v) document.querySelectorAll('.invite-card').forEach((c) => c.remove());
+      };
+      iseg.append(b);
+    }
+    irow.append(iseg); parent.append(irow);
     const lrow = el('div', 'frow', `<label>${tr('Dil')}</label>`);
     const lseg = el('div', 'seg');
     for (const [v, t] of [['tr', 'Türkçe'], ['en', 'English']]) {
@@ -712,7 +727,7 @@ export class UI {
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
   _loadSettings() {
-    const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true };
+    const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true, blockInvites: false };
     try { const o = JSON.parse(localStorage.getItem('aevum.settings')); if (o && o.vol) return { ...def, ...o, vol: { ...def.vol, ...o.vol } }; } catch (e) { /* ignore */ }
     return def;
   }
@@ -2578,7 +2593,10 @@ export class UI {
   // a green line at the top of the lobby (e.g. "X davet edildi")
   _lobbyNote(text) { const n = this._lobbyNoteEl; if (!n || !n.isConnected) return; n.textContent = String(text || ''); n.classList.toggle('hidden', !text); }
   // a friend invited us into his room: a card with Katıl / Reddet (src/ui/friends-ui.js)
-  showInvite(m) { import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e)); }
+  showInvite(m) {
+    if (this.settings?.blockInvites) return;
+    import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e));
+  }
   netStatus(st) {
     st = st || {};
     if (st.type === 'resume') { if (this.netEl) { this.netEl.remove(); this.netEl = null; } return; }
