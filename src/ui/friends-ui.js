@@ -184,6 +184,7 @@ export function lobbyInvites(ui, session) {
 // ---------- an incoming invite ----------
 // m: {type:'invite', code, from: {fb, name, av, tp}}
 export function showInvite(ui, m) {
+  if (ui?.settings?.blockInvites) return;
   if (!m || m.type !== 'invite' || !/^[A-Z0-9]{5}$/.test(m.code || '') || !m.from) return;
   const host = ui.root || document.body;
   let stack = host.querySelector('.invites');

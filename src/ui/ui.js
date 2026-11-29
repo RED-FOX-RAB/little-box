@@ -213,7 +213,7 @@ export class UI {
     this.objEl.append(this.ageBtn);
     this._tip(this.objEl.querySelector('.ahead'), () => {
       const p = this.game?.players?.[this._me()], na = p && AGES[p.age + 1];
-      return this.tut || !na ? null : { name: tr('Sonraki çağ: {0}', tr(na.name)), desc: tr('Bedeli (kırmızı: henüz yetmiyor) ve gereken farklı bina türü sayısı (ev, sur ve Şehir Merkezi sayılmaz). Hazır olunca sağdaki düğme çağ atlamayı Şehir Merkezi\'nde başlatır.') };
+      return this.tut || !na ? null : { name: tr('Sonraki çağ: {0}', tr(na.name)), desc: tr('Bedeli (kırmızı: henüz yetmiyor) ve gereken farklı bina türü sayısı (ev, sur ve Şehir Merkezi sayılmaz). Hazır olunca sağdaki düğme çağ atlamayı Şehir Merkezi\'nde başlatır.'), extraHtml: this._ageBldHtml(p, na) };
     });
     const blRow = el('div', 'blrow');
     // minimap
@@ -340,7 +340,7 @@ export class UI {
       if (!na) return null;
       if (r === 'bld') {
         const n = new Set((safe(() => this.game.buildingsOf(this._me()), []) || []).filter((b) => b.done && !b.dead && !['house', 'wall', 'gate', 'towncenter'].includes(b.type)).map((b) => b.type)).size;
-        return { name: ico('x-buildings') + tr(' Farklı bina türü'), desc: tr('{0} / {1} — {2} için bu kadar farklı türde bitmiş bina gerekli (ev, sur, kapı ve Şehir Merkezi sayılmaz).', Math.min(n, na.reqBuildings), na.reqBuildings, tr(na.name)) };
+        return { name: ico('x-buildings') + tr(' Farklı bina türü'), desc: tr('{0} / {1} — {2} için bu kadar farklı türde bitmiş bina gerekli (ev, sur, kapı ve Şehir Merkezi sayılmaz).', Math.min(n, na.reqBuildings), na.reqBuildings, tr(na.name)), extraHtml: this._ageBldHtml(p, na) };
       }
       const have = Math.floor(p.res[r] || 0), need = na.cost?.[r] || 0;
       return { name: RES_ICON[r] + ' ' + RES_NAME[r], desc: tr('{0} / {1} — {2} için gereken {3}.', Math.min(have, need), need, tr(na.name), RES_NAME[r].toLowerCase()) + (have < need ? tr(' {0} eksik.', need - have) : tr(' Yeterli.')) };
@@ -370,19 +370,41 @@ export class UI {
     }
     return h;
   }
+  _ageBldHtml(p, na) {
+    if (!p || !na || !(na.reqBuildings > 0)) return '';
+    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1 };
+    const owned = new Set();
+    for (const b of safe(() => this.game.buildingsOf(this._me()), []) || []) {
+      if (b.done && !b.dead && !excl[b.type]) owned.add(b.type);
+    }
+    const req = new Set(na.reqTypes || []);
+    const items = [];
+    for (const [id, b] of Object.entries(BUILDINGS)) {
+      if (excl[id] || (b.legacy && !owned.has(id))) continue;
+      if ((b.age | 0) > (p.age | 0) && !owned.has(id)) continue;
+      items.push({ id, name: tr(b.name), has: owned.has(id), req: req.has(id) });
+    }
+    items.sort((a, b) => (b.has - a.has) || (b.req - a.req) || a.name.localeCompare(b.name, loc()));
+    const n = owned.size, need = na.reqBuildings | 0;
+    const rows = items.map((it) => `<span class="${it.has ? 'ok' : 'no'}${it.req ? ' req' : ''}">${it.has ? '✓' : '✕'} ${esc(it.name)}${it.req ? ' *' : ''}</span>`).join('');
+    const note = req.size ? `<div class="tbld-f">${esc(tr('* Bu çağ için zorunlu bina'))}</div>` : '';
+    return `<div class="tbld"><div class="tbld-h">${esc(tr('Sayılan binalar'))} (<b class="${n >= need ? 'ok' : 'no'}">${n}/${need}</b>)</div><div class="tbld-g">${rows}</div>${note}</div>`;
+  }
   _showTip(node, s) {
     if (!s) return;
     let h = `<div class="tn"><span>${keepIcons(esc(s.name))}</span>${s.hotkey ? `<kbd>${s.hotkey}</kbd>` : ''}</div>`;
     const c = this._costHtml(s.cost);
     if (c || s.time) h += `<div class="tc">${c}${s.time ? `<span>⏱ ${tr('{0}sn', Math.round(s.time))}</span>` : ''}</div>`;
     if (s.desc) h += `<div class="td">${keepIcons(esc(s.desc))}</div>`;
+    if (s.extraHtml) h += s.extraHtml;
     const chk = s.check ? safe(s.check, { ok: true }) : null;
     if (chk && !chk.ok && chk.reason) h += `<div class="tr">${esc(tr(chk.reason))}</div>`;
     const t = this.tipEl;
     t.innerHTML = h; t.classList.remove('hidden');
     const r = node.getBoundingClientRect(), trR = t.getBoundingClientRect();
     let x = r.left + r.width / 2 - trR.width / 2, y = r.top - trR.height - 8;
-    if (y < 6) y = r.bottom + 8;
+    if (y < 6 && r.bottom + 8 + trR.height <= window.innerHeight - 6) y = r.bottom + 8;
+    else y = Math.max(6, Math.min(window.innerHeight - trR.height - 6, y));
     x = Math.max(6, Math.min(window.innerWidth - trR.width - 6, x));
     t.style.left = x + 'px'; t.style.top = y + 'px';
   }
@@ -724,6 +746,21 @@ export class UI {
       eseg.append(b);
     }
     erow.append(eseg); parent.append(erow);
+    // block incoming game invites silently (friends list keeps working)
+    const irow = el('div', 'frow', `<label>${tr('Oyun davetlerini kapat')}</label>`);
+    const iseg = el('div', 'seg');
+    for (const [v, t] of [[false, tr('Kapalı')], [true, tr('Açık')]]) {
+      const b = el('button', !!this.settings.blockInvites === v ? 'on' : '', t);
+      b.title = tr('Açık: gelen oyun davetleri gösterilmez; arkadaş listen çalışmaya devam eder.');
+      b.onclick = () => {
+        this._click(); this.settings.blockInvites = v;
+        iseg.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on');
+        this._saveSettings();
+        if (v) document.querySelectorAll('.invite-card').forEach((c) => c.remove());
+      };
+      iseg.append(b);
+    }
+    irow.append(iseg); parent.append(irow);
     const lrow = el('div', 'frow', `<label>${tr('Dil')}</label>`);
     const lseg = el('div', 'seg');
     for (const [v, t] of [['tr', 'Türkçe'], ['en', 'English']]) {
@@ -739,7 +776,7 @@ export class UI {
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
   _loadSettings() {
-    const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true };
+    const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true, blockInvites: false };
     try { const o = JSON.parse(localStorage.getItem('aevum.settings')); if (o && o.vol) return { ...def, ...o, vol: { ...def.vol, ...o.vol } }; } catch (e) { /* ignore */ }
     return def;
   }
@@ -1082,6 +1119,7 @@ export class UI {
     return {
       icon: ico('x-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
       desc: ((na.unlockText || []).map((x) => tr(x)).join(' · ') || tr('Sonraki çağa geç.')) + tr(' (Şehir Merkezi\'nde başlar.)'),
+      extraHtml: this._ageBldHtml(p, na),
       check: () => {
         if (!tcs().length) return { ok: false, reason: tr('Şehir Merkezi yok') };
         const r = safe(() => g.canAgeUp(me), { ok: false, reason: '' }) || { ok: false };
@@ -1421,6 +1459,7 @@ export class UI {
   }
   _buildSel(ents) {
     const p = this.selEl;
+    const prevScroll = p.querySelector('.multi')?.scrollTop || 0;
     p.innerHTML = '';
     this._selBar = this._selHt = this._selStats = this._selQs = this._selMu = this._selQb = this._selQbT = null;
     p.classList.toggle('empty', !ents.length);
@@ -1498,7 +1537,8 @@ export class UI {
         p.append(host);
       }
       const grid = el('div', 'multi');
-      ents.slice(0, 40).forEach((e) => {
+      grid.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+      ents.slice(0, 200).forEach((e) => {   // (a 500-unit box selection would rebuild 500 cards per refresh)
         const d = this._def(e);
         const m = el('div', 'mu', `${d.icon || ico('x-unknown')}<i></i>`);
         this._tip(m, () => ({ name: tr(d.name), desc: tr('Tıkla: yalnızca bunu seç. Shift + tık ya da sağ tık: seçimden çıkar.') }));
@@ -1508,6 +1548,7 @@ export class UI {
         grid.append(m);
       });
       host.append(grid);
+      if (prevScroll) grid.scrollTop = prevScroll;
       this._selMu = p.querySelectorAll('.mu i');
       this._selQb = p.querySelector('.mbqbar');
       this._selQbT = p.querySelector('.mbq b');
@@ -1693,6 +1734,7 @@ export class UI {
         put({
           icon: ico('x-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
           desc: (na.unlockText || []).map((x) => tr(x)).join(' · ') || tr('Sonraki çağa geç.'),
+          extraHtml: this._ageBldHtml(p, na),
           check: () => { const r = safe(() => g.canAgeUp(this._me()), { ok: false, reason: '' }) || { ok: false }; return { ok: !!r.ok, reason: r.reason }; },
           run: () => pool.some((b) => safe(() => g.ageUp(b.id), false)),
         }, 9);
@@ -2490,7 +2532,9 @@ export class UI {
     const inv = el('div', 'lb-invite-slot');
     import('./friends-ui.js').then((m) => { if (this.lobbySession === session) inv.append(m.lobbyInvites(this, session)); }).catch(() => {});
     this._lobbyNoteEl = el('div', 'mperr prof-ok hidden');
-    box.append(head, this._lobbyNoteEl, body, inv, chat, foot);
+    const scroll = el('div', 'lb-scroll');
+    scroll.append(body, inv);
+    box.append(head, this._lobbyNoteEl, scroll, chat, foot);
     const sendChat = (t) => { t = String(t || '').trim(); if (!t) return; safe(() => (session.chat || session.sendChat || session.say)?.call(session, t)); if (/@claude/i.test(t)) this._lobbyNote(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!')); };
     ci.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { sendChat(ci.value); ci.value = ''; } };
     const drawLog = () => { const l = chat.querySelector('.lb-log'); l.innerHTML = chatLog.slice(-40).map((m) => `<div><b>${esc(m.name || '?')}:</b> ${mention(esc(m.text))}</div>`).join(''); l.scrollTop = l.scrollHeight; };
@@ -2536,7 +2580,8 @@ export class UI {
           else row.append(el('span', 'lb-teamtag', (DIFF.find((d) => d[0] === s.difficulty) || DIFF[1])[1]));
           if (host) { const rm = el('button', 'lb-x', '✕'); rm.title = tr('Kaldır'); rm.onclick = () => call('removeSlot', i); row.append(rm); }
         } else {
-          row.append(el('span', 'lb-ready' + (s.ready ? ' on' : ''), s.ready ? tr('✔ Hazır') : tr('Bekliyor')));
+          const isReady = s.ready || (s.peer && s.peer === st.hostPeer);
+          row.append(el('span', 'lb-ready' + (isReady ? ' on' : ''), isReady ? tr('✔ Hazır') : tr('Bekliyor')));
           if (!mine && cloud && cloud.loggedIn && s.fb && s.fb !== cloud.user?.uid) {
             const isFr = friendFbs.has(s.fb);
             const af = el('button', 'mbtn small lb-addf', isFr ? tr('✔ Arkadaşın') : tr('+ Arkadaş Ekle'));
@@ -2588,18 +2633,30 @@ export class UI {
         foot.append(nm);
         if (nmFocused) { if (nameDraft != null) nm.value = nameDraft; nm.focus(); }
       }
-      const rd = el('button', 'mbtn small' + (mySlot?.ready ? ' on' : ''), mySlot?.ready ? tr('✔ Hazırım') : tr('Hazırım'));
-      rd.onclick = () => call('setReady', !mySlot?.ready); foot.append(rd);
+      if (mySlot && !host) {
+        const rd = el('button', 'mbtn small' + (mySlot.ready ? ' on' : ''), mySlot.ready ? tr('✔ Hazırım') : tr('Hazırım'));
+        rd.onclick = () => call('setReady', !mySlot.ready); foot.append(rd);
+      }
+      let whyStart = '';
       if (host) {
-        const humans = slots.filter((s) => s.kind === 'human'), activeSlots = slots.filter((s) => !s.spectator), teams = new Set(activeSlots.map((s) => s.team || 1));
-        const okStart = humans.length > 0 && humans.every((s) => s.ready) && activeSlots.length >= 2 && teams.size >= 2;
+        const c = typeof session.canStart === 'function' ? safe(() => session.canStart(), null) : null;
+        let okStart;
+        if (c) { okStart = !!c.ok; whyStart = c.reason || ''; }
+        else {
+          const others = slots.filter((s) => s.kind === 'human' && s.peer !== st.hostPeer), activeSlots = slots.filter((s) => !s.spectator), teams = new Set(activeSlots.map((s) => s.team || 1));
+          const notReady = others.filter((s) => !s.ready);
+          okStart = activeSlots.length >= 2 && teams.size >= 2 && !notReady.length;
+          whyStart = activeSlots.length < 2 ? tr('En az 2 oyuncu gerekli.') : teams.size < 2 ? tr('En az iki farklı takım olmalı.') : notReady.length ? tr('Hazır olmayan: {0}', notReady.map((s) => s.name).join(', ')) : '';
+        }
         const sb = el('button', 'mbtn small primary', tr('Başlat')); sb.disabled = !okStart;
-        sb.title = okStart ? '' : tr('Herkes hazır olmalı ve en az iki farklı takım bulunmalı');
+        sb.title = okStart ? '' : whyStart;
         sb.onclick = () => call('start'); foot.append(sb);
+        if (okStart) whyStart = '';
       }
       const lv = el('button', 'mbtn small', tr('Ayrıl'));
       lv.onclick = () => { this._click(); left = true; this.lobbySession = null; safe(() => session.close?.()); this._menuMulti(); };
       foot.append(lv);
+      if (whyStart) foot.append(el('span', 'lb-why', esc(whyStart)));
     };
     const on = (n, fn) => safe(() => session.on?.(n, (p) => { if (!left) safe(() => fn(p || {})); }));
     on('lobby', (s) => { state = s; if (this.lobbySession === session && this.mode === 'menu') render(); });
@@ -2613,7 +2670,10 @@ export class UI {
   // a green line at the top of the lobby (e.g. "X davet edildi")
   _lobbyNote(text) { const n = this._lobbyNoteEl; if (!n || !n.isConnected) return; n.textContent = String(text || ''); n.classList.toggle('hidden', !text); }
   // a friend invited us into his room: a card with Katıl / Reddet (src/ui/friends-ui.js)
-  showInvite(m) { import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e)); }
+  showInvite(m) {
+    if (this.settings?.blockInvites) return;
+    import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e));
+  }
   netStatus(st) {
     st = st || {};
     if (st.type === 'resume') { if (this.netEl) { this.netEl.remove(); this.netEl = null; } return; }

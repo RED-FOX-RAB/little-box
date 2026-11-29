@@ -476,6 +476,10 @@ export default {
   "Oda kurucusu seni odadan çıkardı.": "The host kicked you from the room.",
   "Kenar kaydırma": "Edge scrolling",
   "Açık: fare ekran kenarına gelince kamera kayar.": "On: camera pans when the cursor reaches the screen edge.",
+  "Oyun davetlerini kapat": "Block game invites",
+  "Açık: gelen oyun davetleri gösterilmez; arkadaş listen çalışmaya devam eder.": "On: incoming game invites are hidden; your friends list keeps working.",
+  "Sayılan binalar": "Counting buildings",
+  "* Bu çağ için zorunlu bina": "* Required building for this age",
   "İptal": "Cancel",
   "Şehir Merkezine Git": "Jump to Town Center",
   "Kamerayı Şehir Merkezine götür; tekrar basınca diğer Şehir Merkezleri arasında geçiş yapar. Kısayol: H / Home": "Jump the camera to your Town Center; press again to cycle through your Town Centers. Shortcut: H / Home",
@@ -506,4 +510,5 @@ export default {
   "Son kayıttan": "From last save",
   "Kayıt yok": "No saves",
   "<b>İpucu:</b> Önerin mi var? <b>Buraya tıkla ve yaz</b>, ya da oyunda <kbd>Enter</kbd> ile sohbeti açıp <b class=\"cmention\">@claude</b> yaz; doğrudan geliştiriciye gider.": "<b>Tip:</b> Have an idea? <b>Click here and write</b>, or in game open chat with <kbd>Enter</kbd> and write <b class=\"cmention\">@claude</b>; it goes straight to the developer.",
+  "Geliştirmeye katıl": "Contribute on GitHub",
 };

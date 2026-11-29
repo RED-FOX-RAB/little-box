@@ -346,6 +346,7 @@ html.theme3 {
 .theme3 .mn-pop { padding: 5px; background: var(--t3-plaque); border-color: var(--t3-card-edge); border-radius: 10px; box-shadow: var(--t3-shadow-sm); }
 .theme3 .mn-item b { color: var(--gold-hi); }
 .theme3 .mn-item.on { background: var(--t3-on); }
+.theme3 .mn-on > .mpinput { color: transparent; caret-color: var(--ink); }
 .theme3 .mn-claude > .mpinput, .theme3 .mn-claude > .mpinput:focus { border-color: var(--gold); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5); }
 
 /* ---------- multiplayer screen: menu box + online players + chat ---------- */
@@ -433,6 +434,7 @@ html.theme3 {
 .theme3 .lb-foot .lb-myname { padding: 9px 12px; }
 .theme3 .lb-foot .mbtn.on { border-color: var(--green); background: linear-gradient(180deg, #1f2a21, #161d18); }
 .theme3 #ui .lb-foot .mbtn.on { color: var(--green); }
+.theme3 .lb-why { font-size: 13px; color: var(--dim); font-weight: 600; }
 
 /* ---------- friends ---------- */
 .theme3 .menu-box.friends { width: min(700px, 96vw); }
@@ -524,16 +526,27 @@ html.theme3 {
   .theme3 .mp-wrap > .online-panel, .theme3 .mp-wrap > .gchat { width: 280px; padding: 16px 13px 14px; }
   .theme3 .op-title, .theme3 .mp-wrap > .gchat .gc-title { font-size: 19px; }
   .theme3 .menu-box.lobby { padding: 13px 17px 11px; }
+  .theme3 .lb-slot { gap: 6px; padding: 7px 9px; }
+  .theme3 .lb-name { flex-basis: 80px; font-size: 14.5px; }
+  .theme3 .lb-addf { padding: 4px 8px; font-size: 12px; }
 }
 @media (max-width: 1100px) { .theme3 .mp-wrap > .online-panel, .theme3 .mp-wrap > .gchat { width: auto; } }
 /* a low screen: the lobby and the profile lose some air so less of them scrolls */
 @media (max-height: 820px) {
-  .theme3 .lb-map, .theme3 .lb-settings, .theme3 .lb-invite, .theme3 .lb-chat { margin: 8px 0; padding: 9px 12px; }
-  .theme3 .lb-log { height: 60px; }
+  .theme3 .lb-head h2 { margin-bottom: 4px; font-size: 22px; }
+  .theme3 .lb-head h2::after { margin-top: 6px; }
+  .theme3 .lb-hint { margin: 4px 0 6px; font-size: 13px; }
+  .theme3 .lb-map, .theme3 .lb-settings, .theme3 .lb-invite, .theme3 .lb-chat { margin: 6px 0; padding: 8px 11px; }
+  .theme3 .lb-log { height: 54px; }
+  .theme3 .lb-chat .mpinput { padding: 6px 10px; font-size: 13.5px; }
   .theme3 .prof-head { padding: 12px 16px; }
   .theme3 .av.av-lg { width: 80px; height: 80px; }
   .theme3 .prof-cards { gap: 8px; }
   .theme3 .prof-card { padding: 8px 12px; }
+}
+@media (max-height: 680px) {
+  .theme3 .menu-box.lobby { padding: 10px 16px 10px; }
+  .theme3 .lb-log { height: 46px; }
 }
 
 /* ==================== HUD, TOP ====================
@@ -755,6 +768,10 @@ html.theme3 {
 .theme3 .tooltip .tn kbd { align-self: center; font-family: var(--sans); font-size: 11px; line-height: 17px; }
 .theme3 .tooltip .tc { font-weight: 800; color: var(--ink); }
 .theme3 .tooltip .td { line-height: 1.45; }
+.theme3 .tooltip .tbld { border-top-color: rgba(201, 160, 86, .28); }
+.theme3 .tooltip .tbld-h { font-weight: 700; color: var(--gold-hi); }
+.theme3 .tooltip .tbld-g { font-weight: 600; }
+.theme3 .tooltip .tbld-f { color: var(--muted); }
 .theme3 .tooltip .tr { font-weight: 700; }
 .theme3 .placehint { padding: 9px 18px; font-size: 13.5px; border-image-width: 14px; }
 .theme3 .placehint b { font-family: var(--serif); font-size: 17px; font-weight: 600; color: var(--gold-hi); }
