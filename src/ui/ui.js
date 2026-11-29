@@ -1493,7 +1493,7 @@ export class UI {
       }
       const grid = el('div', 'multi');
       grid.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
-      ents.forEach((e) => {
+      ents.slice(0, 200).forEach((e) => {   // (a 500-unit box selection would rebuild 500 cards per refresh)
         const d = this._def(e);
         const m = el('div', 'mu', `${d.icon || ico('x-unknown')}<i></i>`);
         this._tip(m, () => ({ name: tr(d.name), desc: tr('Tıkla: yalnızca bunu seç. Shift + tık ya da sağ tık: seçimden çıkar.') }));
