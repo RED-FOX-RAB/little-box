@@ -210,7 +210,7 @@ export class UI {
     this.objEl.append(this.ageBtn);
     this._tip(this.objEl.querySelector('.ahead'), () => {
       const p = this.game?.players?.[this._me()], na = p && AGES[p.age + 1];
-      return this.tut || !na ? null : { name: tr('Sonraki çağ: {0}', tr(na.name)), desc: tr('Bedeli (kırmızı: henüz yetmiyor) ve gereken farklı bina türü sayısı (ev, sur ve Şehir Merkezi sayılmaz). Hazır olunca sağdaki düğme çağ atlamayı Şehir Merkezi\'nde başlatır.') };
+      return this.tut || !na ? null : { name: tr('Sonraki çağ: {0}', tr(na.name)), desc: tr('Bedeli (kırmızı: henüz yetmiyor) ve gereken farklı bina türü sayısı (ev, sur ve Şehir Merkezi sayılmaz). Hazır olunca sağdaki düğme çağ atlamayı Şehir Merkezi\'nde başlatır.'), extraHtml: this._ageBldHtml(p, na) };
     });
     const blRow = el('div', 'blrow');
     // minimap
@@ -314,7 +314,7 @@ export class UI {
       if (!na) return null;
       if (r === 'bld') {
         const n = new Set((safe(() => this.game.buildingsOf(this._me()), []) || []).filter((b) => b.done && !b.dead && !['house', 'wall', 'gate', 'towncenter'].includes(b.type)).map((b) => b.type)).size;
-        return { name: ico('x-buildings') + tr(' Farklı bina türü'), desc: tr('{0} / {1} — {2} için bu kadar farklı türde bitmiş bina gerekli (ev, sur, kapı ve Şehir Merkezi sayılmaz).', Math.min(n, na.reqBuildings), na.reqBuildings, tr(na.name)) };
+        return { name: ico('x-buildings') + tr(' Farklı bina türü'), desc: tr('{0} / {1} — {2} için bu kadar farklı türde bitmiş bina gerekli (ev, sur, kapı ve Şehir Merkezi sayılmaz).', Math.min(n, na.reqBuildings), na.reqBuildings, tr(na.name)), extraHtml: this._ageBldHtml(p, na) };
       }
       const have = Math.floor(p.res[r] || 0), need = na.cost?.[r] || 0;
       return { name: RES_ICON[r] + ' ' + RES_NAME[r], desc: tr('{0} / {1} — {2} için gereken {3}.', Math.min(have, need), need, tr(na.name), RES_NAME[r].toLowerCase()) + (have < need ? tr(' {0} eksik.', need - have) : tr(' Yeterli.')) };
@@ -344,19 +344,41 @@ export class UI {
     }
     return h;
   }
+  _ageBldHtml(p, na) {
+    if (!p || !na || !(na.reqBuildings > 0)) return '';
+    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1 };
+    const owned = new Set();
+    for (const b of safe(() => this.game.buildingsOf(this._me()), []) || []) {
+      if (b.done && !b.dead && !excl[b.type]) owned.add(b.type);
+    }
+    const req = new Set(na.reqTypes || []);
+    const items = [];
+    for (const [id, b] of Object.entries(BUILDINGS)) {
+      if (excl[id] || (b.legacy && !owned.has(id))) continue;
+      if ((b.age | 0) > (p.age | 0) && !owned.has(id)) continue;
+      items.push({ id, name: tr(b.name), has: owned.has(id), req: req.has(id) });
+    }
+    items.sort((a, b) => (b.has - a.has) || (b.req - a.req) || a.name.localeCompare(b.name, loc()));
+    const n = owned.size, need = na.reqBuildings | 0;
+    const rows = items.map((it) => `<span class="${it.has ? 'ok' : 'no'}${it.req ? ' req' : ''}">${it.has ? '✓' : '✕'} ${esc(it.name)}${it.req ? ' *' : ''}</span>`).join('');
+    const note = req.size ? `<div class="tbld-f">${esc(tr('* Bu çağ için zorunlu bina'))}</div>` : '';
+    return `<div class="tbld"><div class="tbld-h">${esc(tr('Sayılan binalar'))} (<b class="${n >= need ? 'ok' : 'no'}">${n}/${need}</b>)</div><div class="tbld-g">${rows}</div>${note}</div>`;
+  }
   _showTip(node, s) {
     if (!s) return;
     let h = `<div class="tn"><span>${keepIcons(esc(s.name))}</span>${s.hotkey ? `<kbd>${s.hotkey}</kbd>` : ''}</div>`;
     const c = this._costHtml(s.cost);
     if (c || s.time) h += `<div class="tc">${c}${s.time ? `<span>⏱ ${tr('{0}sn', Math.round(s.time))}</span>` : ''}</div>`;
     if (s.desc) h += `<div class="td">${keepIcons(esc(s.desc))}</div>`;
+    if (s.extraHtml) h += s.extraHtml;
     const chk = s.check ? safe(s.check, { ok: true }) : null;
     if (chk && !chk.ok && chk.reason) h += `<div class="tr">${esc(tr(chk.reason))}</div>`;
     const t = this.tipEl;
     t.innerHTML = h; t.classList.remove('hidden');
     const r = node.getBoundingClientRect(), trR = t.getBoundingClientRect();
     let x = r.left + r.width / 2 - trR.width / 2, y = r.top - trR.height - 8;
-    if (y < 6) y = r.bottom + 8;
+    if (y < 6 && r.bottom + 8 + trR.height <= window.innerHeight - 6) y = r.bottom + 8;
+    else y = Math.max(6, Math.min(window.innerHeight - trR.height - 6, y));
     x = Math.max(6, Math.min(window.innerWidth - trR.width - 6, x));
     t.style.left = x + 'px'; t.style.top = y + 'px';
   }
@@ -1066,6 +1088,7 @@ export class UI {
     return {
       icon: ico('x-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
       desc: ((na.unlockText || []).map((x) => tr(x)).join(' · ') || tr('Sonraki çağa geç.')) + tr(' (Şehir Merkezi\'nde başlar.)'),
+      extraHtml: this._ageBldHtml(p, na),
       check: () => {
         if (!tcs().length) return { ok: false, reason: tr('Şehir Merkezi yok') };
         const r = safe(() => g.canAgeUp(me), { ok: false, reason: '' }) || { ok: false };
@@ -1666,6 +1689,7 @@ export class UI {
         put({
           icon: ico('x-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
           desc: (na.unlockText || []).map((x) => tr(x)).join(' · ') || tr('Sonraki çağa geç.'),
+          extraHtml: this._ageBldHtml(p, na),
           check: () => { const r = safe(() => g.canAgeUp(this._me()), { ok: false, reason: '' }) || { ok: false }; return { ok: !!r.ok, reason: r.reason }; },
           run: () => pool.some((b) => safe(() => g.ageUp(b.id), false)),
         }, 9);

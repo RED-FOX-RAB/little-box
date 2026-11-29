@@ -767,6 +767,10 @@ html.theme3 {
 .theme3 .tooltip .tn kbd { align-self: center; font-family: var(--sans); font-size: 11px; line-height: 17px; }
 .theme3 .tooltip .tc { font-weight: 800; color: var(--ink); }
 .theme3 .tooltip .td { line-height: 1.45; }
+.theme3 .tooltip .tbld { border-top-color: rgba(201, 160, 86, .28); }
+.theme3 .tooltip .tbld-h { font-weight: 700; color: var(--gold-hi); }
+.theme3 .tooltip .tbld-g { font-weight: 600; }
+.theme3 .tooltip .tbld-f { color: var(--muted); }
 .theme3 .tooltip .tr { font-weight: 700; }
 .theme3 .placehint { padding: 9px 18px; font-size: 13.5px; border-image-width: 14px; }
 .theme3 .placehint b { font-family: var(--serif); font-size: 17px; font-weight: 600; color: var(--gold-hi); }
