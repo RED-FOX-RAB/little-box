@@ -118,8 +118,20 @@
 .m3-body > * { pointer-events: none; min-height: 0; }
 .m3-left-inner > *, .m3-chat-col > *, .m3-stage > * { pointer-events: auto; }
 
-.m3-left-col { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.m3-left-col { position: relative; display: flex; flex-direction: column; gap: calc(10 * var(--p)); min-height: 0; }
 .m3-left-inner { position: relative; z-index: 1; display: flex; flex-direction: column; gap: calc(17 * var(--p)); min-height: 0; overflow: visible; }
+.m3-gh {
+  pointer-events: auto; align-self: flex-start; margin-top: auto;
+  display: inline-flex; align-items: center; gap: calc(9 * var(--p));
+  padding: calc(7 * var(--p)) calc(14 * var(--p)) calc(7 * var(--p)) calc(11 * var(--p));
+  border-radius: calc(11 * var(--p)); border: 1px solid rgba(160, 130, 78, .4);
+  background: rgba(20, 21, 22, .78); color: var(--dim); text-decoration: none;
+  font-weight: 700; font-size: max(11px, calc(14 * var(--p))); line-height: 1.2;
+  box-shadow: 0 calc(4 * var(--p)) calc(10 * var(--p)) rgba(0, 0, 0, .4);
+  transition: color .15s, border-color .15s, background-color .15s;
+}
+.m3-gh:hover { color: var(--gold-hi); border-color: var(--edge-hi); background: rgba(28, 29, 31, .92); }
+.m3-gh-ico { width: calc(18 * var(--p)); height: calc(18 * var(--p)); color: var(--gold); flex: none; }
 .m3-note { padding: calc(10 * var(--p)) calc(14 * var(--p)); border-radius: calc(10 * var(--p)); background: rgba(48, 88, 52, .9); border: 1px solid #6fa56f; font-size: calc(15 * var(--p)); }
 .m3-expired { padding: calc(16 * var(--p)); }
 

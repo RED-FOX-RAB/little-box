@@ -12,7 +12,7 @@ import { tr } from '../i18n.js';
 import {
   MENU3, safe, h, htmlEl, ensureCss, clickOf, frameDemoCamera, confirmLogout, buildMenuChat,
   SVG_PLAY, SVG_USER, SVG_USERS, SVG_STATS, SVG_GEAR, SVG_LOGOUT,
-  SVG_NEWS, SVG_BULB, SVG_BELL, SVG_HELP, SVG_SCROLL,
+  SVG_NEWS, SVG_BULB, SVG_BELL, SVG_HELP, SVG_SCROLL, SVG_GITHUB,
 } from './menu-shared.js';
 import { ITEM_ARTS, BANNER_SVG, SVG_SWORDS2, SVG_CHEV, SVG_PLANE, SVG_HAMMER, SVG_FLOPPY, laurel } from './menu3-art.js';
 
@@ -200,6 +200,14 @@ export function menu3Main(ui, note) {
   leftInner.append(listEl);
   if (newsEl) leftInner.append(newsEl);
   leftCol.append(leftInner);
+  const gh = h('a', 'm3-gh');
+  gh.href = 'https://github.com/flickrz/aevum-rts';
+  gh.target = '_blank';
+  gh.rel = 'noopener noreferrer';
+  gh.title = 'github.com/flickrz/aevum-rts';
+  gh.innerHTML = `<span class="m3-gh-ico" aria-hidden="true">${SVG_GITHUB}</span><span></span>`;
+  gh.querySelector('span:last-child').textContent = tr('Geliştirmeye katıl');
+  leftCol.append(gh);
 
   // the middle: the live village and the tip bar at the bottom
   const stage = h('div', 'm3-stage');
