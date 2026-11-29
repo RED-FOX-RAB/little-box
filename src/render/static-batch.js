@@ -9,12 +9,15 @@
 // couple of chunk rebuilds per frame). Merged geometries are disposed on every rebuild.
 import * as THREE from 'three';
 
-const CHUNK = 16;            // tiles per chunk side
+const CHUNK = 32;            // tiles per merged-geometry chunk side (procedural meshes / resources)
+const INST_CHUNK = 16;       // tiles per spatial instancing cell (tight bounds -> low GPU tris, packed into per-type visible InstancedMeshes)
+const MACRO = 64;            // tiles per spatial macro-chunk Group for merged meshes (frustum + shadow culled)
 const SETTLE = .3;           // seconds a chunk's membership must stay unchanged before it is (re)merged
 const BUDGET_MS = 2;         // rebuild more than one chunk in a frame only while under this budget
 const INST_MIN = 3000;       // vertices: a mesh this big (a generated building) is instanced, not copied into the merge
 
 const _nm = new THREE.Matrix3();
+const _box = new THREE.Box3(), _sv = new THREE.Vector3(), _sp = new THREE.Sphere();
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
 
 // the meshes of a building model that are drawn as-is and can be merged: slab, body and roof groups only
@@ -85,8 +88,62 @@ function mergeWorld(list) {
 }
 
 export class StaticBatches {
-  constructor(scene) {
-    this.scene = scene; this.chunks = new Map(); this.rebuilds = 0;
+  constructor(scene, onChange = null) {
+    this.scene = scene; this.onChange = onChange;
+    this.mChunks = new Map(); this.iChunks = new Map(); this.macros = new Map();
+    this.instBatches = new Map();   // key -> { geo, mat, cast, recv, cap, n, mesh, arr } (visible GLB instances)
+    this._instDirty = false;
+    this._dirty = new Set(); this.rebuilds = 0; this._now = 0;
+  }
+  _macroFor(x, z) {
+    const key = Math.floor(x / MACRO) + ',' + Math.floor(z / MACRO);
+    let mc = this.macros.get(key);
+    if (!mc) {
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false; group.matrixWorldAutoUpdate = false;
+      group.updateMatrix(); group.matrixWorld.copy(group.matrix); group.matrixWorldNeedsUpdate = false;
+      this.scene.add(group);
+      this.macros.set(key, mc = { key, group, meshes: new Set(), sphere: new THREE.Sphere(), dirty: true });
+    }
+    return mc;
+  }
+  _addMacroMesh(mc, mesh) {
+    mc.group.add(mesh); mc.meshes.add(mesh); mc.dirty = true;
+  }
+  _remMacroMesh(mc, mesh) {
+    mc.group.remove(mesh); mc.meshes.delete(mesh); mc.dirty = true;
+    if (!mc.meshes.size) { this.scene.remove(mc.group); this.macros.delete(mc.key); }
+  }
+  _getInstBatch(k, geo, mat, cast, recv) {
+    let b = this.instBatches.get(k);
+    if (!b) {
+      b = { k, geo, mat, cast, recv, cap: 0, n: 0, mesh: null, arr: null };
+      this._growInstBatch(b, 8);
+      this.instBatches.set(k, b);
+    }
+    return b;
+  }
+  _growInstBatch(b, minCap) {
+    let cap = Math.max(8, b.cap * 2);
+    while (cap < minCap) cap *= 2;
+    const m = new THREE.InstancedMesh(b.geo, b.mat, cap);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;   // only instances from cells intersecting camera / shadow frustum are pushed
+    m.castShadow = b.cast; m.receiveShadow = b.recv;
+    m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false;
+    m.updateMatrix(); m.matrixWorld.copy(m.matrix); m.matrixWorldNeedsUpdate = false;
+    m.userData.staticBatch = b.k; m.userData.inst = true;
+    if (b.mesh) {
+      if (b.n) m.instanceMatrix.array.set(b.arr.subarray(0, b.n * 16));
+      this.scene.remove(b.mesh); b.mesh.dispose();
+    }
+    m.count = b.n; m.visible = b.n > 0;
+    this.scene.add(m);
+    b.mesh = m; b.arr = m.instanceMatrix.array; b.cap = cap;
+  }
+  isBuilt(v) {
+    const m = v && v.sb;
+    return !!(m && (!m.mc || m.mcBuilt) && (!m.ic || m.icBuilt));
   }
   // per building view and frame: want = it looks exactly like its static model this frame
   sync(v, want, now) {
@@ -97,87 +154,237 @@ export class StaticBatches {
   _join(v, now) {
     const root = v.root, meshes = modelMeshes(root);
     if (!meshes.length) { v.sbSkip = root; return; }
-    const p = root.position, key = Math.floor(p.x / CHUNK) + ',' + Math.floor(p.z / CHUNK);
-    let c = this.chunks.get(key);
-    if (!c) this.chunks.set(key, c = { key, members: new Set(), meshes: [], built: false, dirty: true, t: now });
-    c.members.add(v); c.t = now; c.dirty = true;
-    v.sb = { c, root, meshes, x: p.x, y: p.y, z: p.z, ry: root.rotation.y };   // (drawn on its own until the chunk is merged again)
+    const iMeshes = [], mMeshes = [];
+    for (let i = 0; i < meshes.length; i++) {
+      const o = meshes[i], g = o.geometry;
+      // (a material with its own shader code may read modelMatrix as the world transform: those stay merged)
+      if ((g.index ? g.index.count : g.attributes.position.count) >= INST_MIN && o.material.onBeforeCompile === DEFAULT_OBC) iMeshes.push(o);
+      else mMeshes.push(o);
+    }
+    const p = root.position;
+    let mc = null, ic = null;
+    if (mMeshes.length) {
+      const key = Math.floor(p.x / CHUNK) + ',' + Math.floor(p.z / CHUNK);
+      mc = this.mChunks.get(key);
+      if (!mc) this.mChunks.set(key, mc = { kind: 'merge', key, x: p.x, z: p.z, macro: null, members: new Set(), meshes: [], built: false, dirty: true, t: now });
+      mc.members.add(v); mc.t = now; mc.dirty = true; this._dirty.add(mc);
+    }
+    if (iMeshes.length) {
+      const key = Math.floor(p.x / INST_CHUNK) + ',' + Math.floor(p.z / INST_CHUNK);
+      ic = this.iChunks.get(key);
+      if (!ic) this.iChunks.set(key, ic = { kind: 'inst', key, x: p.x, z: p.z, members: new Set(), entries: [], sphere: new THREE.Sphere(), built: false, vis: false, dirty: true, t: now });
+      ic.members.add(v); ic.t = now; ic.dirty = true; this._dirty.add(ic);
+    }
+    v.sb = { mc, ic, mcBuilt: false, icBuilt: false, root, mMeshes, iMeshes, x: p.x, y: p.y, z: p.z, ry: root.rotation.y };
   }
-  // the view stops being static (or is removed): drawn on its own again, the chunk falls back until rebuilt
+  // the view stops being static (or is removed): drawn on its own again
   leave(v) {
     const m = v.sb; if (!m) return;
     v.sb = null;
     if (v.root) v.root.matrixWorldAutoUpdate = true;
-    for (const o of m.meshes) o.visible = true;
-    const c = m.c; c.members.delete(v);
-    this._unbuild(c);
-    c.t = this._now || 0; c.dirty = true;
-    if (!c.members.size) this.chunks.delete(c.key);
+    for (let i = 0; i < m.mMeshes.length; i++) m.mMeshes[i].visible = true;
+    for (let i = 0; i < m.iMeshes.length; i++) m.iMeshes[i].visible = true;
+    if (m.mc) {
+      const c = m.mc;
+      c.members.delete(v);
+      this._unbuild(c);
+      if (!c.members.size) { this._dirty.delete(c); this.mChunks.delete(c.key); }
+      else { c.t = this._now || 0; c.dirty = true; this._dirty.add(c); }
+    }
+    if (m.ic) {
+      const c = m.ic;
+      c.members.delete(v);
+      // drop only this view's instances without unbuilding the other static buildings in the cell
+      if (m.icBuilt) {
+        const ent = c.entries;
+        for (let i = ent.length - 1; i >= 0; i--) if (ent[i].v === v) { ent[i] = ent[ent.length - 1]; ent.pop(); }
+        if (c.vis) this._instDirty = true;
+      }
+      if (!c.members.size) {
+        c.entries.length = 0; c.built = false; c.vis = false;
+        this._dirty.delete(c); this.iChunks.delete(c.key);
+      }
+    }
+    if (this.onChange) this.onChange(v);
   }
   _unbuild(c) {
-    for (const mesh of c.meshes) { this.scene.remove(mesh); if (mesh.userData.inst) mesh.dispose(); else mesh.geometry.dispose(); }   // (also a half-done failed build; an instanced mesh shares its model's geometry)
-    c.meshes.length = 0;
+    if (c.kind === 'inst') {
+      c.entries.length = 0;
+      if (!c.built) return;
+      c.built = false;
+      if (c.vis) this._instDirty = true;
+      for (const v of c.members) {
+        if (v.sb) { v.sb.icBuilt = false; for (let i = 0; i < v.sb.iMeshes.length; i++) v.sb.iMeshes[i].visible = true; }
+        if (v.root) v.root.matrixWorldAutoUpdate = true;
+        if (this.onChange) this.onChange(v);
+      }
+      return;
+    }
+    const macro = c.macro;
+    for (let i = 0; i < c.meshes.length; i++) {
+      const mesh = c.meshes[i];
+      if (macro) this._remMacroMesh(macro, mesh); else this.scene.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    c.meshes.length = 0; c.macro = null;
     if (!c.built) return;
     c.built = false;
-    for (const v of c.members) { if (v.root) v.root.matrixWorldAutoUpdate = true; for (const o of v.sb.meshes) o.visible = true; }
+    for (const v of c.members) {
+      if (v.root) v.root.matrixWorldAutoUpdate = true;
+      if (v.sb) { v.sb.mcBuilt = false; for (let i = 0; i < v.sb.mMeshes.length; i++) v.sb.mMeshes[i].visible = true; }
+      if (this.onChange) this.onChange(v);
+    }
   }
   _build(c) {
+    if (!c.members.size) { c.dirty = false; this._dirty.delete(c); return; }
+    if (c.kind === 'inst') {
+      const ent = c.entries; ent.length = 0;
+      _box.makeEmpty();
+      for (const v of c.members) {
+        v.root.updateWorldMatrix(true, true);
+        const ms = v.sb.iMeshes;
+        for (let i = 0; i < ms.length; i++) {
+          const o = ms[i], g = o.geometry;
+          if (!g.boundingSphere) g.computeBoundingSphere();
+          _sp.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+          const r = _sp.radius + 1;
+          _sv.set(_sp.center.x - r, _sp.center.y - r, _sp.center.z - r); _box.expandByPoint(_sv);
+          _sv.set(_sp.center.x + r, _sp.center.y + r, _sp.center.z + r); _box.expandByPoint(_sv);
+          ent.push({ v, k: g.id + '|' + sig(o), geo: g, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, el: new Float32Array(o.matrixWorld.elements) });
+          o.visible = false;
+        }
+        v.sb.icBuilt = true;
+      }
+      if (_box.isEmpty()) c.sphere.set(_sv.set(0, 0, 0), 0);
+      else _box.getBoundingSphere(c.sphere);
+      c.built = true; c.dirty = false; this._dirty.delete(c); this.rebuilds++;
+      this._instDirty = true;
+      if (this.onChange) for (const v of c.members) this.onChange(v);
+      return;
+    }
     this._unbuild(c);
+    const macro = c.macro = this._macroFor(c.x, c.z);
     const groups = new Map();
     for (const v of c.members) {
       v.root.updateWorldMatrix(true, true);
-      for (const o of v.sb.meshes) { const k = sig(o); let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(o); }
+      const ms = v.sb.mMeshes;
+      for (let i = 0; i < ms.length; i++) {
+        const o = ms[i], k = sig(o);
+        let a = groups.get(k); if (!a) groups.set(k, a = []);
+        a.push(o);
+      }
     }
-    for (const all of groups.values()) {
-      // big shared models (the generated buildings: one ~10k-triangle geometry per model and colour) are drawn as
-      // instances of that geometry instead of being copied into the chunk's merged mesh (2026-11-18: copying them
-      // made every chunk rebuild a 10-17 ms hitch); everything else is merged as before
-      const byGeo = new Map(), rest = [];
-      for (const o of all) {
-        const g = o.geometry;
-        // (a material with its own shader code may read modelMatrix as the world transform: those stay merged)
-        if ((g.index ? g.index.count : g.attributes.position.count) < INST_MIN || o.material.onBeforeCompile !== DEFAULT_OBC) { rest.push(o); continue; }
-        let a = byGeo.get(g); if (!a) byGeo.set(g, a = []); a.push(o);
-      }
-      for (const [geo, list] of byGeo) {
-        const o0 = list[0], mesh = new THREE.InstancedMesh(geo, o0.material, list.length);
-        list.forEach((o, i) => mesh.setMatrixAt(i, o.matrixWorld));
-        mesh.computeBoundingSphere();
-        mesh.castShadow = o0.castShadow; mesh.receiveShadow = o0.receiveShadow;
-        mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false; mesh.userData.staticBatch = c.key; mesh.userData.inst = true;
-        this.scene.add(mesh); c.meshes.push(mesh);
-      }
-      if (!rest.length) continue;
-      const o0 = rest[0], mesh = new THREE.Mesh(mergeWorld(rest), o0.material);
+    for (const list of groups.values()) {
+      const o0 = list[0], mesh = new THREE.Mesh(mergeWorld(list), o0.material);
       mesh.castShadow = o0.castShadow; mesh.receiveShadow = o0.receiveShadow;
-      mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false; mesh.userData.staticBatch = c.key;
-      this.scene.add(mesh); c.meshes.push(mesh);
+      mesh.matrixAutoUpdate = false; mesh.matrixWorldAutoUpdate = false;
+      mesh.userData.staticBatch = c.key;
+      this._addMacroMesh(macro, mesh); c.meshes.push(mesh);
     }
-    for (const v of c.members) for (const o of v.sb.meshes) o.visible = false;
-    c.built = true; c.dirty = false; this.rebuilds++;
+    for (const v of c.members) {
+      const ms = v.sb.mMeshes;
+      for (let i = 0; i < ms.length; i++) ms[i].visible = false;
+      v.sb.mcBuilt = true;
+    }
+    c.built = true; c.dirty = false; this._dirty.delete(c); this.rebuilds++;
+    if (this.onChange) for (const v of c.members) this.onChange(v);
   }
-  // after all views were synced: merge chunks whose membership has settled
+  // after all views were synced: merge/instance chunks whose membership has settled
   flush(now) {
     this._now = now;
+    if (!this._dirty.size) return;
     const t0 = performance.now();
     let n = 0;
-    for (const c of this.chunks.values()) {
+    for (const c of this._dirty) {
       if (!c.dirty || now - c.t < SETTLE) continue;
       if (n && performance.now() - t0 > BUDGET_MS) break;
       try { this._build(c); } catch (err) { console.warn('[static-batch]', err); this._unbuild(c); c.t = now + 5; c.dirty = true; }
       n++;
     }
   }
+  // hide spatial macro-chunk groups outside both camera and shadow frustums, and sync visible instanced cells
+  cull(camFr, shFr) {
+    for (const mc of this.macros.values()) {
+      if (mc.dirty) {
+        mc.dirty = false;
+        _box.makeEmpty();
+        for (const m of mc.meshes) {
+          const bs = m.boundingSphere || (m.geometry && m.geometry.boundingSphere);
+          if (!bs) continue;
+          const r = bs.radius + 1;
+          _sv.set(bs.center.x - r, bs.center.y - r, bs.center.z - r); _box.expandByPoint(_sv);
+          _sv.set(bs.center.x + r, bs.center.y + r, bs.center.z + r); _box.expandByPoint(_sv);
+        }
+        if (_box.isEmpty()) mc.sphere.set(_sv.set(0, 0, 0), 0);
+        else _box.getBoundingSphere(mc.sphere);
+      }
+      if (!camFr) { mc.group.visible = true; continue; }
+      mc.group.visible = mc.sphere.radius > 0 && (camFr.intersectsSphere(mc.sphere) || (shFr ? shFr.intersectsSphere(mc.sphere) : false));
+    }
+    for (const ic of this.iChunks.values()) {
+      if (!ic.built) { if (ic.vis) { ic.vis = false; this._instDirty = true; } continue; }
+      const vis = !camFr || (ic.sphere.radius > 0 && (camFr.intersectsSphere(ic.sphere) || (shFr ? shFr.intersectsSphere(ic.sphere) : false)));
+      if (vis !== ic.vis) { ic.vis = vis; this._instDirty = true; }
+    }
+    if (!this._instDirty) return;
+    this._instDirty = false;
+    for (const b of this.instBatches.values()) b.n = 0;
+    for (const ic of this.iChunks.values()) {
+      if (!ic.vis) continue;
+      const ent = ic.entries;
+      for (let i = 0; i < ent.length; i++) {
+        const e = ent[i];
+        const b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv);
+        if (b.n >= b.cap) this._growInstBatch(b, b.n + 1);
+        b.arr.set(e.el, b.n * 16);
+        b.n++;
+      }
+    }
+    for (const b of this.instBatches.values()) {
+      const m = b.mesh;
+      m.count = b.n;
+      m.visible = b.n > 0;
+      if (b.n > 0) {
+        if (m.instanceMatrix.clearUpdateRanges) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, b.n * 16); }
+        m.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
   stats() {
-    let built = 0, members = 0, meshes = 0;
-    for (const c of this.chunks.values()) { if (c.built) built++; members += c.members.size; meshes += c.meshes.length; }
-    return { chunks: this.chunks.size, built, members, meshes, rebuilds: this.rebuilds };
+    let built = 0, meshes = 0;
+    const seen = new Set();
+    for (const c of this.mChunks.values()) {
+      if (c.built) built++;
+      meshes += c.meshes.length;
+      for (const v of c.members) seen.add(v);
+    }
+    for (const c of this.iChunks.values()) {
+      if (c.built) built++;
+      for (const v of c.members) seen.add(v);
+    }
+    for (const b of this.instBatches.values()) if (b.mesh && b.mesh.visible) meshes++;
+    return { chunks: this.mChunks.size + this.iChunks.size, built, members: seen.size, meshes, rebuilds: this.rebuilds, macros: this.macros.size, instBatches: this.instBatches.size };
   }
   dispose() {
-    for (const c of this.chunks.values()) {
-      for (const mesh of c.meshes) { this.scene.remove(mesh); if (mesh.userData.inst) mesh.dispose(); else mesh.geometry.dispose(); }
-      for (const v of c.members) { if (v.root) v.root.matrixWorldAutoUpdate = true; for (const o of v.sb.meshes) o.visible = true; v.sb = null; }
+    for (const c of this.mChunks.values()) {
+      for (let i = 0; i < c.meshes.length; i++) c.meshes[i].geometry.dispose();
+      for (const v of c.members) {
+        if (v.root) v.root.matrixWorldAutoUpdate = true;
+        if (v.sb) { for (let i = 0; i < v.sb.mMeshes.length; i++) v.sb.mMeshes[i].visible = true; }
+      }
     }
-    this.chunks.clear();
+    for (const c of this.iChunks.values()) {
+      for (const v of c.members) {
+        if (v.root) v.root.matrixWorldAutoUpdate = true;
+        if (v.sb) { for (let i = 0; i < v.sb.iMeshes.length; i++) v.sb.iMeshes[i].visible = true; }
+      }
+    }
+    for (const c of this.mChunks.values()) for (const v of c.members) v.sb = null;
+    for (const c of this.iChunks.values()) for (const v of c.members) v.sb = null;
+    this.mChunks.clear(); this.iChunks.clear();
+    for (const b of this.instBatches.values()) { if (b.mesh) { this.scene.remove(b.mesh); b.mesh.dispose(); } }
+    this.instBatches.clear();
+    for (const mc of this.macros.values()) this.scene.remove(mc.group);
+    this.macros.clear(); this._dirty.clear(); this._instDirty = false;
   }
 }
