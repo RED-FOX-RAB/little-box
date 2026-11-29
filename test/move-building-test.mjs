@@ -9,6 +9,7 @@ const ok = (c, m) => { if (!c) fails.push(m); console.log((c ? '  ok   ' : '  FA
 const mk = () => {
   const g = new Game({ mapSize: 256, mapType: 'plains', enemies: 1, difficulty: 'easy', startRes: 'high', startAge: 1, seed: 19 });
   g.ais.length = 0;
+  g.cfg.fog = 'explored';   // (the explored-spot rule has its own case below)
   for (const p of g.players) for (const k in p.res) p.res[k] = 50000;
   return g;
 };
@@ -28,6 +29,23 @@ ok(CMD_METHODS.includes('cmdMoveBuilding') && METHODS.includes('cmdMoveBuilding'
   const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   const m = src.match(/const NET_METHODS = \[([^\]]*)\]/);
   ok(!!m && /'cmdMoveBuilding'/.test(m[1]), 'main.js NET_METHODS includes cmdMoveBuilding');
+}
+
+// 1b) guard: no teleporting into an enemy base, into the unexplored, or while under fire
+{
+  const g = mk();
+  const a1 = spot(g, 'tower'); const b = g._addBuilding('tower', 0, a1[0], a1[1], true);
+  const e = g.players[1];
+  const near = spot(g, 'tower', 0, [e.startX | 0, e.startZ | 0]);
+  ok(!!near && !g.canMoveBuildingTo(0, b.id, near[0], near[1]), 'cannot move next to enemy buildings');
+  const far = spot(g, 'tower', 40);
+  b.hitT = g.time;
+  ok(!g.canMoveBuildingTo(0, b.id, far[0], far[1]), 'cannot move right after being hit');
+  b.hitT = g.time - 11;
+  ok(g.canMoveBuildingTo(0, b.id, far[0], far[1]), 'can move again 10 s after a hit');
+  g.cfg.fog = undefined;
+  const dark = spot(g, 'tower', 0, [(g.map.size / 2) | 0, 4]);
+  ok(!dark || !g.canMoveBuildingTo(0, b.id, dark[0], dark[1]) || g._isExplored(0, dark[0] + 0.5, dark[1] + 0.5), 'cannot move into unexplored land');
 }
 
 // 2) Basic move: free, instant, unblocks old spot, blocks new spot, applies rotation

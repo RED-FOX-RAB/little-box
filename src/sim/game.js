@@ -137,6 +137,7 @@ const CMD_SET = new Set(CMD_METHODS);
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
 // buildings that cannot be moved after construction (line / segment pieces)
 export const NO_MOVE = new Set(['wall', 'gate', 'rail']);
+const MOVE_ENEMY_GAP = 14, MOVE_HIT_T = 10;
 // peace time choices in minutes (0 = none; owner approved 2026-11-29)
 export const PEACE_OPTS = [0, 10, 20, 30, 45];
 const rotQ = v => (Number.isInteger(v) ? v & 3 : 0);
@@ -1168,13 +1169,22 @@ export class Game {
   canMoveBuildingTo(owner, id, tx, tz) {
     if (!this.canMoveBuilding(owner, id) || !Number.isFinite(tx) || !Number.isFinite(tz)) return false;
     const b = this.entities.get(id);
-    return this.canPlace(b.type, tx | 0, tz | 0, owner, b);
+    return this._moveSpotOk(owner, b, tx | 0, tz | 0) && this.canPlace(b.type, tx | 0, tz | 0, owner, b);
+  }
+  // a move is for tidying a town, not for dropping a tower into an enemy base: the new spot must be explored, at least
+  // MOVE_ENEMY_GAP tiles from any enemy building, and the building must not have been hit in the last MOVE_HIT_T seconds
+  _moveSpotOk(owner, b, tx, tz) {
+    if (this.time - (b.hitT == null ? -1e9 : b.hitT) < MOVE_HIT_T) return false;
+    const cx = tx + b.size / 2, cz = tz + b.size / 2;
+    if (!this._isExplored(owner, cx, cz)) return false;
+    for (const o of this.buildings) { if (o.dead || !this.isEnemy(owner, o.owner)) continue; if (Math.abs(o.x - cx) < MOVE_ENEMY_GAP + o.size / 2 && Math.abs(o.z - cz) < MOVE_ENEMY_GAP + o.size / 2) return false; }
+    return true;
   }
   cmdMoveBuilding(owner, id, tx, tz, rot = null) {
     if (!this.canMoveBuilding(owner, id) || !Number.isFinite(tx) || !Number.isFinite(tz)) return false;
     tx |= 0; tz |= 0;
     const b = this.entities.get(id);
-    if (!this.canPlace(b.type, tx, tz, owner, b)) return false;
+    if (!this._moveSpotOk(owner, b, tx, tz) || !this.canPlace(b.type, tx, tz, owner, b)) return false;
     const newRot = rot != null && !NO_ROTATE.has(b.type) ? rotQ(rot) : (b.rot | 0);
     if (tx === b.tx && tz === b.tz) {
       if (newRot !== (b.rot | 0)) { b.rot = newRot; this.events.emit('buildingRot', { e: b }); }
