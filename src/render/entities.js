@@ -2285,8 +2285,9 @@ export class EntityView {
     // (owner 2026-11-20: the rival's town center is known from the start, its growth is not - an age-up is seen
     // only once someone goes there)
     const fogd = this._fogged(e);
+    const moved = v.x !== e.x || v.z !== e.z;
     const age = v.age != null && fogd ? v.age : this._vage(v, e);
-    if (MASKED[e.type] && e.type !== 'dock' && v._maskVer !== this._linksVer) { v._maskVer = this._linksVer; const mk = this._maskOf(e); if (mk !== v.mask) { v.mask = mk; if (age === v.age) v.quiet = true; this._buildBuildingMesh(v, e, age); } }
+    if (MASKED[e.type] && (e.type !== 'dock' ? v._maskVer !== this._linksVer : moved)) { v._maskVer = this._linksVer; const mk = this._maskOf(e); if (mk !== v.mask) { v.mask = mk; if (age === v.age) v.quiet = true; this._buildBuildingMesh(v, e, age); } }
     // an age-up waits for the new era's generated model (owner 2026-11-17: the old look flashed in between):
     // the building keeps its old model until that era's files are in (or failed)
     if (age !== v.age) { if (glbPlanned(e.type, age) && !hasGlb(glbKey(e.type), age) && !eraSettled(age)) loadEra(age); else this._buildBuildingMesh(v, e, age); }
@@ -2296,13 +2297,16 @@ export class EntityView {
     if (v.pop > 0) this._pop(v, dt);
     root.position.set(e.x, y, e.z);
     v.x = e.x; v.z = e.z;
-    // a player's quarter turn: eased over ~0.3 s the short way round (in the fog: the turn last seen)
+    // a player's quarter turn: eased over ~0.3 s the short way round (in the fog: the turn last seen; snapped on a move)
     if (!fogd) {
-      let d = bYaw(e.type, e.rot) - v.ry;
-      if (d !== 0) {
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        v.ry = Math.abs(d) < .002 ? bYaw(e.type, e.rot) : v.ry + d * Math.min(1, dt * 12);
-        root.rotation.y = v.ry;
+      if (moved) { v.ry = bYaw(e.type, e.rot); root.rotation.y = v.ry; }
+      else {
+        let d = bYaw(e.type, e.rot) - v.ry;
+        if (d !== 0) {
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          v.ry = Math.abs(d) < .002 ? bYaw(e.type, e.rot) : v.ry + d * Math.min(1, dt * 12);
+          root.rotation.y = v.ry;
+        }
       }
     }
     if (e.type === 'farm') {
@@ -2626,7 +2630,7 @@ export class EntityView {
     const sel = this.selected.has(e.id);
     let y;
     if (e.kind === 'building') {
-      if (v._tVer !== tVer) {
+      if (v._tVer !== tVer || v.x !== e.x || v.z !== e.z) {
         v._tVer = tVer;
         v._y = e.type === 'dock' ? dockY(map, e.x, e.z, e.tx, e.tz, e.size) : map.heightAt(e.x, e.z);   // (the dock's deck above the water, see dockY)
       }

@@ -1,7 +1,7 @@
 // Aevum UI: main menu, HUD, minimap, tooltips, overlays. DOM only, no three.js.
 import { TEST_MODE } from '../testmode.js';
 import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS } from '../data.js';
-import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, towerAgeBonus, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE } from '../sim/game.js';
+import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, towerAgeBonus, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE } from '../sim/game.js';
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, loginScreen, avatarEl, tpText } from './cloud-ui.js';
@@ -874,11 +874,15 @@ export class UI {
     if (this.mode === 'hud' && this.game) { this._refreshSel(); this._refreshCard(); }
   }
 
-  setPlacement(type) {
+  setPlacement(type, opts) {
     if (!type) { this.placeEl.classList.add('hidden'); return; }
     const b = BUILDINGS[type]; if (!b) return;
     const turn = !NO_ROTATE.has(type) && !['wall', 'gate', 'rail'].includes(type);   // (R turns it, src/input.js)
-    this.placeEl.innerHTML = `<span>${b.icon || ico('x-build')} ${tr('<b>{0}</b> yerleştir', esc(tr(b.name)))}</span><span class="tooltip-inline tc" style="display:flex;gap:8px">${this._costHtml(b.cost)}</span><span class="place-desc" style="color:var(--dim)">${type === 'wall' ? tr('Basılı tutup sürükle: sur hattı · Bırak: yerleştir') : type === 'gate' ? tr('Bitmiş bir sur parçasına tıkla: kapı olur') : type === 'rail' ? tr('Basılı tutup sürükle: ray hattı · Bırak: yerleştir') : type === 'dock' ? tr('Kıyıya yerleştir: bir kısmı suda olmalı · Sol tık: yerleştir') : tr('Sol tık: yerleştir · Shift+tık: birden çok, köylüler sırayla yapar')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+    if (opts && opts.move) {
+      this.placeEl.innerHTML = `<span>${b.icon || ico('x-fullscreen')} ${tr('<b>{0}</b> taşı', esc(tr(b.name)))}</span><span class="place-desc" style="color:var(--dim)">${type === 'dock' ? tr('Kıyıya taşı: bir kısmı suda olmalı · Sol tık: taşı') : tr('Sol tık: yeni konuma taşı')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+    } else {
+      this.placeEl.innerHTML = `<span>${b.icon || ico('x-build')} ${tr('<b>{0}</b> yerleştir', esc(tr(b.name)))}</span><span class="tooltip-inline tc" style="display:flex;gap:8px">${this._costHtml(b.cost)}</span><span class="place-desc" style="color:var(--dim)">${type === 'wall' ? tr('Basılı tutup sürükle: sur hattı · Bırak: yerleştir') : type === 'gate' ? tr('Bitmiş bir sur parçasına tıkla: kapı olur') : type === 'rail' ? tr('Basılı tutup sürükle: ray hattı · Bırak: yerleştir') : type === 'dock' ? tr('Kıyıya yerleştir: bir kısmı suda olmalı · Sol tık: yerleştir') : tr('Sol tık: yerleştir · Shift+tık: birden çok, köylüler sırayla yapar')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+    }
     const cancelBtn = this.placeEl.querySelector('.place-cancel');
     if (cancelBtn) cancelBtn.onclick = (e) => { e.stopPropagation(); this._click(); this.app.input?.cancelPlacement(); };
     this.placeEl.classList.remove('hidden');
@@ -1684,6 +1688,13 @@ export class UI {
       });
     }
     turnBtn();
+    if (ents.length === 1 && e.owner === this._me() && e.done && !NO_MOVE.has(e.type) && slots[13] == null) {
+      put({
+        icon: ico('x-fullscreen'), lbl: tr('Taşı'), name: tr('Taşı'),
+        desc: tr('Binayı ücretsiz ve anında başka bir yere taşır. Canı, üretim sırası, sığınanları ve toplanma noktası korunur.'),
+        run: () => !!safe(() => this.app.startMoveBuilding?.(e.id), false),
+      }, 13);
+    }
     put(del, 14);
     return slots;
   }

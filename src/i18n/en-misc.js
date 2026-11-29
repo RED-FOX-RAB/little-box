@@ -591,4 +591,12 @@ export default {
   'Biraz yavaş yaz.': 'Slow down a little.',
   'Çok hızlı yazıyorsun; birkaç saniye bekle.': 'You are typing too fast; wait a few seconds.',
   'Aynı mesajı tekrar gönderme.': 'Do not send the same message again.',
+
+  // move building
+  'Taşı': 'Move',
+  'Binayı ücretsiz ve anında başka bir yere taşır. Canı, üretim sırası, sığınanları ve toplanma noktası korunur.': 'Moves the building to a new spot instantly for free. Keeps its health, queue, garrison and rally point.',
+  '<b>{0}</b> taşı': 'Move <b>{0}</b>',
+  'Kıyıya taşı: bir kısmı suda olmalı · Sol tık: taşı': 'Move to the shore: part of it must be in water · Left-click: move',
+  'Sol tık: yeni konuma taşı': 'Left-click: move to new spot',
+  '⛔ Buraya taşınamaz — boş bir alan seç': '⛔ Cannot move here — pick an empty area',
 };
