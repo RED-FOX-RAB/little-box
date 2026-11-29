@@ -9,8 +9,8 @@
 // couple of chunk rebuilds per frame). Merged geometries are disposed on every rebuild.
 import * as THREE from 'three';
 
-const CHUNK = 32;            // tiles per merged-geometry chunk side (procedural meshes / resources)
-const INST_CHUNK = 16;       // tiles per spatial instancing cell (tight bounds -> low GPU tris, packed into per-type visible InstancedMeshes)
+const CHUNK = 16;            // tiles per merged-geometry chunk side (procedural meshes / resources; 16 as before: bigger chunks cull worse and cost GPU triangles)
+const INST_CHUNK = 8;        // tiles per spatial instancing cell (tight bounds -> low GPU tris, packed into per-type visible InstancedMeshes)
 const MACRO = 64;            // tiles per spatial macro-chunk Group for merged meshes (frustum + shadow culled)
 const SETTLE = .3;           // seconds a chunk's membership must stay unchanged before it is (re)merged
 const BUDGET_MS = 2;         // rebuild more than one chunk in a frame only while under this budget
@@ -117,7 +117,7 @@ export class StaticBatches {
   _getInstBatch(k, geo, mat, cast, recv) {
     let b = this.instBatches.get(k);
     if (!b) {
-      b = { k, geo, mat, cast, recv, cap: 0, n: 0, mesh: null, arr: null };
+      b = { k, geo, mat, cast, recv, cap: 0, n: 0, nCam: 0, mesh: null, arr: null };
       this._growInstBatch(b, 8);
       this.instBatches.set(k, b);
     }
@@ -133,6 +133,10 @@ export class StaticBatches {
     m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false;
     m.updateMatrix(); m.matrixWorld.copy(m.matrix); m.matrixWorldNeedsUpdate = false;
     m.userData.staticBatch = b.k; m.userData.inst = true;
+    // the instances of camera-visible cells come first: the camera pass draws only those, the shadow pass all of them
+    // (cells that only cast a shadow into view would otherwise be drawn twice, doubling the GPU's triangles)
+    m.onBeforeShadow = () => { m.count = b.n; };
+    m.onBeforeRender = () => { m.count = b.nCam; };
     if (b.mesh) {
       if (b.n) m.instanceMatrix.array.set(b.arr.subarray(0, b.n * 16));
       this.scene.remove(b.mesh); b.mesh.dispose();
@@ -250,7 +254,7 @@ export class StaticBatches {
           const r = _sp.radius + 1;
           _sv.set(_sp.center.x - r, _sp.center.y - r, _sp.center.z - r); _box.expandByPoint(_sv);
           _sv.set(_sp.center.x + r, _sp.center.y + r, _sp.center.z + r); _box.expandByPoint(_sv);
-          ent.push({ v, k: g.id + '|' + sig(o), geo: g, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, el: new Float32Array(o.matrixWorld.elements) });
+          ent.push({ v, k: g.id + '|' + sig(o), geo: g, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, el: new Float32Array(o.matrixWorld.elements), s: new THREE.Sphere().copy(_sp), c: 0 });
           o.visible = false;
         }
         v.sb.icBuilt = true;
@@ -322,33 +326,56 @@ export class StaticBatches {
       mc.group.visible = mc.sphere.radius > 0 && (camFr.intersectsSphere(mc.sphere) || (shFr ? shFr.intersectsSphere(mc.sphere) : false));
     }
     for (const ic of this.iChunks.values()) {
-      if (!ic.built) { if (ic.vis) { ic.vis = false; this._instDirty = true; } continue; }
-      const vis = !camFr || (ic.sphere.radius > 0 && (camFr.intersectsSphere(ic.sphere) || (shFr ? shFr.intersectsSphere(ic.sphere) : false)));
+      if (!ic.built) { if (ic.vis) { ic.vis = 0; this._instDirty = true; } continue; }
+      // 2 = in the camera's view, 1 = only casts a shadow into it, 0 = neither
+      const vis = !camFr ? 2 : ic.sphere.radius <= 0 ? 0 : camFr.intersectsSphere(ic.sphere) ? 2 : shFr && shFr.intersectsSphere(ic.sphere) ? 1 : 0;
       if (vis !== ic.vis) { ic.vis = vis; this._instDirty = true; }
     }
+    if (camFr && (this._frMoved(camFr, 0) | this._frMoved(shFr, 24))) this._instDirty = true;
     if (!this._instDirty) return;
     this._instDirty = false;
     for (const b of this.instBatches.values()) b.n = 0;
+    // each instance on its own (as three.js culls a mesh): 2 = in the camera's view, 1 = only casts a shadow into it
     for (const ic of this.iChunks.values()) {
       if (!ic.vis) continue;
       const ent = ic.entries;
-      for (let i = 0; i < ent.length; i++) {
-        const e = ent[i];
-        const b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv);
-        if (b.n >= b.cap) this._growInstBatch(b, b.n + 1);
-        b.arr.set(e.el, b.n * 16);
-        b.n++;
+      for (let i = 0; i < ent.length; i++) { const e = ent[i]; e.c = !camFr ? 2 : ic.vis === 2 && camFr.intersectsSphere(e.s) ? 2 : shFr && shFr.intersectsSphere(e.s) ? 1 : 0; }
+    }
+    for (let pass = 2; pass >= 1; pass--) {
+      for (const ic of this.iChunks.values()) {
+        if (!ic.vis) continue;
+        const ent = ic.entries;
+        for (let i = 0; i < ent.length; i++) {
+          const e = ent[i];
+          if (e.c !== pass) continue;
+          const b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv);
+          if (b.n >= b.cap) this._growInstBatch(b, b.n + 1);
+          b.arr.set(e.el, b.n * 16);
+          b.n++;
+        }
       }
+      if (pass === 2) for (const b of this.instBatches.values()) b.nCam = b.n;
     }
     for (const b of this.instBatches.values()) {
       const m = b.mesh;
-      m.count = b.n;
+      m.count = b.nCam;
       m.visible = b.n > 0;
       if (b.n > 0) {
         if (m.instanceMatrix.clearUpdateRanges) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, b.n * 16); }
         m.instanceMatrix.needsUpdate = true;
       }
     }
+  }
+  // true when the frustum differs from the one the instances were last sorted for (slot 0: camera, 24: shadow)
+  _frMoved(fr, o) {
+    const L = this._frLast || (this._frLast = new Float64Array(48));
+    if (!fr) { if (L[o + 3] === 1e300) return false; L[o + 3] = 1e300; return true; }
+    let moved = false;
+    for (let i = 0; i < 6; i++) {
+      const p = fr.planes[i], k = o + i * 4;
+      if (L[k] !== p.normal.x || L[k + 1] !== p.normal.y || L[k + 2] !== p.normal.z || L[k + 3] !== p.constant) { moved = true; L[k] = p.normal.x; L[k + 1] = p.normal.y; L[k + 2] = p.normal.z; L[k + 3] = p.constant; }
+    }
+    return moved;
   }
   stats() {
     let built = 0, meshes = 0;
