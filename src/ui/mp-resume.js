@@ -76,7 +76,9 @@ export function showResumeLobby(ui, session) {
   // online friends with "Davet Et": the invited player joins this room and takes his own seat
   const inv = el('div', 'lb-invite-slot');
   import('./friends-ui.js').then((m) => { if (ui.lobbySession === session) inv.append(m.lobbyInvites(ui, session)); }).catch(() => {});
-  box.append(head, body, inv, chat, foot);
+  const scroll = el('div', 'lb-scroll');
+  scroll.append(body, inv);
+  box.append(head, scroll, chat, foot);
   safe(() => ui._onlinePanel(box));
   const active = () => !left && ui.lobbySession === session && ui.mode === 'menu';
   const drawLog = () => { const l = chat.querySelector('.lb-log'); l.innerHTML = chatLog.slice(-40).map((m) => `<div><b>${esc(m.name || '?')}:</b> ${esc(m.text).replace(/@claude/gi, '<span class="cmention">@claude</span>')}</div>`).join(''); l.scrollTop = l.scrollHeight; };
@@ -141,10 +143,12 @@ export function showResumeLobby(ui, session) {
       const rd = el('button', 'mbtn small' + (mySlot.ready ? ' on' : ''), mySlot.ready ? tr('✔ Hazırım') : tr('Hazırım'));
       rd.onclick = () => call('setReady', !mySlot.ready); foot.append(rd);
     }
+    let whyStart = '';
     if (host) {
       const c = safe(() => session.canStart(), { ok: false, reason: '' });
       const sb = el('button', 'mbtn small primary', tr('Devam Et')); sb.disabled = !c.ok || !!loading;
       sb.title = c.ok ? tr('Kayıt diğer oyunculara gönderilir ve maç kaldığı yerden sürer') : (c.reason || '');
+      if (!c.ok && c.reason) whyStart = c.reason;
       sb.onclick = async () => {
         // starting while a player of the save is still missing is usually a mistake: ask first
         const missing = slots.filter((s) => s.kind === 'human' && !s.peer && s.mode !== 'ai').map((s) => s.name);
@@ -156,6 +160,7 @@ export function showResumeLobby(ui, session) {
     const lv = el('button', 'mbtn small', tr('Ayrıl'));
     lv.onclick = () => { safe(() => ui._click()); left = true; ui.lobbySession = null; safe(() => session.close()); ui._menuMulti(); };
     foot.append(lv);
+    if (whyStart) foot.append(el('span', 'lb-why', esc(whyStart)));
   };
   const on = (n, fn) => safe(() => session.on(n, (p) => { if (!left) safe(() => fn(p || {})); }));
   on('lobby', (s) => { state = s; render(); });

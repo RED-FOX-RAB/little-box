@@ -2438,7 +2438,9 @@ export class UI {
     const inv = el('div', 'lb-invite-slot');
     import('./friends-ui.js').then((m) => { if (this.lobbySession === session) inv.append(m.lobbyInvites(this, session)); }).catch(() => {});
     this._lobbyNoteEl = el('div', 'mperr prof-ok hidden');
-    box.append(head, this._lobbyNoteEl, body, inv, chat, foot);
+    const scroll = el('div', 'lb-scroll');
+    scroll.append(body, inv);
+    box.append(head, this._lobbyNoteEl, scroll, chat, foot);
     const sendChat = (t) => { t = String(t || '').trim(); if (!t) return; safe(() => (session.chat || session.sendChat || session.say)?.call(session, t)); if (/@claude/i.test(t)) this._lobbyNote(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!')); };
     ci.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { sendChat(ci.value); ci.value = ''; } };
     const drawLog = () => { const l = chat.querySelector('.lb-log'); l.innerHTML = chatLog.slice(-40).map((m) => `<div><b>${esc(m.name || '?')}:</b> ${mention(esc(m.text))}</div>`).join(''); l.scrollTop = l.scrollHeight; };
@@ -2484,7 +2486,8 @@ export class UI {
           else row.append(el('span', 'lb-teamtag', (DIFF.find((d) => d[0] === s.difficulty) || DIFF[1])[1]));
           if (host) { const rm = el('button', 'lb-x', '✕'); rm.title = tr('Kaldır'); rm.onclick = () => call('removeSlot', i); row.append(rm); }
         } else {
-          row.append(el('span', 'lb-ready' + (s.ready ? ' on' : ''), s.ready ? tr('✔ Hazır') : tr('Bekliyor')));
+          const isReady = s.ready || (s.peer && s.peer === st.hostPeer);
+          row.append(el('span', 'lb-ready' + (isReady ? ' on' : ''), isReady ? tr('✔ Hazır') : tr('Bekliyor')));
           if (!mine && cloud && cloud.loggedIn && s.fb && s.fb !== cloud.user?.uid) {
             const isFr = friendFbs.has(s.fb);
             const af = el('button', 'mbtn small lb-addf', isFr ? tr('✔ Arkadaşın') : tr('+ Arkadaş Ekle'));
@@ -2535,18 +2538,30 @@ export class UI {
         foot.append(nm);
         if (nmFocused) { if (nameDraft != null) nm.value = nameDraft; nm.focus(); }
       }
-      const rd = el('button', 'mbtn small' + (mySlot?.ready ? ' on' : ''), mySlot?.ready ? tr('✔ Hazırım') : tr('Hazırım'));
-      rd.onclick = () => call('setReady', !mySlot?.ready); foot.append(rd);
+      if (mySlot && !host) {
+        const rd = el('button', 'mbtn small' + (mySlot.ready ? ' on' : ''), mySlot.ready ? tr('✔ Hazırım') : tr('Hazırım'));
+        rd.onclick = () => call('setReady', !mySlot.ready); foot.append(rd);
+      }
+      let whyStart = '';
       if (host) {
-        const humans = slots.filter((s) => s.kind === 'human'), activeSlots = slots.filter((s) => !s.spectator), teams = new Set(activeSlots.map((s) => s.team || 1));
-        const okStart = humans.length > 0 && humans.every((s) => s.ready) && activeSlots.length >= 2 && teams.size >= 2;
+        const c = typeof session.canStart === 'function' ? safe(() => session.canStart(), null) : null;
+        let okStart;
+        if (c) { okStart = !!c.ok; whyStart = c.reason || ''; }
+        else {
+          const others = slots.filter((s) => s.kind === 'human' && s.peer !== st.hostPeer), activeSlots = slots.filter((s) => !s.spectator), teams = new Set(activeSlots.map((s) => s.team || 1));
+          const notReady = others.filter((s) => !s.ready);
+          okStart = activeSlots.length >= 2 && teams.size >= 2 && !notReady.length;
+          whyStart = activeSlots.length < 2 ? tr('En az 2 oyuncu gerekli.') : teams.size < 2 ? tr('En az iki farklı takım olmalı.') : notReady.length ? tr('Hazır olmayan: {0}', notReady.map((s) => s.name).join(', ')) : '';
+        }
         const sb = el('button', 'mbtn small primary', tr('Başlat')); sb.disabled = !okStart;
-        sb.title = okStart ? '' : tr('Herkes hazır olmalı ve en az iki farklı takım bulunmalı');
+        sb.title = okStart ? '' : whyStart;
         sb.onclick = () => call('start'); foot.append(sb);
+        if (okStart) whyStart = '';
       }
       const lv = el('button', 'mbtn small', tr('Ayrıl'));
       lv.onclick = () => { this._click(); left = true; this.lobbySession = null; safe(() => session.close?.()); this._menuMulti(); };
       foot.append(lv);
+      if (whyStart) foot.append(el('span', 'lb-why', esc(whyStart)));
     };
     const on = (n, fn) => safe(() => session.on?.(n, (p) => { if (!left) safe(() => fn(p || {})); }));
     on('lobby', (s) => { state = s; if (this.lobbySession === session && this.mode === 'menu') render(); });
