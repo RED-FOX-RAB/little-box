@@ -1376,6 +1376,7 @@ export class UI {
   }
   _buildSel(ents) {
     const p = this.selEl;
+    const prevScroll = p.querySelector('.multi')?.scrollTop || 0;
     p.innerHTML = '';
     this._selBar = this._selHt = this._selStats = this._selQs = this._selMu = this._selQb = this._selQbT = null;
     p.classList.toggle('empty', !ents.length);
@@ -1453,7 +1454,8 @@ export class UI {
         p.append(host);
       }
       const grid = el('div', 'multi');
-      ents.slice(0, 40).forEach((e) => {
+      grid.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+      ents.forEach((e) => {
         const d = this._def(e);
         const m = el('div', 'mu', `${d.icon || ico('x-unknown')}<i></i>`);
         this._tip(m, () => ({ name: tr(d.name), desc: tr('Tıkla: yalnızca bunu seç. Shift + tık ya da sağ tık: seçimden çıkar.') }));
@@ -1463,6 +1465,7 @@ export class UI {
         grid.append(m);
       });
       host.append(grid);
+      if (prevScroll) grid.scrollTop = prevScroll;
       this._selMu = p.querySelectorAll('.mu i');
       this._selQb = p.querySelector('.mbqbar');
       this._selQbT = p.querySelector('.mbq b');
