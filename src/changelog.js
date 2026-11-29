@@ -2,6 +2,22 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
+    v: '0.9.14', date: '2026-11-29', title: 'Takılma Düzeltmesi, Bina Taşıma ve Barış Süresi',
+    items: [
+      'Birimlerin binalara, surlara, madenlere ve ağaçlara takılıp kalması düzeltildi; artık engelin etrafından dolaşıp hedefe varıyorlar.',
+      'Gemiler artık kıyıya sürtünmeden açık denizden gidiyor ve birbirinin içine girmiyor.',
+      'Binalar taşınabiliyor: bitmiş bir binayı seç, Taşı ile yeni yerine koy. Ücretsiz ve anında; düşman binalarının yakınına ve keşfedilmemiş yere taşınamaz.',
+      'Yeni oyun ayarı Barış Süresi: 10 ile 45 dakika arasında kimse kimseye saldıramaz, kalan süre saatin yanında görünür.',
+      'Birden fazla birim ya da bina seçiliyken veya Şehir Merkezi silinirken emin misin diye soruluyor.',
+      'Ayarlara Oyun davetlerini kapat seçeneği eklendi.',
+      'Çağ atlama bilgisinde hangi binaların sayıldığı yazıyor: yapılanlar yeşil, eksikler kırmızı.',
+      'Çok sayıda birim seçince seçim paneli kaydırılabiliyor.',
+      'Lobide Başlat ve Hazırım düğmeleri ile oda sohbeti küçük ekranlarda da görünüyor; Başlat kapalıysa nedeni yazıyor.',
+      'Genel Sohbette @claude yazınca iki kere görünmesi ve gönder düğmesinin köşeli görünmesi düzeltildi.',
+      'Ana menünün sol altına oyunun GitHub sayfası eklendi: geliştirmeye katılmak isteyenler için.',
+    ],
+  },
+  {
     v: '0.9.13', date: '2026-11-27', title: 'Yeni Görünüm, Zil ve İzleyici',
     items: [
       'Yepyeni ana menü: ormanla çevrili canlı köyün etrafında solda oyun menüsü, sağda Genel Sohbet.',
