@@ -612,4 +612,8 @@ export default {
   'Bu süre bitene kadar kimse başka takımlara saldıramaz veya hasar veremez.': 'Until this timer runs out, no team can attack or damage another team.',
   '🕊 Barış süresi devam ediyor — düşmana saldırılamaz.': '🕊 Peace time is active — cannot attack enemies.',
   '⚔ Barış süresi sona erdi! Artık saldırılabilir.': '⚔ Peace time has ended! Fighting can begin.',
+
+  // delete confirm dialog
+  '{0} seçili birim ve bina silinsin mi?': 'Delete {0} selected units and buildings?',
+  'Şehir Merkezi silinsin mi?': 'Delete the Town Center?',
 };

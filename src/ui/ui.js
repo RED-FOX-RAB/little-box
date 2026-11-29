@@ -14,7 +14,7 @@ import { mapPreview, previewClimate } from './map-preview.js';
 import { TutorialUI } from './tutorial-ui.js';
 import { TUT_CFG } from '../sim/tutorial.js';
 import { ico, applyIcons, keepIcons, stripIcons, RES_ICONS, CAT_ICONS, NATURE_ICONS } from '../icons.js';
-import { ask, askOpen } from './ask.js';
+import { ask, askOpen, deleteConfirmText } from './ask.js';
 import { interruptedEntry } from './notice-ui.js';
 import { tr, LANG, setLang, loc, pn } from '../i18n.js';
 import { graphPanel } from './graphs-ui.js';
@@ -280,6 +280,29 @@ export class UI {
   // the game's own confirmation dialog (instead of window.confirm): ask({title, text, ok, cancel, danger}) -> Promise<boolean>
   ask(opts) { return ask(opts); }
   askOpen() { return askOpen(); }
+  confirmDelete(ids) {
+    const g = this.game, me = this._me();
+    if (!g || g.over || this._delAsk || askOpen()) return false;
+    const own = (ids || []).map((id) => safe(() => g.getEntity(id), null)).filter((e) => e && !e.dead && e.owner === me);
+    if (!own.length) return false;
+    const text = deleteConfirmText(own);
+    const ownIds = own.map((e) => e.id);
+    if (!text) {
+      for (const id of ownIds) safe(() => g.deleteEntity(id));
+      return true;
+    }
+    this._delAsk = true;
+    ask({ title: tr('Emin misin?'), text, ok: tr('Sil'), cancel: tr('Vazgeç'), danger: true, focusOk: true }).then((yes) => {
+      if (!yes || this.game !== g || g.over) return;
+      for (const id of ownIds) {
+        const cur = safe(() => g.getEntity(id), null);
+        if (cur && !cur.dead && cur.owner === me) safe(() => g.deleteEntity(id));
+      }
+      this.cardSig = null; this.selSig = null;
+      safe(() => { this._refreshSel(); this._refreshCard(); });
+    }).finally(() => { this._delAsk = false; });
+    return true;
+  }
   // the click sound plays on PRESS, not on the 'click' event (which fires on release and felt late, owner 2026-11-23);
   // _click() from an onclick handler is then a no-op for that same press.
   _click() { if (performance.now() - (this._pressT || -1e9) < 600) return; safe(() => this.app.audio?.ui('click')); }
@@ -1521,7 +1544,7 @@ export class UI {
     const sb = g.cfg?.sandbox ? 2 : 1; // sandbox: player 0 builds/trains/researches 2x faster (sim)
     const del = {
       icon: ico('x-delete'), name: tr('Sil'), desc: tr('Seçili birimleri / binayı yok et.'),
-      run: () => { for (const id of ids) safe(() => g.deleteEntity(id)); return true; },
+      run: () => this.confirmDelete(ids),
     };
     if (ents.every((e) => e.kind === 'unit')) {
       const hasVil = ents.some((e) => e.type === 'villager');

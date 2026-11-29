@@ -750,8 +750,12 @@ export class Input {
     }
     if (k === '.' || k === 'Tab' || k === ':') { e.preventDefault(); this.nextIdleVillager(e.shiftKey); return; }   // (with Shift: all of them, owner 2026-11-20)
     if (k === 'Delete') {
-      const own = app.selection.filter(id => { const x = this.ent(id); return x && x.owner === this.me(); });
-      for (const id of own) game.deleteEntity(id);
+      if (e.repeat) return;
+      if (app.ui && typeof app.ui.confirmDelete === 'function') app.ui.confirmDelete(app.selection);
+      else {
+        const own = app.selection.filter(id => { const x = this.ent(id); return x && x.owner === this.me(); });
+        for (const id of own) game.deleteEntity(id);
+      }
       return;
     }
     if (k.startsWith('Arrow')) { e.preventDefault(); this.keys.add(code); return; }
