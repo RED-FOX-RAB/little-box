@@ -139,7 +139,7 @@ const CMD_SET = new Set(CMD_METHODS);
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
 // buildings that cannot be moved after construction (line / segment pieces)
 export const NO_MOVE = new Set(['wall', 'gate', 'rail']);
-const MOVE_ENEMY_GAP = 14, MOVE_HIT_T = 10;
+const MOVE_ENEMY_GAP = 14, MOVE_UNIT_GAP = 10, MOVE_HIT_T = 10;
 // peace time choices in minutes (0 = none; owner approved 2026-11-29)
 export const PEACE_OPTS = [0, 10, 20, 30, 45];
 const rotQ = v => (Number.isInteger(v) ? v & 3 : 0);
@@ -1199,7 +1199,7 @@ export class Game {
   // ---- moving a finished building (owner approved 2026-11-29: instant, no cost, keeps hp/queue/garrison/rally)
   canMoveBuilding(owner, id) {
     const b = this.entities.get(id);
-    return !!b && b.kind === 'building' && !b.dead && !!b.done && b.owner === owner && !NO_MOVE.has(b.type);
+    return !!b && b.kind === 'building' && !b.dead && !!b.done && b.owner === owner && !NO_MOVE.has(b.type) && !(b.garrison && b.garrison.length);   // (a full building would carry its garrison across the map)
   }
   canMoveBuildingTo(owner, id, tx, tz) {
     if (!this.canMoveBuilding(owner, id) || !Number.isFinite(tx) || !Number.isFinite(tz)) return false;
@@ -1212,7 +1212,9 @@ export class Game {
     if (this.time - (b.hitT == null ? -1e9 : b.hitT) < MOVE_HIT_T) return false;
     const cx = tx + b.size / 2, cz = tz + b.size / 2;
     if (!this._isExplored(owner, cx, cz)) return false;
-    for (const o of this.buildings) { if (o.dead || !this.isEnemy(owner, o.owner)) continue; if (Math.abs(o.x - cx) < MOVE_ENEMY_GAP + o.size / 2 && Math.abs(o.z - cz) < MOVE_ENEMY_GAP + o.size / 2) return false; }
+    const hb = b.size / 2;
+    for (const o of this.buildings) { if (o.dead || !this.isEnemy(owner, o.owner)) continue; if (Math.abs(o.x - cx) < MOVE_ENEMY_GAP + o.size / 2 + hb && Math.abs(o.z - cz) < MOVE_ENEMY_GAP + o.size / 2 + hb) return false; }
+    for (const u of this.units) { if (u.dead || u.aboard || u.garrisoned || !this.isEnemy(owner, u.owner)) continue; if (Math.abs(u.x - cx) < MOVE_UNIT_GAP + hb && Math.abs(u.z - cz) < MOVE_UNIT_GAP + hb) return false; }
     return true;
   }
   cmdMoveBuilding(owner, id, tx, tz, rot = null) {
@@ -1240,6 +1242,7 @@ export class Game {
     }
     if (v !== 3) { this._repathAround(b); this._pushOut(b); }
     for (const u of this.units) if (!u.dead && u.targetId === b.id) { u.path = null; u.pk = null; }
+    b.sv = 0; b.known = 0;   // (other teams have not seen it at its new place: it must not show through their fog)
     this._bFogVer++;
     if (b.type === 'station') this._railDirty = true;
     this.events.emit('buildingMoved', { e: b, oldX, oldZ });
@@ -1296,7 +1299,7 @@ export class Game {
           if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
           const nx = cx + i, nz = cz + j; if (nx < 1 || nz < 1 || nx >= N - 1 || nz >= N - 1) continue;
           const k = nz * N + nx; if (d[k] < 0 || used.has(k)) continue;
-          used.add(k); return r === 0 ? { x: sx, z: sz } : { x: nx + 0.5, z: nz + 0.5 };
+          used.add(k); return r === 0 ? { x: Math.min(N - 0.5, Math.max(0.5, sx)), z: Math.min(N - 0.5, Math.max(0.5, sz)) } : { x: nx + 0.5, z: nz + 0.5 };
         }
         return { x: grp.sx + 0.5, z: grp.sz + 0.5 };
       };
@@ -1908,13 +1911,17 @@ export class Game {
   // steps past the group's furthest unit (grp.fd = that depth, saved, -1 = whole map): a short move costs a small patch.
   _flowField(grp, owner, from, units) {
     const V = this._blkV || 0;
-    if (grp.ff && grp.fv === V) return grp.ff;
+    if (grp.ff && grp.fv === V && !(grp.fd >= 0 && from)) return grp.ff;
     const nm = this._navMode, nav = !!(grp.nav || nm);
     this._navMode = nav;
     try {
       const N = this.map.size, cl = v => Math.min(N - (nav ? 1 : 2), Math.max(nav ? 0 : 1, v | 0));
+      // (a cached depth-capped field must widen for a unit beyond its depth exactly as a field rebuilt after a load
+      // would: the cache is not saved, so its use must never change what the sim does)
+      if (grp.ff && grp.fv === V) { const fc = cl(from.z) * N + cl(from.x); if (!(grp.ff[fc] < 0 && this._passMap(owner)[fc])) return grp.ff; }
       if (grp.sx !== undefined && grp.fv !== V && this.tick - (grp.fb | 0) < FF_GAP) return null;
-      grp.fv = V; grp.fb = this.tick;
+      if (grp.fv !== V) grp.fb = this.tick;
+      grp.fv = V;
       if (grp.sx === undefined) {   // first build: seed at the click, or, if no unit can get there, at the nearest point the leader can reach
         const gx = grp.tx !== undefined ? grp.tx : from.x, gz = grp.tz !== undefined ? grp.tz : from.z, f = nav ? this._navOpenNear(gx, gz) : this._freeNear(gx, gz, owner);
         grp.sx = cl(f.x); grp.sz = cl(f.z);
@@ -2977,8 +2984,8 @@ export class Game {
         }
         if (px || pz) {
           const L = dhypot(px, pz), cap = mv ? this._speed(u) * 0.5 : 2.8, sp = Math.min(cap, L * 2.4);
-          const nx = ux + (px / L) * sp * dt, nz = uz + (pz / L) * sp * dt;
           const N = this.map.size, D = this._navCoastDist();
+          const nx = Math.min(N - 0.5, Math.max(0.5, ux + (px / L) * sp * dt)), nz = Math.min(N - 0.5, Math.max(0.5, uz + (pz / L) * sp * dt));
           const cl = v => Math.min(N - 1, Math.max(0, v | 0));
           const oldD = D[cl(uz) * N + cl(ux)], newD = D[cl(nz) * N + cl(nx)];
           this._navMode = true;

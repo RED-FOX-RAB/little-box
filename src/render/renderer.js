@@ -1162,6 +1162,7 @@ export class Renderer {
       // a cloud of dust where the foundation is laid (the ground under it was just levelled)
       if (this._fogAt(e.x, e.z) === 2) { const s = e.size || 1; for (let k = 0; k < Math.min(6, 1 + (s >> 1)); k++) this.fx.burst('dust', e.x + (Math.random() - .5) * s * .7, this.groundY(e.x, e.z) + .1, e.z + (Math.random() - .5) * s * .7); }
     });
+    on('buildingMoved', ({ e }) => { if (e && e.kind === 'building') this._hideDecor(e); });   // (grass and flowers out of the new footprint)
     on('terrain', (r) => this._patchTerrain(r));
   }
 

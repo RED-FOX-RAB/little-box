@@ -129,11 +129,11 @@ ok(CMD_METHODS.includes('cmdMoveBuilding') && METHODS.includes('cmdMoveBuilding'
   const gCount = (tc.garrison || []).length;
   ok(gCount >= 3, 'villagers garrisoned in TC (' + gCount + ')');
   const tcTo = spot(g, 'towncenter', 20);
-  ok(!!tcTo && g.cmdMoveBuilding(0, tc.id, tcTo[0], tcTo[1]) === true, 'moved TC with garrisoned villagers');
+  ok(!!tcTo && g.cmdMoveBuilding(0, tc.id, tcTo[0], tcTo[1]) === false, 'a TC with villagers inside cannot move (no carrying a garrison across the map)');
   ok(tc.garrison.length === gCount, 'TC kept all garrisoned villagers');
-  ok(tc.garrison.every(id => { const u = g.getEntity(id); return u && u.x === tc.x && u.z === tc.z; }), 'garrisoned villagers moved to new TC coords');
   g.cmdTownBell(0); // ungarrison
-  ok(tc.garrison.length === 0, 'ungarrisoned all villagers after TC move');
+  ok(tc.garrison.length === 0, 'ungarrisoned all villagers');
+  ok(g.cmdMoveBuilding(0, tc.id, tcTo[0], tcTo[1]) === true, 'empty TC moves');
   const nearNew = g.unitsOf(0).filter(u => u.type === 'villager' && Math.hypot(u.x - tc.x, u.z - tc.z) < tc.size + 4);
   ok(nearNew.length >= gCount, 'exited villagers placed next to NEW TC spot');
 }
