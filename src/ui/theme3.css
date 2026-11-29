@@ -346,6 +346,7 @@ html.theme3 {
 .theme3 .mn-pop { padding: 5px; background: var(--t3-plaque); border-color: var(--t3-card-edge); border-radius: 10px; box-shadow: var(--t3-shadow-sm); }
 .theme3 .mn-item b { color: var(--gold-hi); }
 .theme3 .mn-item.on { background: var(--t3-on); }
+.theme3 .mn-on > .mpinput { color: transparent; caret-color: var(--ink); }
 .theme3 .mn-claude > .mpinput, .theme3 .mn-claude > .mpinput:focus { border-color: var(--gold); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5); }
 
 /* ---------- multiplayer screen: menu box + online players + chat ---------- */

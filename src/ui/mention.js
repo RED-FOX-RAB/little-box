@@ -16,11 +16,13 @@ export function withMention(input) {
 
   // the mirror copies the input's text box exactly (font, padding, border width) once the input is on the page
   const copyStyle = () => {
-    if (styled || !input.isConnected) return;
+    if (!input.isConnected) return;
     const cs = getComputedStyle(input);
     for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'textIndent', 'boxSizing']) mirror.style[k] = cs[k];
-    mirror.style.color = cs.color;
-    styled = true;
+    if (!styled) {
+      mirror.style.color = (cs.color && cs.color !== 'transparent' && cs.color !== 'rgba(0, 0, 0, 0)') ? cs.color : 'var(--ink)';
+      styled = true;
+    }
   };
   const sync = () => { mirror.scrollLeft = input.scrollLeft; };
   const draw = () => {

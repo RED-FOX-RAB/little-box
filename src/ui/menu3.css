@@ -291,21 +291,23 @@
 .m3-chat .gc-msg { margin-top: calc(8 * var(--p)); }
 .m3-chat .gc-form { gap: calc(12 * var(--p)); margin-top: calc(14 * var(--p)); }
 .m3-chat .gc-form .gc-inp {
-  height: calc(56 * var(--p)); padding: 0 calc(22 * var(--p)); box-sizing: border-box;
+  height: calc(56 * var(--p)); line-height: calc(56 * var(--p) - 2px); padding: 0 calc(22 * var(--p)); box-sizing: border-box;
   font-weight: 600; font-size: max(11px, calc(17 * var(--p))); color: var(--ink);
   background: #131415; border: 1px solid rgba(201, 160, 86, .7); border-radius: calc(16 * var(--p));
   box-shadow: inset 0 calc(2 * var(--p)) calc(6 * var(--p)) rgba(0, 0, 0, .5);
 }
 .m3-chat .gc-form .gc-inp::placeholder { color: var(--muted); }
 .m3-chat .gc-form .gc-inp:focus { outline: none; border-color: var(--gold); }
-.m3-chat .gc-form .mbtn.gc-go {
+.m3-chat .gc-form .mn-on > .gc-inp { color: transparent; caret-color: var(--ink); }
+.m3-chat .gc-form .mbtn.primary.small.gc-go,
+.m3-chat .gc-form .mbtn.primary.small.gc-go:hover:not(:disabled) {
   display: grid; place-items: center; width: calc(66 * var(--p)); height: calc(54 * var(--p)); padding: 0; margin: 0;
-  border: 1px solid #3a2406; border-radius: calc(14 * var(--p)); color: #33200a;
+  border: 1px solid #3a2406; border-image: none; border-radius: calc(14 * var(--p)); color: #33200a;
   background: linear-gradient(180deg, #ffe7a0 0%, #f4c95f 18%, #e0a63b 70%, #bd8324 100%);
   box-shadow: inset 0 0 0 calc(2 * var(--p)) rgba(255, 243, 196, .45), 0 calc(3 * var(--p)) 0 #5a3a0c, 0 calc(7 * var(--p)) calc(10 * var(--p)) rgba(0, 0, 0, .5);
   transition: transform .12s;
 }
-.m3-chat .gc-form .mbtn.gc-go:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(calc(-1 * var(--p))); }
+.m3-chat .gc-form .mbtn.primary.small.gc-go:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(calc(-1 * var(--p))); }
 .m3-send-ico { width: calc(30 * var(--p)); height: calc(30 * var(--p)); display: block; }
 .m3-send-ico svg { width: 100%; height: 100%; display: block; }
 
