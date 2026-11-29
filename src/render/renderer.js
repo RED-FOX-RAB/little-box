@@ -55,6 +55,7 @@ const SUN_BASE = 3.0;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const TREE_CHUNK = 24;   // tiles per side of one tree draw chunk (see _buildTrees)
+const WORLD_MACRO = 96;  // tiles per side of a spatial group of tree / decor chunks (frustum + shadow culled)
 
 function hash2(x, z) {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -206,6 +207,12 @@ export class Renderer {
     canvas.addEventListener('webglcontextrestored', () => { console.warn('[Renderer] WebGL context restored'); this._ctxLost = false; this._arAvg = null; }, false);
 
     this.scene = new THREE.Scene();
+    // (Three.js Object3D.updateMatrix() sets matrixWorldNeedsUpdate = true, which forces every child in the scene
+    //  to recompute its matrix even when child.matrixWorldAutoUpdate = false. The scene itself never moves.)
+    this.scene.matrixAutoUpdate = false;
+    this.scene.updateMatrix();
+    this.scene.matrixWorld.copy(this.scene.matrix);
+    this.scene.matrixWorldNeedsUpdate = false;
     this.scene.fog = new THREE.FogExp2(HORIZON, FOG_DENSITY);
     // depth precision (z-fighting): near follows the zoom (_updateCamera, 1 close up .. 4 zoomed out); far just past
     // the sky dome (radius 1200, centred on the camera)
@@ -262,6 +269,10 @@ export class Renderer {
     this._v2 = new THREE.Vector2();
     this._dummy = new THREE.Object3D();
     this._dummy.rotation.order = 'YXZ';
+    this._camFr = new THREE.Frustum();
+    this._frM = new THREE.Matrix4();
+    this._wPt = new THREE.Vector3();
+    this._worldMacro = null;
     this._warned = false;
 
     this.resize();
@@ -352,6 +363,7 @@ export class Renderer {
     this.hemi.groundColor.setHex(this.climate.snowy ? 0xb4c2c8 : this.climateKey === 'arid' ? 0x9a8458 : 0x7a6845);   // (light bounced off the ground)
     this.shared.uMapSize.value = N;
     this.world = new THREE.Group();
+    this._worldMacro = new Map();
     this.scene.add(this.world);
 
     this._buildFow();
@@ -359,6 +371,9 @@ export class Renderer {
     this._buildWater();
     this._buildTrees();
     this._buildDecor();
+    this.world.updateMatrixWorld(true);
+    this.world.matrixAutoUpdate = false;
+    this.world.matrixWorldAutoUpdate = false;
 
     const me0 = game.me ?? 0;
     const p0 = game.players && (game.players[me0] || game.players[0]);
@@ -404,6 +419,7 @@ export class Renderer {
     this.trees = new Map();
     this._falling = [];
     this.treeMeshes = null;
+    this._worldMacro = null;
     this.decor = null; this._decorIdx = null; this._decorMeshes = null; this._decorMeta = null;
     this.terrain = null;
     this.water = null;
@@ -750,6 +766,32 @@ export class Renderer {
     return geo;
   }
 
+  _addToWorldChunk(mesh, cx, cz) {
+    mesh.matrixAutoUpdate = false;
+    mesh.matrixWorldAutoUpdate = false;
+    mesh.updateMatrix();
+    mesh.matrixWorld.copy(mesh.matrix);
+    mesh.matrixWorldNeedsUpdate = false;
+    if (!this._worldMacro) { this.world.add(mesh); return; }
+    const key = Math.floor(cx / WORLD_MACRO) + ',' + Math.floor(cz / WORLD_MACRO);
+    let wc = this._worldMacro.get(key);
+    if (!wc) {
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false; group.matrixWorldAutoUpdate = false;
+      group.updateMatrix(); group.matrixWorld.copy(group.matrix); group.matrixWorldNeedsUpdate = false;
+      this.world.add(group);
+      this._worldMacro.set(key, wc = { group, box: new THREE.Box3(), sphere: new THREE.Sphere() });
+    }
+    wc.group.add(mesh);
+    const bs = mesh.boundingSphere;
+    if (bs) {
+      const r = bs.radius + 2, p = this._wPt;
+      wc.box.expandByPoint(p.set(bs.center.x - r, bs.center.y - r, bs.center.z - r));
+      wc.box.expandByPoint(p.set(bs.center.x + r, bs.center.y + r, bs.center.z + r));
+      wc.box.getBoundingSphere(wc.sphere);
+    }
+  }
+
   _buildTrees() {
     this.trees = new Map();
     this._falling = [];
@@ -781,7 +823,7 @@ export class Renderer {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       // (fixed sphere around the chunk: trees only ever shrink or fall inside it)
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 3, cz), TREE_CHUNK * 0.75 + 3);
-      this.world.add(m);
+      this._addToWorldChunk(m, cx, cz);
       return m;
     };
     this.treeMeshes = new Map();
@@ -1010,7 +1052,7 @@ export class Renderer {
         m.boundingSphere = new THREE.Sphere(new THREE.Vector3(mx, my, mz), Math.hypot(rx, ry, rz) + 1.5);
         m.frustumCulled = true;
         m.castShadow = cast; m.receiveShadow = recv;
-        this.world.add(m);
+        this._addToWorldChunk(m, mx, mz);
         out.push(m);
         metas.push(new Float32Array(c.meta));
       }
@@ -1427,11 +1469,23 @@ export class Renderer {
     this.time += dt;
     this.shared.uTime.value = this.time;
     this._updateCamera(dt);
+    const camFr = this._camFr.setFromProjectionMatrix(this._frM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    let shFr = null;
+    if (this.renderer.shadowMap.enabled && this.sun.castShadow) {
+      this.sun.updateMatrixWorld();
+      this.sun.shadow.updateMatrices(this.sun);
+      shFr = this.sun.shadow.getFrustum();
+    }
+    if (this._worldMacro) {
+      for (const wc of this._worldMacro.values()) {
+        wc.group.visible = wc.sphere.radius > 0 && (camFr.intersectsSphere(wc.sphere) || (shFr ? shFr.intersectsSphere(wc.sphere) : false));
+      }
+    }
     if (this.game) {
       this._updateFow(dt);
       this._updateTrees(dt);
       if (this.entityView) {
-        try { this.entityView.update(dt, this.time); }
+        try { this.entityView.update(dt, this.time, camFr, shFr); }
         catch (err) { if (!this._warnedEV) { this._warnedEV = true; console.error('[Renderer] entityView.update', err); } }
       }
       // rally flag line / shift waypoint line of the selection (view only)
