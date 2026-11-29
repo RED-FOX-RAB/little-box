@@ -18,6 +18,7 @@ export class Input {
     this.app = app;
     this.canvas = app.renderer.canvas || document.getElementById('game');
     this.placing = null;
+    this.movingId = null;
     this.keys = new Set();
     this.mouse = { x: 0, y: 0, inside: false };
     this.drag = null;      // left button box select {x0,y0,active}
@@ -78,7 +79,8 @@ export class Input {
   isEnemyOwner(o) { const g = this.app.game, me = this.me(); if (o == null || o < 0 || o === me) return false; try { const r = g?.isEnemy?.(me, o); if (r !== undefined) return !!r; } catch (err) { /* ignore */ } return !this.isAllyOwner(o); }
 
   reset() {
-    this.placing = null; this.wallStart = null; this.placeDown = false; this.groups = {}; this.keys.clear(); this.placeRot = 0; this.tcIdx = 0;
+    this.placing = null;
+    this.movingId = null; this.wallStart = null; this.placeDown = false; this.groups = {}; this.keys.clear(); this.placeRot = 0; this.tcIdx = 0;
     this.endDrag(); this.rot = null; this.mpan = null; this.setLineLabel(null);
     try { this.app.renderer.setGhost(null); } catch (err) { /* ignore */ }
   }
@@ -97,18 +99,33 @@ export class Input {
   flash(id, col) { const r = this.app.renderer; try { if (r && typeof r.flashTarget === 'function') r.flashTarget(id, col); } catch (err) { /* ignore */ } }
 
   tileFor(type, g) {
-    const size = (BUILDINGS[type] && BUILDINGS[type].size) || 1;
+    const mv = this.movingId != null ? this.ent(this.movingId) : null;
+    const size = (mv && mv.size) || (BUILDINGS[type] && BUILDINGS[type].size) || 1;
     return { tx: Math.round(g.x - size / 2), tz: Math.round(g.z - size / 2) };
   }
 
   // ---------- placement ----------
   startPlacement(type) {
     if (!this.active || !BUILDINGS[type]) return;
+    this.movingId = null;
     this.placing = type; this.wallStart = null; this.placeDown = false; this.shiftPlaced = false;
     this.placeRot = this.canTurn(type) ? (this.placeRot | 0) & 3 : 0;   // (the last turn is kept for the next building)
     this.syncGhostRot();
     try { this.app.ui.setPlacement(type); } catch (err) { /* ignore */ }
     this.updateGhost();
+  }
+  startMoveBuilding(id) {
+    if (!this.active) return false;
+    const b = this.ent(id);
+    if (!b || !this.game.canMoveBuilding?.(this.me(), id)) return false;
+    this.cancelTargeting();
+    this.movingId = id;
+    this.placing = b.type; this.wallStart = null; this.placeDown = false; this.shiftPlaced = false;
+    this.placeRot = this.canTurn(b.type) ? (b.rot | 0) & 3 : 0;
+    this.syncGhostRot();
+    try { this.app.ui.setPlacement(b.type, { move: true }); } catch (err) { /* ignore */ }
+    this.updateGhost();
+    return true;
   }
   canTurn(type) { return !!type && !NO_ROTATE.has(type) && !this.isLineTool(type); }
   syncGhostRot() { const r = this.app.renderer; try { if (r && typeof r.setGhostRot === 'function') r.setGhostRot(this.placeRot | 0); } catch (err) { /* ignore */ } }
@@ -121,7 +138,8 @@ export class Input {
   }
   cancelPlacement() {
     if (!this.placing) return;
-    this.placing = null; this.wallStart = null; this.placeDown = false;
+    this.placing = null;
+    this.movingId = null; this.wallStart = null; this.placeDown = false;
     try { this.app.renderer.setGhost(null); } catch (err) { /* ignore */ }
     try { this.app.ui.setPlacement(null); } catch (err) { /* ignore */ }
     this.setLineLabel(null);
@@ -178,6 +196,14 @@ export class Input {
     if (!this.placing) return;
     const g = this.app.renderer.screenToGround(this.mouse.x, this.mouse.y);
     if (!g) { this.app.renderer.setGhost(null); this.setLineLabel(null); return; }
+    if (this.movingId != null) {
+      const mv = this.ent(this.movingId);
+      if (!mv || !this.game.canMoveBuilding?.(this.me(), this.movingId)) { this.cancelPlacement(); return; }
+      const { tx, tz } = this.tileFor(this.placing, g);
+      const valid = !!this.game.canMoveBuildingTo?.(this.me(), this.movingId, tx, tz);
+      this.app.renderer.setGhost({ type: this.placing, tx, tz, valid, rot: this.placeRot | 0, size: mv.size });
+      return;
+    }
     const { tx, tz } = this.tileFor(this.placing, g);
     if (this.isLineTool(this.placing)) {
       const plan = this.linePlan({ tx, tz });
@@ -196,6 +222,26 @@ export class Input {
     const type = this.placing;
     const g = this.app.renderer.screenToGround(e.clientX, e.clientY);
     if (!g) { this.wallStart = null; return; }
+    if (this.movingId != null) {
+      const id = this.movingId, mv = this.ent(id);
+      if (!mv || !this.game.canMoveBuilding?.(this.me(), id)) { this.cancelPlacement(); return; }
+      const end = this.tileFor(type, g);
+      this.wallStart = null;
+      if (this.game.canMoveBuildingTo?.(this.me(), id, end.tx, end.tz) && this.game.cmdMoveBuilding(this.me(), id, end.tx, end.tz, this.canTurn(type) ? this.placeRot | 0 : null)) {
+        this.sfx('place');
+        this.cancelPlacement();
+      } else {
+        this.sfx('error');
+        try {
+          const ui = this.app.ui;
+          if (ui && ui.hint) {
+            if (type === 'dock') ui.hint('place', tr('⛔ Kıyıya yerleştir: bir kısmı suda olmalı'));
+            else ui.hint('place', tr('⛔ Buraya taşınamaz — boş bir alan seç'));
+          }
+        } catch (err) { /* ignore */ }
+      }
+      return;
+    }
     const end = this.tileFor(type, g);
     let placed = 0;
     if (this.isLineTool(type)) {
@@ -503,6 +549,7 @@ export class Input {
     }
     if (target) {
       if (target.owner >= 0 && target.owner !== this.me() && this.isEnemyOwner(target.owner)) {
+        if (game.isPeace?.()) { this.sfx('error'); app.ui?.hint?.('peace', tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), 'warn', 3); return; }
         if (game.cmdAttack(units, target.id, queue)) { r.addMarker(target.x, target.z, C_ATTACK); this.flash(target.id, C_ATTACK); this.sfx('command', 'attack'); }
         return;
       }
@@ -567,6 +614,10 @@ export class Input {
     const ok = (x, z, col) => { if (!silent) { r.addMarker(x, z, col); this.sfx('command'); } };
     if (target) {
       if (target.owner >= 0 && target.owner !== this.me() && this.isEnemyOwner(target.owner)) {
+        if (game.isPeace?.()) {
+          if (!silent) { this.sfx('error'); this.app.ui?.hint?.('peace', tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), 'warn', 3); }
+          return;
+        }
         const war = ships.filter(id => { const u = this.ent(id); return u && !['fishboat', 'transport'].includes(u.type); });
         if (war.length && game.cmdAttack(war, target.id, queue)) { ok(target.x, target.z, C_ATTACK); }
         const rest = ships.filter(id => !war.includes(id));
@@ -699,8 +750,12 @@ export class Input {
     }
     if (k === '.' || k === 'Tab' || k === ':') { e.preventDefault(); this.nextIdleVillager(e.shiftKey); return; }   // (with Shift: all of them, owner 2026-11-20)
     if (k === 'Delete') {
-      const own = app.selection.filter(id => { const x = this.ent(id); return x && x.owner === this.me(); });
-      for (const id of own) game.deleteEntity(id);
+      if (e.repeat) return;
+      if (app.ui && typeof app.ui.confirmDelete === 'function') app.ui.confirmDelete(app.selection);
+      else {
+        const own = app.selection.filter(id => { const x = this.ent(id); return x && x.owner === this.me(); });
+        for (const id of own) game.deleteEntity(id);
+      }
       return;
     }
     if (k.startsWith('Arrow')) { e.preventDefault(); this.keys.add(code); return; }

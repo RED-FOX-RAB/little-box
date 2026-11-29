@@ -133,10 +133,15 @@ export const TREE_WOOD = 800;
 export const TOWER_AGE_RANGE = 1;
 export const towerAgeBonus = (type, age) => (type === 'tower' ? Math.max(0, (age | 0) - 1) * TOWER_AGE_RANGE : 0);
 // commands a client may send over the network (Game.execCommand); the app may wrap these on the instance
-export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdTownBell'];
+export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell'];
 const CMD_SET = new Set(CMD_METHODS);
 // buildings turn in quarter turns (b.rot 0..3, view only: footprints are square), except these
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
+// buildings that cannot be moved after construction (line / segment pieces)
+export const NO_MOVE = new Set(['wall', 'gate', 'rail']);
+const MOVE_ENEMY_GAP = 14, MOVE_HIT_T = 10;
+// peace time choices in minutes (0 = none; owner approved 2026-11-29)
+export const PEACE_OPTS = [0, 10, 20, 30, 45];
 const rotQ = v => (Number.isInteger(v) ? v & 3 : 0);
 const _strH = new Map();
 function strHash(s) { let h = _strH.get(s); if (h !== undefined) return h; h = 2166136261; const t = String(s); for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); h >>>= 0; _strH.set(s, h); return h; }
@@ -212,9 +217,11 @@ function makeMap(size, heights, tiles, blocked) {
 
 export class Game {
   constructor(cfg = {}, saved = null) {
-    this.cfg = Object.assign({ mapSize: 128, enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, sandbox: false, seed: 12345, mapType: 'river' }, cfg);
+    this.cfg = Object.assign({ mapSize: 128, enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, sandbox: false, seed: 12345, mapType: 'river', peaceTime: 0 }, cfg);
     if (![96, 128, 160, 192, 256, 320, 384, 448, 512].includes(this.cfg.mapSize)) this.cfg.mapSize = 128;
     if (!MAP_TYPES.includes(this.cfg.mapType) && this.cfg.mapType !== 'random') this.cfg.mapType = 'river';
+    const pt = Number(this.cfg.peaceTime);
+    this.cfg.peaceTime = !this.cfg.tutorial && Number.isFinite(pt) && pt > 0 ? Math.min(180, pt) : 0;
     // multiplayer: cfg.players [{kind, team, difficulty?, name?}] (index = player id), cfg.me = local human (view only)
     this.mp = !!this.cfg.mp;
     if (this.mp) this.cfg.sandbox = false;
@@ -289,6 +296,9 @@ export class Game {
   // u's owner may fight e: a rival, or a live wild predator (any player)
   _foe(owner, e) { return this.isEnemy(owner, e.owner) || (!!e.live && owner >= 0); }
   isEnemy(a, b) { if (a === b || !(a >= 0) || !(b >= 0)) return false; const ta = this.teamOf(a), tb = this.teamOf(b); return ta >= 0 && tb >= 0 && ta !== tb; }
+  // peace time (cfg.peaceTime in minutes): no team can attack or damage another team until time reaches peaceTime * 60
+  peaceRemaining() { const pt = this.cfg.peaceTime || 0; return pt > 0 ? Math.max(0, pt * 60 - this.time) : 0; }
+  isPeace() { const pt = this.cfg.peaceTime || 0; return pt > 0 && this.time < pt * 60; }
   _mpStarts(cp, N) {
     const np = cp.length, ring = np <= 4 ? RING4 : RING8, R = ring.length;
     const order = cp.map((c, i) => ({ i, t: (c && c.team) | 0 })).sort((a, b) => a.t - b.t || a.i - b.i);
@@ -350,6 +360,7 @@ export class Game {
       case 'trade': a[0] = pid; if (!key(TRADE_VAL, a[1]) || !key(TRADE_VAL, a[2])) return false; break;
       case 'cmdTribute': case 'cmdGroup': a[0] = pid; break;
       case 'cmdRotateBuilding': a[0] = pid; if (!own(a[1])) return false; a.length = 2; break;
+      case 'cmdMoveBuilding': a[0] = pid; if (!own(a[1]) || !fin(a[2]) || !fin(a[3])) return false; a[2] = a[2] | 0; a[3] = a[3] | 0; a[4] = a[4] == null ? null : rotQ(a[4]); a.length = 5; break;
       case 'cmdTownBell': a[0] = pid; a.length = 1; break;
     }
     try { return this._sim(() => Game.prototype[method].apply(this, a)); } catch (err) { console.error('[execCommand ' + method + ']', err); return false; }
@@ -1002,19 +1013,25 @@ export class Game {
   }
 
   // ---------- building commands ----------
-  canPlace(type, tx, tz, owner) {
+  canPlace(type, tx, tz, owner, ignore = null) {
     const d = BUILDINGS[type]; if (!d) return false; const m = this.map, N = m.size;
     tx |= 0; tz |= 0;
+    const size = (ignore && ignore.size) || d.size;
     // walls, gates and towers may stand on the outer tile ring too (it is impassable: a wall can run right to
     // the map's edge); everything else keeps one tile off it
     const edge = type === 'wall' || type === 'gate' || type === 'tower' ? 0 : 1;
-    if (tx < edge || tz < edge || tx + d.size > N - edge || tz + d.size > N - edge) return false;
-    if (type === 'dock') return this._navCanPlaceDock(tx, tz) && !this.buildings.some(b => !b.dead && b.type === 'dock' && tx < b.tx + b.size && tx + d.size > b.tx && tz < b.tz + b.size && tz + d.size > b.tz);
+    if (tx < edge || tz < edge || tx + size > N - edge || tz + size > N - edge) return false;
+    if (type === 'dock') return this._navCanPlaceDock(tx, tz, ignore) && !this.buildings.some(b => !b.dead && b !== ignore && b.type === 'dock' && tx < b.tx + b.size && tx + size > b.tx && tz < b.tz + b.size && tz + size > b.tz);
     // a gate may replace a finished own wall segment
-    if (type === 'gate' && owner != null && this._wallToGate(tx, tz, owner)) return true;
+    if (type === 'gate' && owner != null && !ignore && this._wallToGate(tx, tz, owner)) return true;
     // walls, gates and towers may also stand in shallow water (owner 2026-11-15: land units wade the shallows, so a
     // wall line that met a ford or a shore left a way round its end that could not be closed); deep water never
-    for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) { const k = (tz + j) * N + tx + i, t = m.tiles[k]; if ((t === 3 && edge) || t === 4 || t === 5) return false; if (m.blocked[k] !== 0) return false; }
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+      const cx = tx + i, cz = tz + j, k = cz * N + cx, t = m.tiles[k];
+      if ((t === 3 && edge) || t === 4 || t === 5) return false;
+      const own = !!ignore && cx >= ignore.tx && cx < ignore.tx + ignore.size && cz >= ignore.tz && cz < ignore.tz + ignore.size;
+      if (own ? !!this.resAt[k] : m.blocked[k] !== 0) return false;
+    }
     return true;
   }
   // building whose footprint covers tile (tx,tz), or null
@@ -1073,7 +1090,7 @@ export class Game {
   _pushOut(b) {
     const s = b.size;
     for (const u of this.units) {
-      if (u.dead || u.naval || u.aboard || u.train) continue;
+      if (u.dead || u.naval || u.aboard || u.garrisoned || u.train) continue;
       const ux = u.x | 0, uz = u.z | 0;
       if (ux < b.tx || ux >= b.tx + s || uz < b.tz || uz >= b.tz + s || this._pass(ux, uz, u.owner)) continue;
       const f = this._freeOpenNear(u.x, u.z, u.owner); u.x = f.x; u.z = f.z; u.path = null; u.pk = null;
@@ -1177,6 +1194,55 @@ export class Game {
     if (!this.canRotate(owner, id)) return false;
     const b = this.entities.get(id); b.rot = ((b.rot | 0) + 1) & 3;
     this.events.emit('buildingRot', { e: b });
+    return true;
+  }
+  // ---- moving a finished building (owner approved 2026-11-29: instant, no cost, keeps hp/queue/garrison/rally)
+  canMoveBuilding(owner, id) {
+    const b = this.entities.get(id);
+    return !!b && b.kind === 'building' && !b.dead && !!b.done && b.owner === owner && !NO_MOVE.has(b.type);
+  }
+  canMoveBuildingTo(owner, id, tx, tz) {
+    if (!this.canMoveBuilding(owner, id) || !Number.isFinite(tx) || !Number.isFinite(tz)) return false;
+    const b = this.entities.get(id);
+    return this._moveSpotOk(owner, b, tx | 0, tz | 0) && this.canPlace(b.type, tx | 0, tz | 0, owner, b);
+  }
+  // a move is for tidying a town, not for dropping a tower into an enemy base: the new spot must be explored, at least
+  // MOVE_ENEMY_GAP tiles from any enemy building, and the building must not have been hit in the last MOVE_HIT_T seconds
+  _moveSpotOk(owner, b, tx, tz) {
+    if (this.time - (b.hitT == null ? -1e9 : b.hitT) < MOVE_HIT_T) return false;
+    const cx = tx + b.size / 2, cz = tz + b.size / 2;
+    if (!this._isExplored(owner, cx, cz)) return false;
+    for (const o of this.buildings) { if (o.dead || !this.isEnemy(owner, o.owner)) continue; if (Math.abs(o.x - cx) < MOVE_ENEMY_GAP + o.size / 2 && Math.abs(o.z - cz) < MOVE_ENEMY_GAP + o.size / 2) return false; }
+    return true;
+  }
+  cmdMoveBuilding(owner, id, tx, tz, rot = null) {
+    if (!this.canMoveBuilding(owner, id) || !Number.isFinite(tx) || !Number.isFinite(tz)) return false;
+    tx |= 0; tz |= 0;
+    const b = this.entities.get(id);
+    if (!this._moveSpotOk(owner, b, tx, tz) || !this.canPlace(b.type, tx, tz, owner, b)) return false;
+    const newRot = rot != null && !NO_ROTATE.has(b.type) ? rotQ(rot) : (b.rot | 0);
+    if (tx === b.tx && tz === b.tz) {
+      if (newRot !== (b.rot | 0)) { b.rot = newRot; this.events.emit('buildingRot', { e: b }); }
+      return true;
+    }
+    const oldX = b.x, oldZ = b.z;
+    if (b.type === 'dock') this._navBlockDock(b, 0); else this._block(b, 0);
+    this._bAtSet(b, null);
+    b.tx = tx; b.tz = tz;
+    b.x = tx + b.size / 2; b.z = tz + b.size / 2;
+    b.rot = newRot;
+    const v = this._solidV(b);
+    if (b.type === 'dock') this._navBlockDock(b, v); else this._block(b, v);
+    this._bAtSet(b, b);
+    if (b.type !== 'dock' && b.type !== 'wall' && b.type !== 'gate' && b.type !== 'rail') this._flatten(b);
+    if (b.garrison && b.garrison.length) {
+      for (const uid of b.garrison) { const u = this.entities.get(uid); if (u && !u.dead) { u.x = b.x; u.z = b.z; } }
+    }
+    if (v !== 3) { this._repathAround(b); this._pushOut(b); }
+    for (const u of this.units) if (!u.dead && u.targetId === b.id) { u.path = null; u.pk = null; }
+    this._bFogVer++;
+    if (b.type === 'station') this._railDirty = true;
+    this.events.emit('buildingMoved', { e: b, oldX, oldZ });
     return true;
   }
   _live(ids) { const out = []; for (const id of ids || []) { const u = this.entities.get(id); if (u && u.kind === 'unit' && !u.dead && !u.aboard && !u.garrisoned && !u.train) out.push(u); } return out; }
@@ -1320,7 +1386,12 @@ export class Game {
   }
   cmdAttack(ids, targetId, queue = false) {
     const t = this.entities.get(targetId); if (!t || t.dead || t.aboard || t.garrisoned || (t.kind === 'resource' && !t.live)) return false;
-    const us = this._live(ids); let ok = false; const hl = [];
+    const us = this._live(ids);
+    if (this.isPeace() && t.owner >= 0 && us.some(u => this.isEnemy(u.owner, t.owner))) {
+      if (us.some(u => u.owner === this.me)) this.events.emit('notify', { text: tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), type: 'warn' });
+      return false;
+    }
+    let ok = false; const hl = [];
     for (const u of us) { if (u.type === 'healer') { if (this.isEnemy(u.owner, t.owner)) hl.push(u.id); continue; }   /* (a healer never attacks: she walks there) */
       if (!this._foe(u.owner, t) || UNITS[u.type].atk <= 0) continue; if (u.type === 'ram' && t.kind !== 'building') continue; if (t.naval && !(UNITS[u.type].range > 0)) continue; this._setOrder(u, { type: 'attack', targetId }, queue); ok = true; }
     if (hl.length && this.cmdMove(hl, t.x, t.z, queue)) ok = true;
@@ -2123,6 +2194,7 @@ export class Game {
   }
   _applyDamage(target, dmg, killer, proj) {
     if (!target || target.dead || target.garrisoned) return;
+    if (this.isPeace() && killer && killer.owner >= 0 && target.owner >= 0 && this.isEnemy(killer.owner, target.owner)) return;
     target.hp -= dmg; target.hitT = this.time;
     if (target.live && killer && !killer.dead && killer.id && killer.kind === 'unit' && killer.owner >= 0) { target.foe = killer.id; target.foeT = this.time; }   // (predator retaliation, see PRED_FOE_T)
     // view only: the attacker shows through the victim team's fog for a few seconds (read by isEntityVisible, never by the sim)
@@ -2276,6 +2348,7 @@ export class Game {
   // (2026-11-17 playtest: "the archer hits the tower, the tower can't hit the archer" - the old centre distance cost a
   // diagonal attacker ~0.6 tiles), nearest first (ties by id, deterministic).
   _bTargets(b, R, n, sea = 0) {
+    if (this.isPeace()) return [];
     const h = b.size / 2, out = [], RS = R + sea;
     this._near(b.x, b.z, RS + h + 1, e => {
       if (e.dead || e.kind !== 'unit' || e.aboard || e.garrisoned || !this.isEnemy(b.owner, e.owner)) return;
@@ -2291,7 +2364,8 @@ export class Game {
     const nk = src.kind === 'unit' ? 'nh' + src.owner : null;
     const wr = src.kind === 'unit' && !melee && !src.naval ? this._wRange(src) : 0, wr2 = wr * wr, far = wr ? [] : null;
     let near = null, nd = wr2;
-    if (!noUnits) this._near(src.x, src.z, r, e => {
+    const peace = this.isPeace();
+    if (!noUnits && !peace) this._near(src.x, src.z, r, e => {
       if (e.dead || !this.isEnemy(src.owner, e.owner) || (melee && e.naval)) return;
       const d = sq(e.x - src.x) + sq(e.z - src.z);
       if (wr && d <= wr2) { if (d < nd || (d === nd && near && e.id < near.id) || !near) { nd = d; near = e; } return; }
@@ -2302,7 +2376,7 @@ export class Game {
     if (!noUnits && src.owner >= 0) for (const e of this._angry) { if (!e.live) continue; const d = sq(e.x - src.x) + sq(e.z - src.z); if (d >= bd && !(wr && d <= wr2)) continue; if (wr && d <= wr2) { if (!near || d < nd) { nd = d; near = e; } } else if (far) far.push([d, e]); else { bd = d; best = e; } }
     if (near) return near;
     if (far && far.length) { far.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id); for (let i = 0; i < far.length && i < WALL_TRY; i++) if (!this._walled(src.x, src.z, far[i][1].x, far[i][1].z, null)) { best = far[i][1]; break; } }
-    if (best || unitsOnly) return best;
+    if (best || unitsOnly || peace) return best;
     let be = r;
     for (const b of this.buildings) { if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; if (Math.abs(b.x - src.x) > r + 3 || Math.abs(b.z - src.z) > r + 3) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
     return best;
@@ -2418,7 +2492,7 @@ export class Game {
     const b = healerBolt(p ? p.age : 0); if (!b || this.time < (h.boltT || 0)) return;
     let t = null, bd = b.r * b.r;
     const look = e => { if (e.dead || e.aboard || e.garrisoned || e.kind !== 'unit' || !this.isEnemy(h.owner, e.owner)) return; const k = sq(e.x - h.x) + sq(e.z - h.z); if (k < bd || (k === bd && t && e.id < t.id)) { bd = k; t = e; } };
-    this._near(h.x, h.z, b.r, look);
+    if (!this.isPeace()) this._near(h.x, h.z, b.r, look);
     for (const e of this._angry) { if (!e.live) continue; const k = sq(e.x - h.x) + sq(e.z - h.z); if (k < bd || (k === bd && t && e.id < t.id)) { bd = k; t = e; } }
     if (!t) return;
     h.boltT = this.time + HEALER_BOLT_ROF - 0.01; h.attackT = this.time; h.rot = datan2(t.x - h.x, t.z - h.z);
@@ -2449,7 +2523,7 @@ export class Game {
   }
   _uAttack(u, o, dt) {
     const t = this.entities.get(o.targetId), d = UNITS[u.type];
-    if (!t || t.dead || t.aboard || t.garrisoned || !this._foe(u.owner, t) || (t.kind === 'resource' && !t.live)) return this._autoEnd(u, o);
+    if (!t || t.dead || t.aboard || t.garrisoned || !this._foe(u.owner, t) || (t.kind === 'resource' && !t.live) || (this.isPeace() && t.owner >= 0 && this.isEnemy(u.owner, t.owner))) return this._autoEnd(u, o);
     const m = this.players[u.owner].mods;
     const leash = o.mv ? MOVE_LEASH : o.auto && u.stance === 'defensive' ? DEF_LEASH : (o.lr || d.los) + 5;
     if (o.auto && dhypot(u.x - o.ox, u.z - o.oz) > leash) return this._autoEnd(u, o);
@@ -2846,8 +2920,14 @@ export class Game {
     if (this.over && !this.spectate) return; // spectate (single player only): keep simulating after the end so the map can be watched
     if (!(dt > 0)) return; if (dt > 0.1) dt = 0.1;
     if (!this._inSim) return this._sim(() => this.update(dt));
+    const pt = this.cfg.peaceTime || 0;
+    const wasPeace = pt > 0 && this.time < pt * 60;
     this.tick++;
     this.time += dt; this._pn = 0; this._fpn = 0;
+    if (wasPeace && this.time >= pt * 60) {
+      this.events.emit('peaceEnded', { time: this.time });
+      this.events.emit('notify', { text: tr('⚔ Barış süresi sona erdi! Artık saldırılabilir.'), type: 'warn' });
+    }
     // developer mode (single player, the owner's account only; see ui _menuSetup): whole map visible, resources never run out
     if (this.cfg.dev) { this.reveal = true; const p = this.players[this.me]; if (p) for (const k in p.res) if (p.res[k] < 50000) p.res[k] = 99999; }
     if (this.time >= (this._expT || 0)) { this._expT = this.time + 0.7; for (const u of this.units) if (u.explore && !u.dead && !u.order && this.time >= (u.exploreT || 0)) this._exploreStep(u); }
@@ -3382,9 +3462,15 @@ export class Game {
   _navLandPass(tx, tz, owner) { const nm = this._navMode; this._navMode = false; const r = this._pass(tx, tz, owner); this._navMode = nm; return r; }
   // dock: only the land tiles of the 3x3 footprint get blocked, water stays sailable
   _navBlockDock(b, v, quiet) { const N = this.map.size; for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) { const k = (b.tz + j) * N + b.tx + i, t = this.map.tiles[k]; if (t !== 3 && t !== 4) this.map.blocked[k] = v; } if (!quiet) this._blkMark(b.tx, b.tz, b.size, b.size); }
-  _navCanPlaceDock(tx, tz) {
+  _navCanPlaceDock(tx, tz, ignore = null) {
     const m = this.map, N = m.size; let w = 0, l = 0;
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const k = (tz + j) * N + tx + i, t = m.tiles[k]; if (t === 5) return false; if (m.blocked[k] !== 0 || this.resAt[k]) return false; if (t === 3 || t === 4) w++; else l++; }
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const cx = tx + i, cz = tz + j, k = cz * N + cx, t = m.tiles[k];
+      if (t === 5) return false;
+      const own = !!ignore && cx >= ignore.tx && cx < ignore.tx + ignore.size && cz >= ignore.tz && cz < ignore.tz + ignore.size;
+      if ((!own && m.blocked[k] !== 0) || this.resAt[k]) return false;
+      if (t === 3 || t === 4) w++; else l++;
+    }
     if (w < 2 || l < 3) return false;
     // ships need a sailable tile just outside the footprint to spawn on
     for (let j = -2; j <= 4; j++) for (let i = -2; i <= 4; i++) { if (i >= 0 && i <= 2 && j >= 0 && j <= 2) continue; if (this._navPass(tx + i, tz + j)) return true; }

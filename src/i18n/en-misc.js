@@ -591,4 +591,29 @@ export default {
   'Biraz yavaş yaz.': 'Slow down a little.',
   'Çok hızlı yazıyorsun; birkaç saniye bekle.': 'You are typing too fast; wait a few seconds.',
   'Aynı mesajı tekrar gönderme.': 'Do not send the same message again.',
+
+  // move building
+  'Taşı': 'Move',
+  'Binayı ücretsiz ve anında başka bir yere taşır. Canı, üretim sırası, sığınanları ve toplanma noktası korunur.': 'Moves the building to a new spot instantly for free. Keeps its health, queue, garrison and rally point.',
+  '<b>{0}</b> taşı': 'Move <b>{0}</b>',
+  'Kıyıya taşı: bir kısmı suda olmalı · Sol tık: taşı': 'Move to the shore: part of it must be in water · Left-click: move',
+  'Sol tık: yeni konuma taşı': 'Left-click: move to new spot',
+  '⛔ Buraya taşınamaz — boş bir alan seç': '⛔ Cannot move here — pick an empty area',
+
+  // peace time
+  'Barış Süresi': 'Peace Time',
+  'Barış:': 'Peace:',
+  'Barış ': 'Peace ',
+  'Yok': 'None',
+  '10 dk': '10 min',
+  '20 dk': '20 min',
+  '30 dk': '30 min',
+  '45 dk': '45 min',
+  'Bu süre bitene kadar kimse başka takımlara saldıramaz veya hasar veremez.': 'Until this timer runs out, no team can attack or damage another team.',
+  '🕊 Barış süresi devam ediyor — düşmana saldırılamaz.': '🕊 Peace time is active — cannot attack enemies.',
+  '⚔ Barış süresi sona erdi! Artık saldırılabilir.': '⚔ Peace time has ended! Fighting can begin.',
+
+  // delete confirm dialog
+  '{0} seçili birim ve bina silinsin mi?': 'Delete {0} selected units and buildings?',
+  'Şehir Merkezi silinsin mi?': 'Delete the Town Center?',
 };

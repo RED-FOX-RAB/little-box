@@ -1,7 +1,7 @@
 // Aevum UI: main menu, HUD, minimap, tooltips, overlays. DOM only, no three.js.
 import { TEST_MODE } from '../testmode.js';
 import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS } from '../data.js';
-import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, towerAgeBonus, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE } from '../sim/game.js';
+import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, towerAgeBonus, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE } from '../sim/game.js';
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, loginScreen, avatarEl, tpText } from './cloud-ui.js';
@@ -14,7 +14,7 @@ import { mapPreview, previewClimate } from './map-preview.js';
 import { TutorialUI } from './tutorial-ui.js';
 import { TUT_CFG } from '../sim/tutorial.js';
 import { ico, applyIcons, keepIcons, stripIcons, RES_ICONS, CAT_ICONS, NATURE_ICONS } from '../icons.js';
-import { ask, askOpen } from './ask.js';
+import { ask, askOpen, deleteConfirmText } from './ask.js';
 import { interruptedEntry } from './notice-ui.js';
 import { tr, LANG, setLang, loc, pn } from '../i18n.js';
 import { graphPanel } from './graphs-ui.js';
@@ -75,6 +75,7 @@ const TILE_COL = [[79, 125, 58], [91, 74, 46], [201, 183, 122], [74, 163, 199], 
 const MM = 220;
 // map climates (view only, src/render/renderer.js CLIMATES); 'random' is picked from the map seed
 const CLIMATE_OPTS = [['random', tr('Rastgele')], ['temperate', tr('Ilıman')], ['spring', tr('İlkbahar')], ['autumn', tr('Sonbahar')], ['winter', tr('Kış')], ['arid', tr('Kurak')]];
+const PEACE_UI_OPTS = [[0, tr('Yok')], [10, tr('10 dk')], [20, tr('20 dk')], [30, tr('30 dk')], [45, tr('45 dk')]];
 const FLARE_MS = 7000;
 const CARD_GUARD_MS = 350;   // after the command card switches page, clicks / hover on it wait this long
 const ATTACK_TEXT = 'Saldırı altındasın!';   // the sim's notify text for underAttack (the attack banner shows it instead of a toast)
@@ -137,7 +138,7 @@ export class UI {
     this.mode = 'menu';
     this.gameOverShown = false;
     this.settings = this._loadSettings();
-    this.setup = { mapSize: 320, mapType: 'random', climate: 'random', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, fog: 'explored' };
+    this.setup = { mapSize: 320, mapType: 'random', climate: 'random', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, fog: 'explored', peaceTime: 0 };
     this._build();
     this._applySettings();
   }
@@ -171,7 +172,9 @@ export class UI {
     this.ageEl = el('div', 'agebox', '<span class="n"></span><div class="agebar"><i></i></div>');
     this._ageNameEl = this.ageEl.querySelector('.n'); this._ageBarEl = this.ageEl.querySelector('i');
     this.clockEl = el('div', 'clock', '00:00');
-    top.append(this.ageEl, el('div', 'sep'), this.clockEl, el('div', 'sep'));
+    this.peaceEl = el('div', 'peace-badge hidden', '');
+    this._tip(this.peaceEl, () => ({ name: tr('Barış Süresi'), desc: tr('Bu süre bitene kadar kimse başka takımlara saldıramaz veya hasar veremez.') }));
+    top.append(this.ageEl, el('div', 'sep'), this.clockEl, this.peaceEl, el('div', 'sep'));
     const tb = (icon, name, desc, fn) => {
       const b = el('button', 'tbtn', icon);
       b.onclick = () => { this._click(); fn(); };
@@ -277,6 +280,29 @@ export class UI {
   // the game's own confirmation dialog (instead of window.confirm): ask({title, text, ok, cancel, danger}) -> Promise<boolean>
   ask(opts) { return ask(opts); }
   askOpen() { return askOpen(); }
+  confirmDelete(ids) {
+    const g = this.game, me = this._me();
+    if (!g || g.over || this._delAsk || askOpen()) return false;
+    const own = (ids || []).map((id) => safe(() => g.getEntity(id), null)).filter((e) => e && !e.dead && e.owner === me);
+    if (!own.length) return false;
+    const text = deleteConfirmText(own);
+    const ownIds = own.map((e) => e.id);
+    if (!text) {
+      for (const id of ownIds) safe(() => g.deleteEntity(id));
+      return true;
+    }
+    this._delAsk = true;
+    ask({ title: tr('Emin misin?'), text, ok: tr('Sil'), cancel: tr('Vazgeç'), danger: true, focusOk: true }).then((yes) => {
+      if (!yes || this.game !== g || g.over) return;
+      for (const id of ownIds) {
+        const cur = safe(() => g.getEntity(id), null);
+        if (cur && !cur.dead && cur.owner === me) safe(() => g.deleteEntity(id));
+      }
+      this.cardSig = null; this.selSig = null;
+      safe(() => { this._refreshSel(); this._refreshCard(); });
+    }).finally(() => { this._delAsk = false; });
+    return true;
+  }
   // the click sound plays on PRESS, not on the 'click' event (which fires on release and felt late, owner 2026-11-23);
   // _click() from an onclick handler is then a no-op for that same press.
   _click() { if (performance.now() - (this._pressT || -1e9) < 600) return; safe(() => this.app.audio?.ui('click')); }
@@ -548,6 +574,7 @@ export class UI {
     row(tr('Başlangıç Kaynakları'), 'startRes', [['low', tr('Düşük')], ['normal', tr('Normal')], ['high', tr('Yüksek')]]);
     row(tr('Başlangıç Çağı'), 'startAge', AGES.map((a, i) => [i, tr(a.name).split(' ')[0]]));
     row(tr('Harita Görünürlüğü'), 'fog', [['explored', tr('Keşfedilmiş')], ['dark', tr('Karanlık')]]);   // (explored: land shaded, nothing seen until scouted)
+    row(tr('Barış Süresi'), 'peaceTime', PEACE_UI_OPTS);
     // developer mode (devModeOffered): a sandbox game (no TP, no match history) with the map open and endless resources
     const dev = el('label', 'frow devrow hidden', tr('<input type="checkbox"> <span>Geliştirici modu</span> <small>tüm harita açık, sınırsız kaynak, çağ değiştirme</small>'));
     const devBox = dev.querySelector('input'); devBox.checked = !!this.devOn;
@@ -874,11 +901,15 @@ export class UI {
     if (this.mode === 'hud' && this.game) { this._refreshSel(); this._refreshCard(); }
   }
 
-  setPlacement(type) {
+  setPlacement(type, opts) {
     if (!type) { this.placeEl.classList.add('hidden'); return; }
     const b = BUILDINGS[type]; if (!b) return;
     const turn = !NO_ROTATE.has(type) && !['wall', 'gate', 'rail'].includes(type);   // (R turns it, src/input.js)
-    this.placeEl.innerHTML = `<span>${b.icon || ico('x-build')} ${tr('<b>{0}</b> yerleştir', esc(tr(b.name)))}</span><span class="tooltip-inline tc" style="display:flex;gap:8px">${this._costHtml(b.cost)}</span><span class="place-desc" style="color:var(--dim)">${type === 'wall' ? tr('Basılı tutup sürükle: sur hattı · Bırak: yerleştir') : type === 'gate' ? tr('Bitmiş bir sur parçasına tıkla: kapı olur') : type === 'rail' ? tr('Basılı tutup sürükle: ray hattı · Bırak: yerleştir') : type === 'dock' ? tr('Kıyıya yerleştir: bir kısmı suda olmalı · Sol tık: yerleştir') : tr('Sol tık: yerleştir · Shift+tık: birden çok, köylüler sırayla yapar')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+    if (opts && opts.move) {
+      this.placeEl.innerHTML = `<span>${b.icon || ico('x-fullscreen')} ${tr('<b>{0}</b> taşı', esc(tr(b.name)))}</span><span class="place-desc" style="color:var(--dim)">${type === 'dock' ? tr('Kıyıya taşı: bir kısmı suda olmalı · Sol tık: taşı') : tr('Sol tık: yeni konuma taşı')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+    } else {
+      this.placeEl.innerHTML = `<span>${b.icon || ico('x-build')} ${tr('<b>{0}</b> yerleştir', esc(tr(b.name)))}</span><span class="tooltip-inline tc" style="display:flex;gap:8px">${this._costHtml(b.cost)}</span><span class="place-desc" style="color:var(--dim)">${type === 'wall' ? tr('Basılı tutup sürükle: sur hattı · Bırak: yerleştir') : type === 'gate' ? tr('Bitmiş bir sur parçasına tıkla: kapı olur') : type === 'rail' ? tr('Basılı tutup sürükle: ray hattı · Bırak: yerleştir') : type === 'dock' ? tr('Kıyıya yerleştir: bir kısmı suda olmalı · Sol tık: yerleştir') : tr('Sol tık: yerleştir · Shift+tık: birden çok, köylüler sırayla yapar')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+    }
     const cancelBtn = this.placeEl.querySelector('.place-cancel');
     if (cancelBtn) cancelBtn.onclick = (e) => { e.stopPropagation(); this._click(); this.app.input?.cancelPlacement(); };
     this.placeEl.classList.remove('hidden');
@@ -1204,8 +1235,22 @@ export class UI {
     return Math.max(0, Math.min(1, f));
   }
 
+  _refreshPeace(g) {
+    if (!this.peaceEl) return;
+    const pr = typeof g.peaceRemaining === 'function' ? g.peaceRemaining() : 0;
+    if (pr > 0) {
+      const pt = tr('Barış ') + fmtTime(Math.ceil(pr));
+      if (this._peaceTxt !== pt) { this._peaceTxt = pt; this.peaceEl.textContent = pt; }
+      if (this.peaceEl.classList.contains('hidden')) this.peaceEl.classList.remove('hidden');
+    } else if (!this.peaceEl.classList.contains('hidden')) {
+      this.peaceEl.classList.add('hidden');
+      this._peaceTxt = '';
+    }
+  }
+
   _refreshTop() {
     const g = this.game, p = g.players[this._me()]; if (!p) return;
+    this._refreshPeace(g);
     if (p.spectator) {
       const an = tr('👁 İzleme Modu');
       const n = this._ageNameEl || this.ageEl.querySelector('.n'); if (n.textContent !== an) n.textContent = an;
@@ -1499,7 +1544,7 @@ export class UI {
     const sb = g.cfg?.sandbox ? 2 : 1; // sandbox: player 0 builds/trains/researches 2x faster (sim)
     const del = {
       icon: ico('x-delete'), name: tr('Sil'), desc: tr('Seçili birimleri / binayı yok et.'),
-      run: () => { for (const id of ids) safe(() => g.deleteEntity(id)); return true; },
+      run: () => this.confirmDelete(ids),
     };
     if (ents.every((e) => e.kind === 'unit')) {
       const hasVil = ents.some((e) => e.type === 'villager');
@@ -1684,6 +1729,13 @@ export class UI {
       });
     }
     turnBtn();
+    if (ents.length === 1 && e.owner === this._me() && e.done && !NO_MOVE.has(e.type) && slots[13] == null) {
+      put({
+        icon: ico('x-fullscreen'), lbl: tr('Taşı'), name: tr('Taşı'),
+        desc: tr('Binayı ücretsiz ve anında başka bir yere taşır. Canı, üretim sırası, sığınanları ve toplanma noktası korunur.'),
+        run: () => !!safe(() => this.app.startMoveBuilding?.(e.id), false),
+      }, 13);
+    }
     put(del, 14);
     return slots;
   }
@@ -2517,12 +2569,13 @@ export class UI {
         srow(tr('Başlangıç Kaynakları'), sel([['low', tr('Düşük')], ['normal', tr('Normal')], ['high', tr('Yüksek')]], sets.startRes ?? 'normal', (v) => call('setSettings', { startRes: v })));
         srow(tr('Başlangıç Çağı'), sel(AGES.map((a, j) => [j, tr(a.name)]), sets.startAge ?? 0, (v) => call('setSettings', { startAge: +v })));
         srow(tr('Harita'), sel([['explored', tr('Keşfedilmiş')], ['dark', tr('Karanlık')]], sets.fog ?? 'explored', (v) => call('setSettings', { fog: v })));
+        srow(tr('Barış Süresi'), sel(PEACE_UI_OPTS, sets.peaceTime ?? 0, (v) => call('setSettings', { peaceTime: +v })));
         srow(tr('Oda Listesi'), sel([['1', tr('Herkese açık')], ['0', tr('Sadece davetle')]], st.listed === false ? '0' : '1', (v) => call('setListed', v === '1')));
         body.append(sg);
       } else {
         const sets = st.settings || {}, activeN = slots.filter((s) => !s.spectator).length;
         body.append(this._lobbyMap(sets, activeN, null));
-        body.append(el('div', 'lb-hint', `${tr('Harita:')} ${esc(({ 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') })[sets.mapSize] || sets.mapSize || '-')} · ${tr('Tür:')} ${MAP_TYPE_TR[sets.mapType || 'river'] || '-'} · ${tr('İklim:')} ${(CLIMATE_OPTS.find((c) => c[0] === (sets.climate || 'random')) || CLIMATE_OPTS[0])[1]} · ${tr('Kaynak:')} ${({ low: tr('Düşük'), normal: tr('Normal'), high: tr('Yüksek') })[sets.startRes] || '-'} · ${tr('Çağ:')} ${tr(AGES[sets.startAge ?? 0]?.name) || '-'}`));
+        body.append(el('div', 'lb-hint', `${tr('Harita:')} ${esc(({ 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') })[sets.mapSize] || sets.mapSize || '-')} · ${tr('Tür:')} ${MAP_TYPE_TR[sets.mapType || 'river'] || '-'} · ${tr('İklim:')} ${(CLIMATE_OPTS.find((c) => c[0] === (sets.climate || 'random')) || CLIMATE_OPTS[0])[1]} · ${tr('Kaynak:')} ${({ low: tr('Düşük'), normal: tr('Normal'), high: tr('Yüksek') })[sets.startRes] || '-'} · ${tr('Çağ:')} ${tr(AGES[sets.startAge ?? 0]?.name) || '-'} · ${tr('Barış:')} ${(PEACE_UI_OPTS.find((c) => c[0] === (sets.peaceTime || 0)) || PEACE_UI_OPTS[0])[1]}`));
       }
       foot.innerHTML = '';
       const mySlot = slots.find((s) => s.kind === 'human' && s.peer === me);

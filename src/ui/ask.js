@@ -13,6 +13,15 @@ let chain = Promise.resolve();
 
 export function askOpen() { return open > 0; }
 
+// Returns the confirmation text for deleting the given own living entities, or null if they should delete at once.
+export function deleteConfirmText(own) {
+  if (!own || !own.length) return null;
+  if (own.length > 1) return tr('{0} seçili birim ve bina silinsin mi?', own.length);
+  const e = own[0];
+  if (e && e.kind === 'building' && e.type === 'towncenter' && e.done) return tr('Şehir Merkezi silinsin mi?');
+  return null;
+}
+
 export function ask(opts = {}) {
   const run = () => new Promise((resolve) => show(opts, resolve));
   const p = chain.then(run, run);
@@ -22,7 +31,7 @@ export function ask(opts = {}) {
 
 function show(opts, resolve) {
   if (typeof document === 'undefined') { resolve(false); return; }
-  const { title = tr('Emin misin?'), text = '', ok = tr('Evet'), cancel = tr('Vazgeç'), danger = false } = opts;
+  const { title = tr('Emin misin?'), text = '', ok = tr('Evet'), cancel = tr('Vazgeç'), danger = false, focusOk = false } = opts;
   const root = document.getElementById('ui') || document.body;
   const ov = document.createElement('div');
   ov.className = 'overlay askov';
@@ -65,7 +74,7 @@ function show(opts, resolve) {
   window.addEventListener('keydown', onKey, true);
   // (key-ups are let through: a key held when the dialog opened is released in the game's input, no stuck keys)
   root.append(ov);
-  try { (danger ? bNo : bYes).focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+  try { (danger && !focusOk ? bNo : bYes).focus({ preventScroll: true }); } catch (err) { /* ignore */ }
 }
 
 export default ask;
