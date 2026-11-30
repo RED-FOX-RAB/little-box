@@ -298,8 +298,6 @@ export default {
   'Yeni yazı tipleri: başlıklar ve metinler daha okunaklı.': 'New fonts: titles and text are easier to read.',
   'Zile basınca köylüler artık Şehir Merkezinin içine girip korunuyor; zile tekrar basınca çıkıp kaldıkları işe dönüyorlar.': 'When you ring the bell, villagers now go inside the Town Center and are safe; ring it again and they come out and go back to their work.',
   'Akıcılık Güncellemesi': 'Smoothness Update',
-  'Sohbet Düzeni': 'Chat Cleanup',
-  'Oyundan uzaklaştırılan hesapların Genel Sohbetteki mesajları artık yıldızlı görünüyor.': 'Messages from banned accounts now show as stars in the General Chat.',
   'Oyun Hızı ve Kule Dengesi': 'Game Speed and Tower Balance',
   'Yeni oyun ayarı Oyun Hızı: Çok Yavaş, Yavaş, Normal, Hızlı ve Çok Hızlı. Kaynak toplama ve üretim herkes için, bilgisayar dahil, aynı hızda değişir. Normal eskisi gibi.': 'New game setting Game Speed: Very Slow, Slow, Normal, Fast and Very Fast. Gathering and production change for everyone, the computer included. Normal is the same as before.',
   'Kule artık 300 taş ve 100 odun.': 'Towers now cost 300 stone and 100 wood.',

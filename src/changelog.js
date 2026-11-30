@@ -2,12 +2,6 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
-    v: '0.9.18', date: '2026-11-30', title: 'Sohbet Düzeni',
-    items: [
-      'Oyundan uzaklaştırılan hesapların Genel Sohbetteki mesajları artık yıldızlı görünüyor.',
-    ],
-  },
-  {
     v: '0.9.17', date: '2026-11-30', title: 'Oyun Hızı ve Kule Dengesi',
     items: [
       'Yeni oyun ayarı Oyun Hızı: Çok Yavaş, Yavaş, Normal, Hızlı ve Çok Hızlı. Kaynak toplama ve üretim herkes için, bilgisayar dahil, aynı hızda değişir. Normal eskisi gibi.',
