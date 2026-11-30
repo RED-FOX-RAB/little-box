@@ -369,7 +369,7 @@ export function createIdentity(opts = {}) {
     creditedMids.set(m.mid, t);
     const c = accounts.get(ident.fb);
     if (c) c.ledgerS = ledger;   // (the cached account shows the new TP in its next ticket)
-    return { ok: true, ledger, tp: N.tp, gained, reason: '' };
+    return { ok: true, ledger, tp: N.tp, gained, reason: '', _meta: { mid: m.mid, t0: m.t0, result } };
   }
   // the client asks what its stored ledger is worth
   function ledgerInfo(ident, s) {

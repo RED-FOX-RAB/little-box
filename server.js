@@ -924,8 +924,10 @@
           else if (url.pathname === '/mp/tp/claim') {
             // a credited match: the new TP comes with a new relay ticket (the client needs no /mp/auth, 3-4 reads)
             const r = ID.matchClaim(me, body);
+            const meta = r && r._meta;
+            if (meta) delete r._meta;
             if (r && r.ok && r.gained) {
-              WEEKLY.add(me, r.gained);
+              WEEKLY.add(me, r.gained, meta);
               Object.assign(r, ID.reticket(me, r.tp));
             }
             reply(res, 200, J, JSON.stringify(r));

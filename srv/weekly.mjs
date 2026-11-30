@@ -2,16 +2,22 @@
 // Pure node (no npm deps); loaded by server.js, tested by test/weekly-test.mjs.
 //
 // Only the server calls add() when it grants/signs TP (POST /mp/tp/claim): client numbers are never trusted.
-// Persisted in one Firestore document (serverState/weekly) through the existing service-account store
-// (srv/firestore-sa.mjs doc/patch), bounded to MAX_PLAYERS so the document stays small (< 100 KB).
+// Enforces its own anti-farming guards independently of the client-held TP ledger (no overlapping/parallel
+// matches, rolling hourly win cap, rolling hourly TP cap, daily Turkey-day TP cap), persisted compactly in
+// one Firestore document (serverState/weekly) so restarts do not reset the guards. Bounded to MAX_PLAYERS.
 export const WINDOW_DAYS = 7;
 export const MAX_PLAYERS = 500;
 export const TOP_LIMIT = 50;
 export const CACHE_MS = 60 * 1000;
 export const HOURLY_CAP_TP = 24;
+export const HOURLY_WIN_CAP = 6;
 export const HOURLY_CAP_MS = 3600 * 1000;
+export const DAILY_CAP_TP = 60;
+export const OVERLAP_GRACE_MS = 60 * 1000;
+export const MID_TTL_MS = 48 * 3600 * 1000;
 export const WEEKLY_DOC = 'serverState/weekly';
 
+const SEEN_MIDS_MAX = 50000;
 const FB_RE = /^[A-Za-z0-9]{1,128}$/;
 const AV_RE = /^[a-z0-9-]{1,24}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,11 +35,31 @@ export function windowDays(t) {
 }
 
 // store: {doc(path) -> rawDoc|null, patch(path, fields) -> Promise} or null
-export function createWeekly({ now = () => Date.now(), store = null, log = () => {}, hourlyCap = HOURLY_CAP_TP } = {}) {
-  const players = new Map();   // fb -> { name, av, days: { 'YYYY-MM-DD': tp }, last }
-  const hourly = new Map();    // fb -> [{ t, pts }] (server-side hourly gain cap per account)
+export function createWeekly({
+  now = () => Date.now(),
+  store = null,
+  log = () => {},
+  hourlyCap = HOURLY_CAP_TP,
+  winCap = HOURLY_WIN_CAP,
+  dailyCap = DAILY_CAP_TP,
+} = {}) {
+  // fb -> { name, av, days: { 'YYYY-MM-DD': tp }, last, lastT0, wt: [t], ht: [[t, pts]] }
+  const players = new Map();
+  const seenMids = new Map();   // mid -> time (in-memory bonus dedupe, bounded)
+  let midsSweptAt = 0;
   let dirty = false, loadOk = !store, loadP = null;
-  let cache = null;            // { day, t, limit, out }
+  let cache = null;             // { day, t, limit, out }
+
+  function sweepMids(t) {
+    if (t - midsSweptAt < 60000 && seenMids.size < SEEN_MIDS_MAX) return;
+    midsSweptAt = t;
+    for (const [id, at] of seenMids) if (t - at > MID_TTL_MS) seenMids.delete(id);
+    while (seenMids.size >= SEEN_MIDS_MAX) {
+      const first = seenMids.keys().next().value;
+      if (first === undefined) break;
+      seenMids.delete(first);
+    }
+  }
 
   function sumDays(days, valid) {
     let total = 0;
@@ -43,10 +69,16 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
     return total;
   }
 
+  function prunePlayer(p, t) {
+    p.wt = (p.wt || []).filter((x) => t - x < HOURLY_CAP_MS && t >= x).slice(-HOURLY_WIN_CAP);
+    p.ht = (p.ht || []).filter((e) => t - e[0] < HOURLY_CAP_MS && t >= e[0]);
+  }
+
   function prune(t) {
     const valid = windowDays(t);
     const totals = [];
     for (const [fb, p] of players) {
+      prunePlayer(p, t);
       let total = 0;
       for (const d of Object.keys(p.days)) {
         if (!valid.has(d) || !(p.days[d] > 0)) delete p.days[d];
@@ -66,7 +98,11 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
     prune(t);
     const out = {};
     for (const [fb, p] of players) {
-      out[fb] = { n: p.name, a: p.av, d: p.days, t: Math.trunc(p.last || 0) };
+      const rec = { n: p.name, a: p.av, d: p.days, t: Math.trunc(p.last || 0) };
+      if (p.lastT0) rec.s = Math.trunc(p.lastT0);
+      if (p.wt && p.wt.length) rec.w = p.wt.map((x) => Math.trunc(x));
+      if (p.ht && p.ht.length) rec.h = p.ht.map((e) => [Math.trunc(e[0]), Math.trunc(e[1])]);
+      out[fb] = rec;
     }
     return JSON.stringify({ v: 1, p: out });
   }
@@ -80,18 +116,43 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
     const t = now(), valid = windowDays(t);
     for (const [fb, rec] of Object.entries(map)) {
       if (!FB_RE.test(fb) || !rec || typeof rec !== 'object' || !rec.d || typeof rec.d !== 'object') continue;
-      const cur = players.get(fb) || { name: '', av: '', days: {}, last: 0 };
-      const recLast = Number(rec.t) || 0;
+      const cur = players.get(fb) || { name: '', av: '', days: {}, last: 0, lastT0: 0, wt: [], ht: [] };
+      const recLast = Math.trunc(Number(rec.t) || 0);
+      const recT0 = Math.trunc(Number(rec.s) || 0);
       const recName = cleanName(rec.n);
       const recAv = cleanAv(rec.a);
       if (recName && (!cur.name || recLast >= cur.last)) cur.name = recName;
       if (recAv && (!cur.av || recLast >= cur.last)) cur.av = recAv;
       if (recLast > cur.last) cur.last = recLast;
+      if (recT0 > cur.lastT0) cur.lastT0 = recT0;
       for (const [d, v] of Object.entries(rec.d)) {
         const n = Math.trunc(Number(v));
         if (DAY_RE.test(d) && valid.has(d) && n > 0 && n <= 100000) {
-          cur.days[d] = Math.max(cur.days[d] | 0, n);
+          const merged = Math.max(cur.days[d] | 0, n);
+          cur.days[d] = Number.isFinite(dailyCap) ? Math.min(dailyCap, merged) : merged;
         }
+      }
+      if (Array.isArray(rec.w)) {
+        const set = new Set((cur.wt || []).filter((x) => t - x < HOURLY_CAP_MS && t >= x));
+        for (const x of rec.w) {
+          const ts = Math.trunc(Number(x));
+          if (Number.isFinite(ts) && t - ts < HOURLY_CAP_MS && t >= ts) set.add(ts);
+        }
+        cur.wt = [...set].sort((a, b) => a - b).slice(-HOURLY_WIN_CAP);
+      }
+      if (Array.isArray(rec.h)) {
+        const byT = new Map();
+        for (const e of cur.ht || []) {
+          if (t - e[0] < HOURLY_CAP_MS && t >= e[0] && e[1] > 0) byT.set(e[0], Math.max(byT.get(e[0]) | 0, e[1]));
+        }
+        for (const e of rec.h) {
+          if (!Array.isArray(e) || e.length < 2) continue;
+          const ts = Math.trunc(Number(e[0])), pts = Math.trunc(Number(e[1]));
+          if (Number.isFinite(ts) && pts > 0 && pts <= 1000 && t - ts < HOURLY_CAP_MS && t >= ts) {
+            byT.set(ts, Math.max(byT.get(ts) | 0, pts));
+          }
+        }
+        cur.ht = [...byT.entries()].sort((a, b) => a[0] - b[0]);
       }
       if (sumDays(cur.days, valid) > 0) {
         if (!cur.name) cur.name = 'Oyuncu';
@@ -117,40 +178,57 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
     return loadP;
   }
 
-  function add(ident, gained) {
+  // meta (from server-verified match ticket): { mid?, t0?, result? 'won'|'lost' }
+  function add(ident, gained, meta = null) {
     if (!ident || typeof ident.fb !== 'string' || !FB_RE.test(ident.fb)) return false;
     const pts = Math.trunc(Number(gained));
     if (!Number.isFinite(pts) || pts <= 0) return false;
     const t = now(), d = dayOf(t);
-    let addPts = pts;
-    if (Number.isFinite(hourlyCap) && hourlyCap > 0) {
-      const prev = hourly.get(ident.fb);
-      const recent = prev ? prev.filter((e) => t - e.t < HOURLY_CAP_MS && t >= e.t) : [];
-      let used = 0;
-      for (const e of recent) used += e.pts;
-      const rem = Math.max(0, hourlyCap - used);
-      if (rem <= 0) {
-        if (recent.length) hourly.set(ident.fb, recent); else hourly.delete(ident.fb);
-        return false;
-      }
-      addPts = Math.min(pts, rem);
-      recent.push({ t, pts: addPts });
-      hourly.set(ident.fb, recent);
-      if (hourly.size > 10000) {
-        for (const [k, arr] of hourly) {
-          const kept = arr.filter((e) => t - e.t < HOURLY_CAP_MS && t >= e.t);
-          if (kept.length) hourly.set(k, kept); else hourly.delete(k);
-        }
-      }
+    const mid = meta && typeof meta.mid === 'string' && meta.mid ? meta.mid : null;
+    if (mid) {
+      const seenAt = seenMids.get(mid);
+      if (seenAt != null && t - seenAt <= MID_TTL_MS) return false;
     }
-    let p = players.get(ident.fb);
-    if (!p) { p = { name: 'Oyuncu', av: '', days: {}, last: 0 }; players.set(ident.fb, p); }
+    const existing = players.get(ident.fb);
+    if (existing) prunePlayer(existing, t);
+    const hasT0 = !!(meta && meta.t0 != null && Number.isFinite(Number(meta.t0)));
+    const t0 = hasT0 ? Math.trunc(Number(meta.t0)) : 0;
+    // no parallel / overlapping matches: ticket start must not precede the last counted claim minus 60 s
+    if (hasT0 && existing && existing.last > 0 && t0 < existing.last - OVERLAP_GRACE_MS) return false;
+    const isWin = !!(meta && meta.result === 'won');
+    const wt = existing ? existing.wt.slice() : [];
+    if (isWin && Number.isFinite(winCap) && wt.length >= winCap) return false;
+    let addPts = pts;
+    // Turkey-day daily cap
+    if (Number.isFinite(dailyCap)) {
+      const dayUsed = existing ? (existing.days[d] | 0) : 0;
+      const dayRem = Math.max(0, dailyCap - dayUsed);
+      if (dayRem <= 0) return false;
+      addPts = Math.min(addPts, dayRem);
+    }
+    // rolling hourly TP cap
+    const ht = existing ? existing.ht.slice() : [];
+    if (Number.isFinite(hourlyCap)) {
+      let hourUsed = 0;
+      for (const e of ht) hourUsed += e[1];
+      const hourRem = Math.max(0, hourlyCap - hourUsed);
+      if (hourRem <= 0) return false;
+      addPts = Math.min(addPts, hourRem);
+    }
+    let p = existing;
+    if (!p) { p = { name: 'Oyuncu', av: '', days: {}, last: 0, lastT0: 0, wt: [], ht: [] }; players.set(ident.fb, p); }
     const nm = cleanName(ident.name);
     if (nm) p.name = nm;
     const av = cleanAv(ident.av);
     if (av) p.av = av;
     p.days[d] = (p.days[d] | 0) + addPts;
     p.last = t;
+    if (hasT0) p.lastT0 = t0;
+    if (isWin) wt.push(t);
+    p.wt = wt.slice(-HOURLY_WIN_CAP);
+    ht.push([t, addPts]);
+    p.ht = ht;
+    if (mid) { sweepMids(t); seenMids.set(mid, t); }
     prune(t);
     dirty = true;
     cache = null;

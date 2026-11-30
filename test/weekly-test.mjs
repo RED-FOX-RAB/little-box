@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWeekly, dayOf, MAX_PLAYERS, TOP_LIMIT, CACHE_MS, HOURLY_CAP_TP, HOURLY_CAP_MS, WEEKLY_DOC } from '../srv/weekly.mjs';
+import { createWeekly, dayOf, MAX_PLAYERS, TOP_LIMIT, CACHE_MS, HOURLY_CAP_TP, HOURLY_WIN_CAP, HOURLY_CAP_MS, DAILY_CAP_TP, WEEKLY_DOC } from '../srv/weekly.mjs';
+import { createIdentity } from '../srv/identity.mjs';
 
 let fails = 0, passes = 0;
 const ok = (c, msg) => { if (c) { passes++; console.log('  ok   ' + msg); } else { fails++; console.log('  FAIL ' + msg); } };
@@ -121,8 +122,87 @@ console.log('Unit tests (srv/weekly.mjs)');
   tc += HOURLY_CAP_MS + 1000;
   ok(wc.add({ fb: 'fbCap', name: 'Capper', av: 'crown' }, 3) && wc.top().players[0].tp === HOURLY_CAP_TP + 3, 'hourly cap allows gains again after 1 hour');
 
+  // Anti-farming: 1000 parallel SP tickets with ledger '' after 5 min -> at most 1 counted claim; survives restart
+  {
+    let ft = Date.parse('2026-12-10T09:00:00Z');   // 12:00 Turkey time
+    const fdocs = new Map();
+    const fstore = {
+      async doc(p) { return fdocs.get(p) || null; },
+      async patch(p, fields) { fdocs.set(p, { fields }); },
+    };
+    const keys = [Buffer.from('0123456789abcdef0123456789abcdef')];
+    const id1 = createIdentity({ noAuth: true, keys, now: () => ft, tpMinMs: 5 * 60 * 1000 });
+    const wf1 = createWeekly({ now: () => ft, store: fstore });
+    const farmer = { fb: 'fbFarmer', uid: 'f'.repeat(32), name: 'Farmer', av: 'crown', tp: 0 };
+    const tickets = [];
+    for (let i = 0; i < 1000; i++) tickets.push(id1.matchStart(farmer, { mode: 'sp' }).mt);
+    ft += 5 * 60 * 1000 + 1000;
+    let counted = 0;
+    for (const mt of tickets) {
+      const r = id1.matchClaim(farmer, { mt, result: 'won', ledger: '' });
+      if (r.ok && r.gained && wf1.add(farmer, r.gained, r._meta)) counted++;
+    }
+    ok(counted === 1 && wf1.top().players[0].tp === 3, '1000 parallel SP tickets with ledger "" give at most 1 weekly claim (counted ' + counted + ', tp ' + wf1.top().players[0].tp + ')');
+
+    // Restart: new identity + weekly instance loading the persisted doc keeps overlap guard
+    const extraParallel = id1.matchStart(farmer, { mode: 'sp' }).mt;   // started at ft (still < last? no, equal to last)
+    await wf1.flush();
+    const id2 = createIdentity({ noAuth: true, keys, now: () => ft, tpMinMs: 5 * 60 * 1000 });
+    const wf2 = createWeekly({ now: () => ft, store: fstore });
+    await wf2.load();
+    // Replaying one of the original T0 tickets after restart (empty in-memory mids!) must still be blocked by persisted last/overlap
+    const rAfterRestart = id2.matchClaim(farmer, { mt: tickets[500], result: 'won', ledger: '' });
+    const addedAfterRestart = rAfterRestart.ok && rAfterRestart.gained && wf2.add(farmer, rAfterRestart.gained, rAfterRestart._meta);
+    ok(!addedAfterRestart && wf2.top().players[0].tp === 3, 'restart keeps persisted overlap guard (old parallel ticket still blocked)');
+    void extraParallel;
+
+    // Honest sequence of 5.5-minute matches: counts up to 6 wins/hour, 24 TP/hour, and 60 TP/Turkey day, surviving restarts
+    let ht = Date.parse('2026-12-11T00:00:00Z');   // 03:00 Turkey time (plenty of room in one Turkey day)
+    const hdocs = new Map();
+    const hstore = {
+      async doc(p) { return hdocs.get(p) || null; },
+      async patch(p, fields) { hdocs.set(p, { fields }); },
+    };
+    const idH = createIdentity({ noAuth: true, keys, now: () => ht, tpMinMs: 5 * 60 * 1000 });
+    let wh = createWeekly({ now: () => ht, store: hstore });
+    const honest = { fb: 'fbHonest', uid: 'h'.repeat(32), name: 'Honest', av: 'helm', tp: 0 };
+    const playMatch = (result) => {
+      const mt = idH.matchStart(honest, { mode: 'sp' }).mt;
+      ht += 5 * 60 * 1000 + 1000;
+      const r = idH.matchClaim(honest, { mt, result, ledger: '' });
+      return !!(r.ok && r.gained && wh.add(honest, r.gained, r._meta));
+    };
+    let h1Wins = 0;
+    for (let i = 0; i < HOURLY_WIN_CAP; i++) if (playMatch('won')) h1Wins++;
+    ok(h1Wins === HOURLY_WIN_CAP && wh.top().players[0].tp === 18, 'honest sequence: 6 wins in hour 1 count (18 TP)');
+    // restart mid-hour: 7th win in same hour must still be blocked by persisted win cap
+    await wh.flush();
+    wh = createWeekly({ now: () => ht, store: hstore });
+    await wh.load();
+    ok(!playMatch('won') && wh.top().players[0].tp === 18, 'restart keeps persisted 6-win/hour cap (7th win blocked)');
+    // losses still count in same rolling hour (5 losses within 60 min of win #1 -> +5 TP = 23 TP)
+    let h1Losses = 0;
+    for (let i = 0; i < 5; i++) if (playMatch('lost')) h1Losses++;
+    ok(h1Losses === 5 && wh.top().players[0].tp === 23, 'honest losses still count after win cap (23 TP)');
+
+    // Next 3 hours on same Turkey day: honest wins push up to DAILY_CAP_TP (60) and stop there even across restart
+    for (let hr = 0; hr < 3; hr++) {
+      ht += HOURLY_CAP_MS + 60 * 1000;
+      for (let i = 0; i < HOURLY_WIN_CAP; i++) playMatch('won');
+    }
+    ok(wh.top().players[0].tp === DAILY_CAP_TP, 'daily cap stops weekly gains at ' + DAILY_CAP_TP + ' TP for the Turkey day (got ' + wh.top().players[0].tp + ')');
+    await wh.flush();
+    wh = createWeekly({ now: () => ht, store: hstore });
+    await wh.load();
+    ht += HOURLY_CAP_MS + 60 * 1000;
+    ok(!playMatch('won') && wh.top().players[0].tp === DAILY_CAP_TP, 'restart keeps persisted daily cap on same Turkey day');
+    // Next Turkey day: gains count again
+    ht += 24 * 3600 * 1000;
+    ok(playMatch('won') && wh.top().players[0].tp === DAILY_CAP_TP + 3, 'next Turkey day allows weekly gains again');
+  }
+
   // Bounded size: MAX_PLAYERS (500) and TOP_LIMIT (50)
-  const w3 = createWeekly({ now: () => t, hourlyCap: Infinity });
+  const w3 = createWeekly({ now: () => t, hourlyCap: Infinity, dailyCap: Infinity });
   for (let i = 1; i <= MAX_PLAYERS + 40; i++) {
     w3.add({ fb: 'fb' + i, name: 'P' + i, av: 'crown' }, i);
   }
@@ -143,7 +223,7 @@ console.log('Server integration (server.js /mp/tp/claim -> /mp/weekly)');
     });
   }
   const fakeFile = path.join(os.tmpdir(), 'aevum-weekly-test-' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.json');
-  const port = 6400 + Math.floor(Math.random() * 300);
+  const port = 16400 + Math.floor(Math.random() * 3000);
   const base = 'http://127.0.0.1:' + port;
   const env = { AEVUM_NO_AUTH: '1', AEVUM_SA: '', AEVUM_TP_MIN_MS: '0', AEVUM_DRAIN_MS: '100', AEVUM_WEEKLY_FAKE: fakeFile };
   let srv = await startServer(port, env);
