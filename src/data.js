@@ -77,7 +77,7 @@ export const BUILDINGS = {
   wall: B('wall', 'Sur', 1, { stone: 50 }, 12.5, 900, 1, 0, [], [], null, 0, 0, 2, '🧱', 'Basılı tutup sürükleyerek sur hattı çiz. Köylüler parçaları sırayla örer.'),
   gate: B('gate', 'Kapı', 1, { stone: 75 }, 30, 1200, 1, 0, [], [], null, 0, 0, 3, '🚪', 'Sadece kendi birliklerin geçebilir.'),
   university: B('university', 'Üniversite', 2, { wood: 200, gold: 100, stone: 100 }, 40, 1300, 3, 0, [], ['masonry', 'architecture', 'concrete', 'arrowslits', 'shrapnel', 'guardtower', 'fortify', 'bastion', 'ballistics'], null, 0, 0, 6, '🎓', 'Savunma ve mühendislik araştırmaları.'),
-  castle: B('castle', 'Kale', 2, { stone: 600, gold: 200 }, 120, 4000, 4, 10, [], ['garrisonart', 'casemate'], null, 12, 9, 11, '🏰', 'Güçlü savunma yapısı: her 2 saniyede 3 hedefe birden ok yağdırır, saldırısı her çağda artar. Kulelerden daha uzağa vurur.'),
+  castle: B('castle', 'Kale', 2, { stone: 600, gold: 200 }, 120, 4000, 4, 10, [], ['garrisonart', 'casemate'], null, 12, 9, 11, '🏰', 'Güçlü savunma yapısı: her 2 saniyede 3 hedefe birden ok yağdırır, saldırısı her çağda artar. En az kuleler kadar uzağa vurur.'),
   siege: B('siege', 'Kuşatma Atölyesi', 2, { wood: 200, stone: 100 }, 40, 1200, 3, 0, ['ram', 'catapult', 'cannon'], ['siegecraft', 'guncarriage', 'steelcarriage'], null, 0, 0, 6, '🛠️', 'Kuşatma silahları üretir.'),
   factory: B('factory', 'Fabrika', 4, { wood: 300, stone: 200, gold: 200 }, 60, 2200, 4, 0, ['artillery', 'cannon'], ['assembly', 'steam', 'rifling', 'explosives', 'steelrails'], null, 0, 0, 7, '🏭', 'Sanayi çağı silahları üretir.'),
   mill: B('mill', 'Değirmen', 0, { wood: 100 }, 25, 800, 3, 0, [], [], ['food'], 0, 0, 5, '🌬️', 'Yiyecek teslim noktası (eski kayıtlar).'),

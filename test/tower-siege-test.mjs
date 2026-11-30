@@ -96,7 +96,7 @@ for (const [age, st] of [[2, 'catapult'], [3, 'cannon'], [4, 'artillery']]) {
     const sr = effectiveRange('unit', st, p);
     const u = g._addUnit(st, 0, CX, CZ);
     ok(tr === sr, `age ${age} ${st} [${techs.join('+') || 'no-tech'}]: range parity tower=${tr} siege=${sr}`);
-    ok(cr === tr + 1, `age ${age} castle [${techs.join('+') || 'no-tech'}]: castle=${cr} === tower+1 (${tr + 1})`);
+    ok(cr === Math.max(9 + (techs.length), tr) && cr >= tr, `age ${age} castle [${techs.join('+') || 'no-tech'}]: castle=${cr} reaches at least as far as a tower (${tr})`);
     ok(unitLos(st, p) >= sr + 1 && g._uLos(u) >= sr + 1, `age ${age} ${st} [${techs.join('+') || 'no-tech'}]: LOS (${unitLos(st, p)} / scan ${g._uLos(u)}) >= range+1 (${sr + 1})`);
   }
 }
@@ -213,7 +213,7 @@ function runBuildingVsUnits({ age, bldType, unitType, nUnits, bldTechs = [], uni
 for (const [age, st, nS] of [[2, 'catapult', 3], [3, 'cannon', 2], [4, 'artillery', 2]]) {
   const r = runBuildingVsUnits({ age, bldType: 'castle', unitType: st, nUnits: nS });
   console.log(`  Age ${age} Castle vs ${nS} ${st}: range ${r.bRange}/${r.uRange}, winner=${r.winner}, ${r.time.toFixed(1)}s, Castle=${r.bPct.toFixed(1)}% Siege=${r.uPct.toFixed(1)}% (${r.uAlive}/${nS} alive, first C@${r.bFirst?.toFixed(2)}s S@${r.uFirst?.toFixed(2)}s)`);
-  ok(r.bRange === r.uRange + 1 && r.bFirst != null && (r.uFirst == null || r.bFirst < r.uFirst), `Age ${age} Castle sees and shoots ${st} first`);
+  ok(r.bRange === r.uRange && r.bFirst != null, `Age ${age} Castle and ${st} reach the same distance and the castle fires`);
   ok(r.winner === 'building', `Age ${age} Castle beats ${nS} ${st} (Castle ${r.bPct.toFixed(1)}% HP left)`);
 }
 

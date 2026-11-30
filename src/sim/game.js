@@ -144,7 +144,7 @@ export function effectiveRange(kind, type, p) {
     const d = BUILDINGS[type];
     if (!d || !(d.range > 0)) return 0;
     const base = d.range + ((m && m.towerRange) || 0) + towerAgeBonus(type, age);
-    return type === 'castle' ? Math.max(base, effectiveRange('building', 'tower', p) + 1) : base;
+    return type === 'castle' ? Math.max(base, effectiveRange('building', 'tower', p)) : base;   // (a castle reaches as far as a tower, so siege at equal techs trades with it and Kuşatma Mühendisliği wins)
   }
   const d = UNITS[type];
   if (!d || !(d.range > 0)) return 0;
@@ -2206,7 +2206,7 @@ export class Game {
   // ---------- combat ----------
   _dmg(atk, bonus, isSiege, target) {
     let mult, armor = 0;
-    if (target.kind === 'building') { mult = (target.type && bonus[target.type]) || bonus.building || (isSiege ? 1 : 0.4); }
+    if (target.kind === 'building') { mult = (target.type === 'tower' && bonus.tower) || bonus.building || (isSiege ? 1 : 0.4); }
     else if (target.kind === 'resource') mult = 1;
     else { const d = UNITS[target.type]; mult = bonus[d.cls] || 1; armor = d.armor + (this.players[target.owner].mods.armor[d.cls] || 0); }
     return Math.max(1, Math.round(atk * mult - armor));

@@ -1004,7 +1004,7 @@ export class AIController {
   // Stone available for optional defence (towers, walls, gates) without ever dipping into the next age-up's stone
   // (even if c.phase temporarily flickers from 'save' to 'grow' when an enemy scout passes).
   _defStone(c) {
-    const next = !c.researching && (c.ready || c.phase === 'save' || c.age === 1) ? AGES[c.age + 1] : null;
+    const next = !c.researching && (c.ready || c.phase === 'save') ? AGES[c.age + 1] : null;
     const ageS = (next && next.cost && next.cost.stone) || 0;
     return (c.me.res.stone || 0) - Math.max(c.reserve.stone || 0, ageS);
   }
@@ -1188,10 +1188,13 @@ export class AIController {
       for (const gt of W.gates) for (const [x, z] of gt.t) known.add(z * N + x);
       for (const tw of W.towers) if (!tw.fill) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) known.add((tw.at[1] + j) * N + tw.at[0] + i);
       const NRM = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+      const onSide = (s, x, z) => (NRM[s][0] ? x === W.cx + NRM[s][0] * W.R : z === W.cz + NRM[s][1] * W.R);
       for (const s of W.sides) {
         const [nx, nz] = NRM[s];
+        if (!W.tiles.some(([x, z]) => onSide(s, x, z))) continue;   // (a side the plan left out, e.g. on the map edge: never fill it)
         for (let t = -(W.R - 1); t <= W.R - 1; t++) {
           const x = nx ? W.cx + nx * W.R : W.cx + t, z = nz ? W.cz + nz * W.R : W.cz + t;
+          if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
           if (known.has(z * N + x) || own(x, z)) continue;
           if (g.canPlace('wall', x, z, this.pid)) W.tiles.push([x, z]);
         }

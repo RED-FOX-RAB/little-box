@@ -93,7 +93,7 @@ export default {
   'Üniversite': 'University',
   'Savunma ve mühendislik araştırmaları.': 'Defence and engineering research.',
   'Kale': 'Castle',
-  'Güçlü savunma yapısı: her 2 saniyede 3 hedefe birden ok yağdırır, saldırısı her çağda artar. Kulelerden daha uzağa vurur.': 'Strong defensive building: rains arrows on 3 targets at once every 2 seconds, its attack grows every age. Shoots farther than towers.',
+  'Güçlü savunma yapısı: her 2 saniyede 3 hedefe birden ok yağdırır, saldırısı her çağda artar. En az kuleler kadar uzağa vurur.': 'Strong defensive building: rains arrows on 3 targets at once every 2 seconds, its attack grows every age. Reaches at least as far as towers.',
   'Kuşatma Atölyesi': 'Siege Workshop',
   'Kuşatma silahları üretir.': 'Builds siege weapons.',
   'Fabrika': 'Factory',
