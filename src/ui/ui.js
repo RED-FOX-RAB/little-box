@@ -427,8 +427,8 @@ export class UI {
     this._clearDirty = true; this._chatPosDirty = true;
     this._syncInvitePos();
   }
-  _isInMultiplayer() { return !!(this.app?.net || (this.app?.game && this.app.game.mp && !this.app.demo)); }
-  _isInSinglePlayer() { return !!(this.mode === 'hud' && this.app?.game && !this.app.demo && !this.app.net && !this.app.game.mp); }
+  _isInMultiplayer() { return !!this.app?.net; }
+  _isInSinglePlayer() { return !!(this.mode === 'hud' && this.app?.game && !this.app.demo && !this.app.net); }
   _syncInvitePos() {
     const stack = (this.root || document.body)?.querySelector('.invites');
     if (!stack) return;

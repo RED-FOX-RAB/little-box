@@ -69,7 +69,7 @@ const inv = { type: 'invite', code: 'ABC12', from: { fb: 'fb1', uid: 'a'.repeat(
   ok(!!stack && stack.classList.contains('in-game'), 'single-player: invite stack gets .in-game corner class');
   ok(!!card && card.dataset.code === 'ABC12', 'single-player: invite card rendered');
   ok(played.includes('invite'), 'single-player: invite sound played');
-  ok(Array.isArray(card.listeners.mousedown) && Array.isArray(card.listeners.wheel), 'single-player: card stops mouse/wheel events from reaching the map');
+  ok(!card.listeners.mouseup && !card.listeners.mousedown, 'single-player: card does not swallow mouseup/mousedown from window drag listeners');
   // decline closes card
   const btns = [];
   const findBtns = (n) => { for (const c of n.children || []) { if (c.tagName === 'BUTTON') btns.push(c); findBtns(c); } };
@@ -88,15 +88,21 @@ const inv = { type: 'invite', code: 'ABC12', from: { fb: 'fb1', uid: 'a'.repeat(
   ok(!root.querySelector('.invite-card'), 'blockInvites: invite is not shown');
 }
 
-// 3. Multiplayer match -> suppressed (both app.net and game.mp)
+// 3. Live multiplayer session (app.net) -> suppressed; disconnected match (app.net null) -> shown
 {
   const root1 = makeEl('div');
   showInvite({ root: root1, mode: 'hud', settings: { blockInvites: false }, app: { demo: false, net: {}, game: { mp: true, over: false } } }, inv);
-  ok(!root1.querySelector('.invite-card'), 'multiplayer (app.net): invite is not shown');
+  ok(!root1.querySelector('.invite-card'), 'multiplayer (live app.net): invite is not shown');
 
   const root2 = makeEl('div');
-  showInvite({ root: root2, mode: 'hud', settings: { blockInvites: false }, app: { demo: false, net: null, game: { mp: true, over: false } } }, inv);
-  ok(!root2.querySelector('.invite-card'), 'multiplayer (game.mp): invite is not shown');
+  showInvite({ root: root2, mode: 'hud', settings: { blockInvites: false }, app: { demo: false, net: null, game: { mp: true, over: false } }, _click() {} }, inv);
+  const stack2 = root2.querySelector('.invites');
+  const card2 = root2.querySelector('.invite-card');
+  ok(!!stack2 && stack2.classList.contains('in-game') && !!card2, 'disconnected multiplayer (app.net null): invite is shown as corner notice');
+  const btns2 = [];
+  const findBtns2 = (n) => { for (const c of n.children || []) { if (c.tagName === 'BUTTON') btns2.push(c); findBtns2(c); } };
+  findBtns2(card2);
+  btns2.find((b) => b.textContent === 'Reddet')?.onclick();
 }
 
 // 4. Main menu -> shown without .in-game
