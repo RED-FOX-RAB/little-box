@@ -1469,6 +1469,7 @@ export class UI {
   _buildSel(ents) {
     const p = this.selEl;
     const prevScroll = p.querySelector('.multi')?.scrollTop || 0;
+    const prevGrpScroll = p.querySelector('.mgrp')?.scrollTop || 0;
     p.innerHTML = '';
     this._selBar = this._selHt = this._selStats = this._selQs = this._selMu = this._selQb = this._selQbT = null;
     p.classList.toggle('empty', !ents.length);
@@ -1525,6 +1526,7 @@ export class UI {
         host = el('div', 'selinfo msel');
         const by = new Map(); for (const x of ents) by.set(x.type, (by.get(x.type) || 0) + 1);
         const row = el('div', 'mgrp', `<b>${ents.length} birim</b>`);
+        row.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
         for (const [t, n] of [...by].sort((a, b) => b[1] - a[1])) {
           const d = this._def({ kind: ents.find((x) => x.type === t).kind, type: t });
           const c = el('button', 'mg', `${d.icon || ico('x-unknown')}<b>×${n}</b>`);
@@ -1544,6 +1546,7 @@ export class UI {
         }
         host.append(row);
         p.append(host);
+        if (prevGrpScroll) row.scrollTop = prevGrpScroll;
       }
       const grid = el('div', 'multi');
       grid.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
