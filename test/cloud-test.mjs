@@ -890,6 +890,36 @@ console.log('Mandatory accounts: automatic user name, avatar, TP ledger, sign ou
     ok(fl.length === 1 && fl[0].name === 'Fatih2' && fl[0].avatar === 'shield', 'online() updates cached friend name/avatar live');
     ok(fz.stats.reads === r0 && fz.stats.writes === w0, 'live friend card sync via /mp/online costs 0 Firestore reads and 0 writes'); }
   ok((await A2.cloud.removeFriend(f1.fb)).ok && (await A2.cloud.friends()).length === 0, 'remove friend');
+  // addFriend / removeFriend while a friends() fetch is in flight must not be overwritten by the stale fetch
+  {
+    const later = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
+    const origQuery = A2.cloud.fs.query;
+    // case 1: addFriend during in-flight friends()
+    A2.cloud._friends = null;
+    const gAdd = later();
+    A2.cloud.fs.query = async (...a) => { const res = await origQuery(...a); await gAdd.p; return res; };
+    const inflightAdd = A2.cloud.friends();
+    await settle();
+    A2.cloud.fs.query = origQuery;
+    ok((await A2.cloud.addFriend(f1)).ok, 'addFriend while friends() is in flight');
+    gAdd.go();
+    await inflightAdd;
+    const afterAdd = await A2.cloud.friends();
+    ok(afterAdd.length === 1 && afterAdd[0].fb === f1.fb, 'stale in-flight friends() does not overwrite cache after addFriend');
+
+    // case 2: removeFriend during in-flight friends()
+    A2.cloud._friends = null;
+    const gRem = later();
+    A2.cloud.fs.query = async (...a) => { const res = await origQuery(...a); await gRem.p; return res; };
+    const inflightRem = A2.cloud.friends();
+    await settle();
+    A2.cloud.fs.query = origQuery;
+    ok((await A2.cloud.removeFriend(f1.fb)).ok, 'removeFriend while friends() is in flight');
+    gRem.go();
+    await inflightRem;
+    const afterRem = await A2.cloud.friends();
+    ok(afterRem.length === 0, 'stale in-flight friends() does not overwrite cache after removeFriend');
+  }
   await A2.cloud.addFriend(f1);
   // sign out: no profile is left on the PC
   A2.cloud.logout();

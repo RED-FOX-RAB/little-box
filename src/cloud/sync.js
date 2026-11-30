@@ -181,7 +181,7 @@ export class CloudSync {
     this.relayBase = opts.relayBase || '';
     this.relayFetch = opts.relayFetch || opts.fetch;
     this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false;
-    this._friends = null; this._friendsP = null;
+    this._friends = null; this._friendsP = null; this._friendsGen = 0;
     this._setup = false;
     this.offline = false; this.lastError = '';
     this._busy = null; this._again = null; this._retry = null; this._backoff = 0;
@@ -367,7 +367,7 @@ export class CloudSync {
   }
   async _attach(opts = {}) {
     const fb = this.auth.user.uid;
-    this._stCache = null; this._saveList = null; this._friends = null; this._friendsP = null;
+    this._stCache = null; this._saveList = null; this._friends = null; this._friendsP = null; this._friendsGen++;
     let cloud = opts.profileDoc;   // (already read by the caller: undefined = read it here)
     if (cloud === undefined) { try { cloud = await this.fs.get(this._base() + '/meta/profile'); } catch (e) { this.auth.signOut(); return fail(authMessage(e)); } }
     const local = this.o.profile.get();
@@ -428,7 +428,7 @@ export class CloudSync {
     this._stCache = null; this._saveList = null; this.offline = false; this.lastError = '';
     this._autoAt.clear(); this._pendingAuto.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
-    this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._friends = null; this._friendsP = null;
+    this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._friends = null; this._friendsP = null; this._friendsGen++;
     const g = jget(this.ls, GUEST_KEY, null);
     lsDel(this.ls, GUEST_KEY);
     if (this.guestless) { if (this.o.profile.clear) this.o.profile.clear(); }
@@ -443,7 +443,7 @@ export class CloudSync {
     if (!now) { if (!before) return; this.auth.forget(); }
     else if (before && before.uid === now.uid && this.auth.s) { this.auth.s.refreshToken = now.refreshToken; return; }   // same account (a refresh there)
     else this.auth.load();
-    this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._friends = null; this._friendsP = null;
+    this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._friends = null; this._friendsP = null; this._friendsGen++;
     this._autoAt.clear(); this._pendingAuto.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
     if (!this.loggedIn && this.guestless && this.o.profile.clear) this.o.profile.clear();
@@ -740,6 +740,7 @@ export class CloudSync {
     const fb = this.auth.user.uid;
     if (this._friends && this._friends.fb === fb) return this._friends.list.slice();
     if (!this._friendsP || this._friendsP.fb !== fb) {
+      const gen = this._friendsGen;
       const p = (async () => {
         const docs = await this.fs.query(this._base(), { collection: 'friends', structured: { limit: 300 } });
         const profs = new Map();
@@ -763,7 +764,7 @@ export class CloudSync {
           }
           return c;
         }).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-        if (this.auth.user && this.auth.user.uid === fb) this._friends = { fb, list };
+        if (this.auth.user && this.auth.user.uid === fb && this._friendsGen === gen) this._friends = { fb, list };
         return list;
       })().finally(() => { if (this._friendsP && this._friendsP.p === p) this._friendsP = null; });
       this._friendsP = { fb, p };
@@ -790,7 +791,8 @@ export class CloudSync {
     if (card.fb === this.auth.user.uid) return fail(tr('Kendini arkadaş olarak ekleyemezsin.'));
     const data = { name: String(card.name || 'Oyuncu').slice(0, P.NAME_MAX), avatar: isAvatar(card.avatar) ? card.avatar : null, added: this.now() };
     try { await this.fs.commit([{ set: this._base() + '/friends/' + card.fb, data }]); } catch (e) { return fail(authMessage(e)); }
-    if (this._friends && this.auth.user && this._friends.fb === this.auth.user.uid) {
+    if (this._friendsP) { this._friendsGen++; this._friendsP = null; this._friends = null; }
+    else if (this._friends && this.auth.user && this._friends.fb === this.auth.user.uid) {
       const c = this._cardOf({ id: card.fb, data });
       this._friends.list = this._friends.list.filter((x) => x.fb !== card.fb).concat([c]).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     }
@@ -799,7 +801,8 @@ export class CloudSync {
   async removeFriend(fb) {
     if (!this.loggedIn || !/^[A-Za-z0-9]{1,128}$/.test(String(fb))) return fail(tr('Geçersiz.'));
     try { await this.fs.commit([{ del: this._base() + '/friends/' + fb }]); } catch (e) { return fail(authMessage(e)); }
-    if (this._friends) this._friends.list = this._friends.list.filter((x) => x.fb !== String(fb));
+    if (this._friendsP) { this._friendsGen++; this._friendsP = null; this._friends = null; }
+    else if (this._friends) this._friends.list = this._friends.list.filter((x) => x.fb !== String(fb));
     return { ok: true, error: '' };
   }
   // which of these accounts have the game open right now -> Set(fb)
@@ -963,7 +966,7 @@ export class CloudSync {
       await this.auth.deleteAccount();
     } catch (e) { return fail(e.kind === 'network' ? tr('Çevrimdışı: hesap şu an silinemiyor.') : authMessage(e)); }
     lsDel(this.ls, STATE_PREFIX + fb);
-    this._stCache = null; this._saveList = null; this._tkt = null; this._friends = null; this._friendsP = null;
+    this._stCache = null; this._saveList = null; this._tkt = null; this._friends = null; this._friendsP = null; this._friendsGen++;
     lsDel(this.ls, TICKET_PREFIX + fb);
     if (this.google) { try { await this.google.clear(); } catch (e) { /* ignore */ } }
     if (p && opts.local) { try { await opts.local(p.uid); } catch (e) { console.warn('[cloud] local cleanup', e); } }
