@@ -2202,7 +2202,7 @@ export class Game {
   // ---------- combat ----------
   _dmg(atk, bonus, isSiege, target) {
     let mult, armor = 0;
-    if (target.kind === 'building') { mult = bonus.building || (isSiege ? 1 : 0.4); }
+    if (target.kind === 'building') { mult = (target.type && bonus[target.type]) || bonus.building || (isSiege ? 1 : 0.4); }
     else if (target.kind === 'resource') mult = 1;
     else { const d = UNITS[target.type]; mult = bonus[d.cls] || 1; armor = d.armor + (this.players[target.owner].mods.armor[d.cls] || 0); }
     return Math.max(1, Math.round(atk * mult - armor));
