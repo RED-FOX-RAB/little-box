@@ -1,7 +1,7 @@
 // Aevum UI: main menu, HUD, minimap, tooltips, overlays. DOM only, no three.js.
 import { TEST_MODE } from '../testmode.js';
 import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS } from '../data.js';
-import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, towerAgeBonus, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE } from '../sim/game.js';
+import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE } from '../sim/game.js';
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, loginScreen, avatarEl, tpText } from './cloud-ui.js';
@@ -1402,7 +1402,7 @@ export class UI {
     const d = this._def(e), s = [];
     if (e.kind === 'unit') {
       s.push(`<span>${ico('x-atk')} <b>${d.atk ?? 0}</b></span>`, `<span>${ico('x-armor')} <b>${d.armor ?? 0}</b></span>`);
-      if (d.range) s.push(`<span>${ico('x-range')} <b>${d.range}</b></span>`);
+      if (d.range) s.push(`<span>${ico('x-range')} <b>${effectiveRange('unit', e.type, this.game?.players?.[e.owner])}</b></span>`);
       if (e.type === 'healer') { const hp = this.game?.players?.[e.owner], st = healerStats(hp ? hp.age : 0); s.push(`<span>${tr('İyileştirme: <b>{0} can/sn · {1}{2} kare</b>', healerRate(hp), st.one ? tr('tek birlik, ') : '', st.r)}</span>`); const hb = healerBolt(hp ? hp.age : 0); if (hb) s.push(`<span>${hb.spl ? tr('Büyü oku: <b>{0} hasar · {1} kare menzil · {2} kare alan</b>', hb.atk, hb.r, hb.spl) : tr('Büyü oku: <b>{0} hasar · {1} kare menzil</b>', hb.atk, hb.r)}</span>`); }
       s.push(`<span>${ico('x-speed')} <b>${d.speed ?? '-'}</b></span>`);
       if (e.type === 'transport' || Array.isArray(e.cargo)) s.push(`<span>${ico('u-transport')} <b>${(e.cargo || []).length}/10</b></span>`);
@@ -1417,7 +1417,7 @@ export class UI {
         // what it really hits for (the same formula as Game._updateBuilding: research + age)
         const op = this.game?.players?.[e.owner], m = op?.mods || {};
         const atk = d.atk + (m.towerAtk || 0) + (op?.age | 0) * (e.type === 'tower' ? TOWER_AGE_ATK : 1);
-        s.push(`<span>${ico('x-atk')} <b>${atk}</b></span>`, `<span>${ico('x-range')} <b>${(d.range || 0) + (m.towerRange || 0) + towerAgeBonus(e.type, op?.age)}</b></span>`);
+        s.push(`<span>${ico('x-atk')} <b>${atk}</b></span>`, `<span>${ico('x-range')} <b>${effectiveRange('building', e.type, op)}</b></span>`);
       }
       if (d.popCap) s.push(`<span>${ico('x-pop')} <b>+${d.popCap}</b></span>`);
       if (e.done && SHELTER_CAP[e.type]) s.push(`<span>${ico('u-villager')} <b>${(e.garrison || []).length}/${SHELTER_CAP[e.type]}</b></span>`);
@@ -1718,7 +1718,7 @@ export class UI {
       if ((u.reqTech && !p.techs?.has(u.reqTech)) || (u.upgradedBy && p.techs?.has(u.upgradedBy))) { put(false); continue; }   // (final-form lines: the upgraded unit replaces the old one)
       put({
         icon: u.icon || ico('x-unknown'), name: tr(u.name), cost: u.cost, time: u.time * QUEUE_TIME_MUL / (sb * (1 + (p.mods?.train || 0) + (e.type === 'factory' ? (p.mods?.factory || 0) : 0))),
-        desc: (tr(u.desc) || '') + ` — ${ico('x-atk')}${u.atk} ${ico('x-armor')}${u.armor} ${ico('x-hp')}${u.hp}${u.range ? ' ' + ico('x-range') + u.range : ''} ${ico('x-pop')}${u.pop ?? 1}` + (pool.length > 1 ? tr(' · {0} binada aynı anda', pool.length) : '') + tr(' · Shift: 5 adet'),
+        desc: (tr(u.desc) || '') + ` — ${ico('x-atk')}${u.atk} ${ico('x-armor')}${u.armor} ${ico('x-hp')}${u.hp}${u.range ? ' ' + ico('x-range') + effectiveRange('unit', uid, p) : ''} ${ico('x-pop')}${u.pop ?? 1}` + (pool.length > 1 ? tr(' · {0} binada aynı anda', pool.length) : '') + tr(' · Shift: 5 adet'),
         check: () => {
           if (!safe(() => g.isUnlocked(this._me(), 'unit', uid), true)) return { ok: false, locked: true, reason: tr('Gerekli çağ: ') + (tr(AGES[u.age]?.name) || u.age) };
           if (!afford(u.cost)) return { ok: false, reason: tr('Yetersiz kaynak') };

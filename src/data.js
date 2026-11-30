@@ -161,8 +161,8 @@ export const TECHS = {
   herbs: T('herbs', 'Şifalı Otlar', 'Tapınak ve Büyücü iyileştirmesi +%50', 1, { food: 75, gold: 50 }, 30, 'def', '🌿', { heal: 0.5 }),
   medicine: T('medicine', 'Tıp', 'Tapınak ve Büyücü iyileştirmesi +%100', 3, { gold: 250, stone: 100 }, 50, 'def', '⚕️', { heal: 1 }),
   townwatch: T('townwatch', 'Şehir Nöbeti', 'Bina görüş mesafesi +3', 1, { food: 75, stone: 50 }, 30, 'def', '👁️', { blos: 3 }),
-  guardtower: T('guardtower', 'Gözcü Kulesi', 'Kule ve kale menzili +1', 2, { stone: 200, gold: 100 }, 45, 'def', '🗼', { towerRange: 1 }),
-  garrisonart: T('garrisonart', 'Kale Topçusu', 'Kule ve kale saldırısı +4, menzil +1', 3, { stone: 300, gold: 250 }, 55, 'def', '🏰', { towerAtk: 4, towerRange: 1 }),
+  guardtower: T('guardtower', 'Gözcü Kulesi', 'Kule, kale ve kuşatma silahı menzili +1', 2, { stone: 200, gold: 100 }, 45, 'def', '🗼', { towerRange: 1 }),
+  garrisonart: T('garrisonart', 'Kale Topçusu', 'Kule ve kale saldırısı +4; kule, kale ve kuşatma silahı menzili +1', 3, { stone: 300, gold: 250 }, 55, 'def', '🏰', { towerAtk: 4, towerRange: 1 }),
   fortify: T('fortify', 'Tahkimat', 'Sur ve kapı dayanıklılığı +%50', 2, { stone: 200, gold: 100 }, 45, 'def', '🏯', { wallhp: 0.5 }),
   // --- naval (researched at the dock) ---
   nets: T('nets', 'Gelişmiş Ağlar', 'Balık toplama +%25', 0, { food: 50, wood: 75 }, 25, 'eco', '🕸️', { gather: { fish: 0.25 } }),

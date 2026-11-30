@@ -7,7 +7,7 @@
 // follows its plan, counter quality, how often it leaves villagers idle, attack timing / sizes).
 import { UNITS, BUILDINGS, TECHS, AGES, FARM_SLOTS } from '../data.js';
 import { dsin, dcos, datan2, dhypot } from './dmath.js';
-import { QUEUE_TIME_MUL, unitLos, buildingLos, forDisc, MINE_CAP, healerStats } from './game.js';
+import { QUEUE_TIME_MUL, unitLos, buildingLos, effectiveRange, forDisc, MINE_CAP, healerStats } from './game.js';
 
 const MIN = 60;
 const DIFF = {
@@ -245,7 +245,7 @@ export class AIController {
     const st = ++this.vstamp, vis = this.vis, exp = this.exp;
     // (the same sight as the fog: soldiers see past the longest weapon range, an unfinished foundation sees nothing)
     const span = (a, b) => { vis.fill(st, a, b); exp.fill(1, a, b); };
-    for (const u of c.units) if (!u.aboard && !u.garrisoned) forDisc(N, u.x, u.z, unitLos(u.type), span);
+    for (const u of c.units) if (!u.aboard && !u.garrisoned) forDisc(N, u.x, u.z, unitLos(u.type, c.me), span);
     for (const b of c.blds) if (b.done) forDisc(N, b.x, b.z, buildingLos(b, c.me), span);
     for (const u of g.units) {
       if (u.dead || !this.foe(u.owner) || u.aboard || u.garrisoned || u.train) continue;
@@ -1715,7 +1715,7 @@ export class AIController {
     if (g.isPeace && g.isPeace()) return false;
     if (war.length < (this.difficulty === 'hard' ? 1 : 2)) return false;
     const big = war.filter(w => w.type === 'galleon' || w.type === 'ironclad'), use = big.length ? big : war;
-    const R = Math.max(3, Math.floor((Math.min(...use.map(w => UNITS[w.type].range)) - 0.5) * 0.7));
+    const R = Math.max(3, Math.floor((Math.min(...use.map(w => effectiveRange('unit', w.type, c.me))) - 0.5) * 0.7));
     let b = this.bomb && this.mem.get(this.bomb.id);
     if (!b || this.bomb.R !== R) {
       this.bomb = null; b = null;
@@ -1733,7 +1733,7 @@ export class AIController {
     const t = g.entities.get(b.id);
     for (const w of use) {
       if (w.order && w.order.targetId === b.id) continue;
-      const rr = UNITS[w.type].range + (b.size || 1) * 0.5;
+      const rr = effectiveRange('unit', w.type, c.me) + (b.size || 1) * 0.5;
       if (t && !t.dead && d2(w.x, w.z, b.x, b.z) <= rr * rr) g.cmdAttack([w.id], b.id);
       else if (!(w.order && w.order.type === 'move')) g.cmdMove([w.id], this.bomb.wx, this.bomb.wz);
     }
@@ -1924,7 +1924,7 @@ export class AIController {
       if (cur && !cur.dead && cur.kind === 'unit' && d2(cur.x, cur.z, u.x, u.z) < 12 * 12) continue; // already fighting a unit nearby
       const siege = d.cls === 'siege';
       let tgt = null;
-      if (u.type !== 'ram') tgt = this._nearEnemyUnit(u, Math.min(10, (d.range || 0) + extra), preferVil, siege);
+      if (u.type !== 'ram') tgt = this._nearEnemyUnit(u, Math.min(10, effectiveRange('unit', u.type, this.me()) + extra), preferVil, siege);
       if (!tgt && siege) tgt = this._nearEnemyBuilding(u, 12, focus);
       if (!tgt && focus) {
         const fe = this.seenEnt(focus.id);

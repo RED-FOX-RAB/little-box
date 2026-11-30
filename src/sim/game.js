@@ -88,8 +88,11 @@ export const MAX_WEAPON_RANGE = (() => {
 })();
 export const COMBAT_LOS = Math.ceil(MAX_WEAPON_RANGE * 1.2 * 10) / 10;
 const LOS_U = {}; for (const [k, u] of Object.entries(UNITS)) LOS_U[k] = u.cls !== 'civil' && u.cls !== 'train' && u.atk > 0 ? Math.max(u.los, COMBAT_LOS) : u.los;
-// sight radius of a unit type (shared by the fog, the AI's vision and the view)
-export const unitLos = (type) => LOS_U[type] || 0;
+// sight radius of a unit type (shared by the fog, the AI's vision and the view); ranged siege sees at least effectiveRange + 1
+export const unitLos = (type, p) => {
+  const base = LOS_U[type] || 0, d = UNITS[type];
+  return d && d.cls === 'siege' && d.range > 0 ? Math.max(base, effectiveRange('unit', type, p) + 1) : base;
+};
 // sight radius of a finished building from its centre (an unfinished one sees nothing)
 export const buildingLos = (b, p) => { const d = BUILDINGS[b.type]; const r = d.los + (p && p.mods ? p.mods.blos : 0) + towerAgeBonus(b.type, p ? p.age : 0) + b.size / 2; return b.type === 'tower' || b.type === 'castle' ? Math.max(r, COMBAT_LOS + b.size / 2) : r; };
 // towers hit harder every age (+5 attack per age since playtest 2 (was +3); other attacking buildings +1)
@@ -132,6 +135,19 @@ export const TREE_WOOD = 800;
 // towers see and shoot farther every age after the Bronze Age (+1 tile per age: 7 -> 10 in the Industrial Age)
 export const TOWER_AGE_RANGE = 1;
 export const towerAgeBonus = (type, age) => (type === 'tower' ? Math.max(0, (age | 0) - 1) * TOWER_AGE_RANGE : 0);
+// Shared weapon range formula for buildings and units (used by targeting, auto-acquire, attack-move, AI, range rings and UI).
+// Ranged siege (catapult, cannon, artillery; NOT ram) matches the owner's tower range formula so both sides see and hit at parity.
+export function effectiveRange(kind, type, p) {
+  const m = p && p.mods, age = p ? p.age : 0;
+  if (kind === 'building') {
+    const d = BUILDINGS[type];
+    return d && d.range > 0 ? d.range + ((m && m.towerRange) || 0) + towerAgeBonus(type, age) : 0;
+  }
+  const d = UNITS[type];
+  if (!d || !(d.range > 0)) return 0;
+  if (d.cls === 'siege') return Math.max(d.range, effectiveRange('building', 'tower', p));
+  return d.range + ((m && m.range && m.range[d.cls]) || 0);
+}
 // commands a client may send over the network (Game.execCommand); the app may wrap these on the instance
 export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell'];
 const CMD_SET = new Set(CMD_METHODS);
@@ -2280,8 +2296,8 @@ export class Game {
     if (u.stance === 'defensive' && dhypot(u.x - t.x, u.z - t.z) > Math.max(DEF_LEASH + 3, UNITS[u.type].range > 0 ? this._wRange(u) : 0)) return;
     const o = u.order;
     if (o && o.type === 'move') { const m = o.grp ? { type: 'move', x: o.x, z: o.z, grp: o.grp } : { type: 'move', x: o.x, z: o.z }; if (o.am) { m.am = 1; if (o.pat) { m.pat = 1; m.px = o.px; m.pz = o.pz; } } if (o.ret) m.ret = 1; u.queue.unshift(m); }   // (an attack-move / patrol / walk back goes on as one)
-    const d = UNITS[u.type], tr = t.kind === 'unit' ? UNITS[t.type].range || 0 : t.kind === 'building' ? BUILDINGS[t.type].range || 0 : 0;
-    u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z, lr: Math.max(d.los, tr + 4, reach || 0) }; u.targetId = t.id; u.path = null; u.pk = null;
+    const tr = (t.kind === 'unit' || t.kind === 'building') ? effectiveRange(t.kind, t.type, this.players[t.owner]) : 0;
+    u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z, lr: Math.max(this._uLos(u), tr + 4, reach || 0) }; u.targetId = t.id; u.path = null; u.pk = null;
   }
   // tutorial setup only: takes a unit off the map at once, like the corpse removal in update() but without a death,
   // stats or a corpse (the rival tribe's villagers, before the view is attached)
@@ -2384,8 +2400,8 @@ export class Game {
     if (near) return near;
     if (far && far.length) { far.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id); for (let i = 0; i < far.length && i < WALL_TRY; i++) if (!this._walled(src.x, src.z, far[i][1].x, far[i][1].z, null)) { best = far[i][1]; break; } }
     if (best || unitsOnly || peace) return best;
-    let be = r;
-    for (const b of this.buildings) { if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; if (Math.abs(b.x - src.x) > r + 3 || Math.abs(b.z - src.z) > r + 3) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
+    let be = r + 1e-6;
+    for (const b of this.buildings) { if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
     return best;
   }
   // the arc height a lob from (x0, sy, z0) to (x1, ty, z1) needs to pass WALL_CLEAR over every wall / gate tile on the
@@ -2403,7 +2419,8 @@ export class Game {
     }
     return Math.min(LOB_MAX, need);
   }
-  _wRange(u) { const d = UNITS[u.type]; return d.range + (this.players[u.owner].mods.range[d.cls] || 0); }
+  _wRange(u) { return effectiveRange('unit', u.type, this.players[u.owner]); }
+  _uLos(u) { const d = UNITS[u.type]; return d.cls === 'siege' && d.range > 0 ? Math.max(d.los, this._wRange(u) + 1) : d.los; }
   // a finished wall, gate or tower (other than ign) on the straight line between two points: shooters stand behind it
   _walled(x0, z0, x1, z1, ign) {
     const dx = x1 - x0, dz = z1 - z0, n = Math.ceil(dhypot(dx, dz) / 0.25), N = this.map.size, bl = this.map.blocked;
@@ -2424,7 +2441,7 @@ export class Game {
     if (!o) {
       u.state = 'idle'; u.anim = 'idle';
       const d = UNITS[u.type];
-      if (d.cls !== 'civil' && d.atk > 0) { u.scanT -= dt; if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : d.los, false, u.type === 'ram'); if (t) { u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z }; u.targetId = t.id; } } }
+      if (d.cls !== 'civil' && d.atk > 0) { u.scanT -= dt; if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : this._uLos(u), false, u.type === 'ram'); if (t) { u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z }; u.targetId = t.id; } } }
       else if (u.type === 'healer') { u.scanT -= dt; if (u.scanT <= 0) { u.scanT = 1; this._healerSeek(u); } }
       return;
     }
@@ -2437,12 +2454,12 @@ export class Game {
           // A building given up as out of reach (_giveUp) is passed by: _acquire would offer it again at every scan.
           if (o.pat && o.px == null) { o.px = u.x; o.pz = u.z; }
           const d = UNITS[u.type]; u.scanT -= dt;
-          if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : d.los, false, u.type === 'ram'); if (t && !(t.kind === 'building' && this.time < (t['nh' + u.owner] || 0))) { this._engage(u, t); if (u.order !== o) break; } }
+          if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : this._uLos(u), false, u.type === 'ram'); if (t && !(t.kind === 'building' && this.time < (t['nh' + u.owner] || 0))) { this._engage(u, t); if (u.order !== o) break; } }
         } else if (!u.naval && UNITS[u.type].atk > 0 && UNITS[u.type].cls !== 'civil' && u.type !== 'ram' && this._movFights(u, o)) {
           u.scanT -= dt;
           // (players 2026-11-19: "the scout I pull away keeps turning to attack": on the move a unit only fights what is
           // right on its way - within its reach plus a little - and goes on once that foe is MOVE_LEASH tiles behind)
-          if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, Math.min(UNITS[u.type].los, (UNITS[u.type].range > 0 ? this._wRange(u) : 1) + MOVE_REACH), true); if (t && this._canEngage(u, t)) { this._engage(u, t); if (u.order && u.order.auto) u.order.mv = true; break; } }
+          if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, Math.min(this._uLos(u), (UNITS[u.type].range > 0 ? this._wRange(u) : 1) + MOVE_REACH), true); if (t && this._canEngage(u, t)) { this._engage(u, t); if (u.order && u.order.auto) u.order.mv = true; break; } }
         }
         if (!u.path) {
           let p = o.grp ? this._fieldPath(u, o) : null;
@@ -2532,9 +2549,9 @@ export class Game {
     const t = this.entities.get(o.targetId), d = UNITS[u.type];
     if (!t || t.dead || t.aboard || t.garrisoned || !this._foe(u.owner, t) || (t.kind === 'resource' && !t.live) || (this.isPeace() && t.owner >= 0 && this.isEnemy(u.owner, t.owner))) return this._autoEnd(u, o);
     const m = this.players[u.owner].mods;
-    const leash = o.mv ? MOVE_LEASH : o.auto && u.stance === 'defensive' ? DEF_LEASH : (o.lr || d.los) + 5;
+    const leash = o.mv ? MOVE_LEASH : o.auto && u.stance === 'defensive' ? DEF_LEASH : (o.lr || this._uLos(u)) + 5;
     if (o.auto && dhypot(u.x - o.ox, u.z - o.oz) > leash) return this._autoEnd(u, o);
-    const range = d.range > 0 ? d.range + (m.range[d.cls] || 0) : 1.0;
+    const range = d.range > 0 ? this._wRange(u) : 1.0;
     if (o.auto && u.stance === 'hold' && this._edge(u, t) > range + 0.05) return this._autoEnd(u, o);   // (holds its ground)
     // a shooter on an auto attack does not leave its wall: a target out of range on the far side is dropped (checked
     // twice a second; an attack the player ordered still walks round)
@@ -2848,7 +2865,7 @@ export class Game {
         // (castle, 2026-11-17 playtest "the castle has no real power, you can't even tell it shoots"): a volley of
         // CASTLE_VOLLEY arrows at as many targets, and its attack grows every age like a tower's
         b.cd = 0.4; const castle = b.type === 'castle';
-        const ts = this._bTargets(b, d.range + p.mods.towerRange + towerAgeBonus(b.type, p.age), castle ? CASTLE_VOLLEY : 1, TOWER_SEA_REACH);
+        const ts = this._bTargets(b, effectiveRange('building', b.type, p), castle ? CASTLE_VOLLEY : 1, TOWER_SEA_REACH);
         if (ts.length) {
           b.cd = 2; const atk = d.atk + p.mods.towerAtk + p.age * (b.type === 'tower' ? TOWER_AGE_ATK : castle ? CASTLE_AGE_ATK : 1);
           const proj = b.type === 'tower' && p.age >= TOWER_CANNON_AGE ? 'cannonball' : 'arrow';
@@ -3104,7 +3121,7 @@ export class Game {
     for (let ui = 0; ui < units.length; ui++) {
       const u = units[ui]; if (u.dead || u.garrisoned || !(u.owner >= 0)) continue;
       const gr = tv.get(this.teamOf(u.owner)); if (!gr) continue;
-      const r = unitLos(u.type), r2 = r * r, ux = u.x, uz = u.z;
+      const r = unitLos(u.type, this.players[u.owner]), r2 = r * r, ux = u.x, uz = u.z;
       const z0 = Math.max(0, Math.ceil(uz - 0.5 - r)), z1 = Math.min(N - 1, Math.floor(uz - 0.5 + r));
       for (let tz = z0; tz <= z1; tz++) {
         const dz = tz + 0.5 - uz, h2 = r2 - dz * dz; if (h2 < 0) continue;
