@@ -170,5 +170,50 @@ console.log('\n-- 4) Asymmetric range-tech duels (Age 3, 1 cannon vs 1 tower)');
   ok(a.hash === b.hash && a.time === b.time, `deterministic 3v3 duel hash (${a.hash})`);
 }
 
+// 6) AI: siege targets enemy towers & AI affords towers sensibly without starving its economy
+console.log('\n-- 6) AI tower budgeting & siege vs towers');
+{
+  // 6a) AI push with cannons prioritizes and destroys enemy towers
+  const g = new Game({ mapSize: 256, mapType: 'plains', enemies: 1, difficulty: 'hard', startAge: 3, sandbox: false, seed: 11 });
+  g.quests = { list: [], update() {}, serialize() { return null; }, load() {} };
+  const ai = g.ais[0], p0 = g.players[0], p1 = g.players[1];
+  // Clear an arena between the two bases and place 2 player-0 towers + a nearby barracks + a few spearmen
+  const N = g.map.size;
+  for (let z = CZ - 24; z <= CZ + 24; z++) for (let x = CX - 24; x <= CX + 24; x++) {
+    const k = z * N + x; g.map.tiles[k] = 0; g.map.blocked[k] = 0; g.resAt[k] = 0;
+  }
+  for (const e of [...g.entities.values()]) if (Math.abs(e.x - CX) <= 26 && Math.abs(e.z - CZ) <= 26) { e.dead = true; g.entities.delete(e.id); }
+  g.buildings = g.buildings.filter(b => !b.dead);
+  g.units = g.units.filter(u => !u.dead);
+  const t1 = g._addBuilding('tower', 0, CX - 1, CZ - 4, true);
+  const t2 = g._addBuilding('tower', 0, CX - 1, CZ + 2, true);
+  g._addBuilding('barracks', 0, CX - 9, CZ - 2, true);
+  // Give player 1 (AI) 4 cannons + 6 musketeers just outside tower range so the AI sees them and fights
+  const cannons = [0, 1, 2, 3].map(i => g._addUnit('cannon', 1, CX + 13, CZ - 3 + i * 2));
+  const guards = [0, 1, 2, 3, 4, 5].map(i => g._addUnit('musketeer', 1, CX + 15, CZ - 4 + i * 1.6));
+  const pushIds = cannons.concat(guards).map(u => u.id);
+  ai.groups.push({ kind: 'push', ids: pushIds, initial: pushIds.length, phase: 'fight', rx: CX + 14, rz: CZ, tx: CX, tz: CZ, targetId: null, start: 0, phaseT: 0, kills: 0, razed: 0 });
+  let cannonHitTower = 0;
+  g.events.on('attack', ({ attacker, target }) => {
+    if (attacker.owner === 1 && attacker.type === 'cannon' && target.kind === 'building' && target.type === 'tower') cannonHitTower++;
+  });
+  for (let i = 0; i < 60 * 30 && (!t1.dead || !t2.dead); i++) g.update(DT);
+  ok(cannonHitTower >= 4 && t1.dead && t2.dead, `AI cannons targeted and destroyed both enemy towers (${cannonHitTower} shots, t1=${t1.dead ? 'dead' : 'up'}, t2=${t2.dead ? 'dead' : 'up'})`);
+  ok(!Object.keys(ai.errors).length, 'AI siege push without errors ' + JSON.stringify(ai.errors));
+}
+{
+  // 6b) AI starting in Bronze Age affords a 300-stone tower without starving its economy
+  const g = new Game({ mapSize: 256, mapType: 'plains', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 1, sandbox: false, seed: 7 });
+  g.quests = { list: [], update() {}, serialize() { return null; }, load() {} };
+  const ai = g.ais[0];
+  let builtTowerAt = null;
+  g.events.on('buildComplete', ({ e }) => { if (e && e.owner === 1 && e.type === 'tower' && builtTowerAt == null) builtTowerAt = g.time / 60; });
+  for (let i = 0; i < 15 * 60 * 30 && !g.over; i++) g.update(DT);
+  const vills = g.unitsOf(1).filter(u => u.type === 'villager').length;
+  const towers = g.buildingsOf(1).filter(b => b.type === 'tower').length;
+  ok(towers >= 1 && vills >= 25, `normal AI built tower(s) (${towers}, first at ${builtTowerAt != null ? builtTowerAt.toFixed(1) + 'm' : 'in-progress'}) while growing economy (${vills} villagers)`);
+  ok(!Object.keys(ai.errors).length, 'AI economy test without errors ' + JSON.stringify(ai.errors));
+}
+
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 process.exit(fails.length ? 1 : 0);

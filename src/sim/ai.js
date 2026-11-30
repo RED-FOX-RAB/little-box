@@ -19,7 +19,7 @@ const DIFF = {
     raidFrom: 22, pushFrom: 32, raidGap: 420, raidSize: 2, firstPush: 5, pushBase: 6, pushGrow: 2, pushGap: 420,
     attackAge: 1, capArmy: true, vilFocus: false, pushAll: false,
     counter: 0.25, moves: 1, builds: 1, prodQ: 1, tcQ: 1, prod: [1, 1, 2, 3, 3], tc2Age: 9, carts: 2,
-    towers: [0, 1, 1, 2, 2], castle: false, techPar: 1, rescout: 330, idleChance: 0.35, floatMul: 2.2, slack: 0, banks: 1, rails: 1,
+    towers: [0, 1, 1, 1, 2], castle: false, techPar: 1, rescout: 330, idleChance: 0.35, floatMul: 2.2, slack: 0, banks: 1, rails: 1,
     elastic: 0.4, tradeMul: 1.8, armyCap: [4, 12, 22, 32, 42], prodMax: [1, 2, 2, 4, 5], prodQmax: 2, towersX: 1,
     tcs: [1, 1, 2, 2, 2], fwd: 0.2, wallFrom: 18, wallSides: 1, wallTowers: 0, wallRmax: 20, wallChunk: 12, wallKeep: 120, wallBuilders: 1, wallGates2: false,
   },
@@ -28,18 +28,18 @@ const DIFF = {
     ageVill: [12, 21, 28, 34], ageDelay: [50, 70, 75, 110], barracksAt: 12,
     raidFrom: 10, pushFrom: 18, raidGap: 200, raidSize: 3, firstPush: 7, pushBase: 10, pushGrow: 4, pushGap: 200,
     counter: 0.6, moves: 2, builds: 2, prodQ: 1, tcQ: 1, prod: [1, 3, 4, 6, 7], tc2Age: 2, carts: 4,
-    towers: [0, 2, 3, 4, 4], castle: true, techPar: 2, rescout: 240, idleChance: 0.08, floatMul: 1.7, slack: 2, banks: 2, rails: 1,
-    elastic: 0.8, tradeMul: 1.3, armyCap: [8, 26, 48, 72, 96], prodMax: [1, 4, 6, 9, 12], prodQmax: 3, towersX: 2,
-    tcs: [1, 2, 3, 3, 3], fwd: 0.35, wallFrom: 14, wallSides: 4, wallTowers: 2, wallRmax: 24, wallChunk: 16, wallKeep: 60, wallBuilders: 1, wallGates2: true,
+    towers: [0, 1, 2, 3, 3], castle: true, techPar: 2, rescout: 240, idleChance: 0.08, floatMul: 1.7, slack: 2, banks: 2, rails: 1,
+    elastic: 0.8, tradeMul: 1.3, armyCap: [8, 26, 48, 72, 96], prodMax: [1, 4, 6, 9, 12], prodQmax: 3, towersX: 1,
+    tcs: [1, 2, 3, 3, 3], fwd: 0.35, wallFrom: 14, wallSides: 4, wallTowers: 1, wallRmax: 24, wallChunk: 16, wallKeep: 60, wallBuilders: 1, wallGates2: true,
   },
   hard: {
     think: 1.0, vill: [17, 33, 46, 60, 72], army: [0.25, 0.5, 0.6, 0.7, 0.8], minArmy: [2, 5, 8, 10, 12],
     ageVill: [10, 18, 24, 30], ageDelay: [0, 0, 0, 0], barracksAt: 12,
     raidFrom: 7, pushFrom: 12, raidGap: 130, raidSize: 4, firstPush: 8, pushBase: 12, pushGrow: 5, pushGap: 120,
     counter: 1, moves: 3, builds: 3, prodQ: 2, tcQ: 2, prod: [1, 4, 6, 9, 11], tc2Age: 1, carts: 7,
-    towers: [0, 2, 3, 5, 6], castle: true, techPar: 3, rescout: 180, idleChance: 0, floatMul: 1.5, slack: 3, banks: 3, rails: 2,
-    elastic: 1, tradeMul: 1.1, armyCap: [12, 34, 62, 100, 140], prodMax: [1, 5, 8, 12, 16], prodQmax: 4, towersX: 3,
-    tcs: [1, 2, 3, 4, 4], fwd: 0.55, wallFrom: 12, wallSides: 4, wallTowers: 4, wallRmax: 26, wallChunk: 16, wallKeep: 40, wallBuilders: 1, wallGates2: true,
+    towers: [0, 1, 2, 4, 5], castle: true, techPar: 3, rescout: 180, idleChance: 0, floatMul: 1.5, slack: 3, banks: 3, rails: 2,
+    elastic: 1, tradeMul: 1.1, armyCap: [12, 34, 62, 100, 140], prodMax: [1, 5, 8, 12, 16], prodQmax: 4, towersX: 2,
+    tcs: [1, 2, 3, 4, 4], fwd: 0.55, wallFrom: 12, wallSides: 4, wallTowers: 2, wallRmax: 26, wallChunk: 16, wallKeep: 40, wallBuilders: 1, wallGates2: true,
   },
 };
 
@@ -67,6 +67,7 @@ const MIL_TECHS = {
   scale: ['infantry'], plate: ['infantry'], formation: ['infantry'], drill: ['infantry'],
   barding: ['cavalry'], bloodlines: ['cavalry'], husbandry: ['cavalry'],
   siegecraft: ['siege'], ballistics: ['siege'], explosives: ['siege'], siegeeng: ['siege'],
+  guardtower: ['siege'], garrisonart: ['siege'],   // (tower range techs also extend ranged siege reach)
   conscription: ['infantry', 'ranged', 'cavalry', 'siege'],
   // (2026-11-20) later-age steps
   dropforge: ['infantry', 'cavalry'], cartridge: ['ranged'], minieball: ['ranged'], smokeless: ['ranged'],
@@ -426,6 +427,8 @@ export class AIController {
     const nt = this._nextEcoTech(c, true); if (nt) addCost(s, TECHS[nt.tech].cost);
     if (age >= 2) addCost(s, { gold: 150 }); // steady military / tech gold demand from the middle ages on
     if (this.wall && this.wallLeft) addCost(s, { stone: Math.min(60, this.wallLeft) }); // the rest of the town wall
+    // gradual tower budget once economy is up (never competes with age-up saving)
+    if (age >= 1 && !d.ecoOnly && c.phase !== 'save' && c.vills.length >= (age === 1 ? 16 : 22) && this.countB(c, 'tower') < d.towers[age]) addCost(s, BUILDINGS.tower.cost, 0.35);
     c.shop = s; this._prevShop = s;
   }
 
@@ -437,7 +440,7 @@ export class AIController {
       if (age >= 1) { if (age <= 2) w.bow = (w.bow || 0) + 0.45 * sh.infantry * k; else w.gun = (w.gun || 0) + 0.35 * sh.infantry * k; }
       if (age >= 1) { w.cav = (w.cav || 0) + 0.45 * sh.ranged * k + 0.4 * sh.siege * k; w.inf = (w.inf || 0) + 0.15 * sh.ranged * k; }
     }
-    if (age >= 2 && e.towers) w.siege = (w.siege || 0) + 0.1 * k * Math.min(1, e.towers / 3);
+    if (age >= 2 && e.towers) w.siege = (w.siege || 0) + 0.16 * k * Math.min(1.5, e.towers / 2);
     let tot = 0; for (const r in w) tot += w[r];
     for (const r in w) w[r] /= tot || 1;
     return w;
@@ -934,7 +937,14 @@ export class AIController {
       if (has(t) || !TECHS[t] || !this.unlocked('tech', t)) continue;
       let s = 0; for (const cl of MIL_TECHS[t]) s += sh[cl] || 0;
       if (t === 'conscription' || t === 'mobilization') s = 0.6;
-      if (MIL_TECHS[t][0] === 'siege' && c.mil.filter(u => UNITS[u.type].cls === 'siege').length < 2) continue;
+      if (MIL_TECHS[t][0] === 'siege') {
+        const rangedS = c.mil.filter(u => UNITS[u.type].cls === 'siege' && UNITS[u.type].range > 0).length;
+        const allS = c.mil.filter(u => UNITS[u.type].cls === 'siege').length;
+        if (t === 'guardtower' || t === 'garrisonart') {
+          if (rangedS < 1 || (rangedS < 2 && !(c.enemySeen && c.enemySeen.towers > 0))) continue;
+          if (c.enemySeen && c.enemySeen.towers > 0) s += 0.25;
+        } else if (allS < 2) continue;
+      }
       s -= costSum(TECHS[t].cost) / 4000;
       if (s > bs) {
         const b = c.blds.find(x => x.done && BUILDINGS[x.type].researches.includes(t) && !(x.queue || []).length);
@@ -968,8 +978,9 @@ export class AIController {
         if (role === 'pike' && !w && b.type === 'barracks' && !this._bestUnitOfRole('inf', b) && !this._bestUnitOfRole('gun', b)) w = 0.3;
         if (role === 'siege' && b.type === 'factory' && UNITS[u].age < 4 && this.unlocked('unit', 'artillery')) continue;
         if (w <= 0) continue;
-        if (u === 'ram' && (have.siege || 0) % 2 === 1 && this.unlocked('unit', 'catapult') && def.trains.includes('catapult')) u = 'catapult';
-        if (u === 'catapult' && (have.siege || 0) % 2 === 0 && this.unlocked('unit', 'ram') && def.trains.includes('ram')) u = 'ram';
+        const wantRangedSiege = !!(c.enemySeen && c.enemySeen.towers > 0), smod = wantRangedSiege ? 3 : 2;
+        if (u === 'ram' && (have.siege || 0) % smod !== 0 && this.unlocked('unit', 'catapult') && def.trains.includes('catapult')) u = 'catapult';
+        if (u === 'catapult' && (have.siege || 0) % smod === 0 && this.unlocked('unit', 'ram') && def.trains.includes('ram')) u = 'ram';
         let sc = w * (target + 4) - (have[role] || 0) + this.rand() * 0.3;
         if (urgent && role === 'siege') sc -= 10;
         opts.push({ u, sc, role });
@@ -996,10 +1007,13 @@ export class AIController {
       const carts = c.units.filter(u => u.type === 'tradecart').length + (market.queue || []).filter(q => q.id === 'tradecart').length;
       if (carts < d.carts + (age >= 3 ? 1 : 0) && !(market.queue || []).length && c.can(UNITS.tradecart.cost)) g.train(market.id, 'tradecart');
     }
-    // stone: towers near the town center / exposed camps, then a castle
-    if (age >= 1 && floatOf('stone') > 0 && c.pendingB < d.builds + 1) {
-      const towers = this.countB(c, 'tower');
-      if (towers < d.towers[age] + (c.surge ? d.towersX : 0) && c.can(BUILDINGS.tower.cost)) {
+    // stone: towers near the town center / exposed camps (never while saving for age-up, keep a wood buffer so economy is not starved)
+    if (age >= 1 && c.phase !== 'save' && c.pendingB < d.builds + 1) {
+      const towers = this.countB(c, 'tower'), tc = BUILDINGS.tower.cost;
+      const wantT = d.towers[age] + (c.surge ? d.towersX : 0);
+      const coreNeed = towers < d.towers[age] && c.vills.length >= (age === 1 ? 16 : 22);
+      const okRes = coreNeed ? (c.can(tc) && free('wood') >= (tc.wood || 0) + 50) : (floatOf('stone') > 0 && c.can(tc) && free('wood') >= (tc.wood || 0) + 120);
+      if (towers < wantT && okRes) {
         const camp = c.blds.find(b => (b.type === 'minecamp' || b.type === 'lumbercamp') && b.done && d2(b.x, b.z, c.home.x, c.home.z) > 12 * 12 && !c.blds.some(t => t.type === 'tower' && d2(t.x, t.z, b.x, b.z) < 8 * 8));
         if (camp ? this.tryBuild(c, 'tower', 4, 8, { x: camp.x, z: camp.z }, 1) : this.tryBuild(c, 'tower', 8, 14, c.home, 1, c.edir)) c.pendingB++;
       }
@@ -1100,12 +1114,13 @@ export class AIController {
     // 2) towers on the corners once most of the ring stands (before more wall pieces: they take all the stone); a
     //    corner whose tower cannot go up gets wall pieces
     let towerWait = 0;
-    if (gatesOpen && left <= W.tiles.length * 0.4) {
+    if (gatesOpen && c.phase !== 'save' && left <= W.tiles.length * 0.4) {
+      const freeWood = (me.res.wood || 0) - (c.reserve.wood || 0), tc = BUILDINGS.tower.cost;
       for (const tw of W.towers) {
         if (tw.fill) continue;
         const [tx, tz] = tw.at; if (own(tx + 1, tz + 1, 'tower')) continue;
         if (!g.canPlace('tower', tx, tz, this.pid)) { if (!g.buildingAt(tx + 1, tz + 1)) { tw.fill = true; for (const t of tw.fillT) W.tiles.push(t); } continue; }
-        if (freeStone() < BUILDINGS.tower.cost.stone + keep || !c.can(BUILDINGS.tower.cost)) { towerWait = BUILDINGS.tower.cost.stone; break; }   // (walls leave the stone for it)
+        if (freeStone() < tc.stone + keep || !c.can(tc) || freeWood < (tc.wood || 0) + 100) { if (left <= W.tiles.length * 0.25) towerWait = tc.stone; break; }   // (walls leave the stone for it once mostly closed)
         const N = g.map.size, blk = new Set(); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) blk.add((tz + j) * N + tx + i);
         if (!this._wallSafe(c, blk)) { tw.fill = true; for (const t of tw.fillT) W.tiles.push(t); continue; }
         const v = this._nearestVill(c, tx + 1.5, tz + 1.5, c.work || null);
@@ -1705,7 +1720,8 @@ export class AIController {
     for (const m of this.mem.values()) if (m.kind === 'unit' && m.naval && m.mil && g.time - m.t < 90 && (d2(m.x, m.z, dock.x, dock.z) < 30 * 30 || d2(m.x, m.z, c.home.x, c.home.z) < 30 * 30)) { seen = true; break; }
     if (!seen) return;
     const n = c.blds.filter(b => (b.type === 'tower' || b.type === 'castle') && d2(b.x, b.z, dock.x, dock.z) < 9 * 9).length;
-    if (n < want && this.tryBuild(c, 'tower', 2, 6, { x: dock.x, z: dock.z }, 1)) c.pendingB = (c.pendingB || 0) + 1;
+    const tc = BUILDINGS.tower.cost, freeW = (c.me.res.wood || 0) - (c.reserve.wood || 0);
+    if (n < want && c.phase !== 'save' && c.can(tc) && freeW >= (tc.wood || 0) + 100 && this.tryBuild(c, 'tower', 2, 6, { x: dock.x, z: dock.z }, 1)) c.pendingB = (c.pendingB || 0) + 1;
   }
 
   // warships shell enemy buildings in reach of the water: pick the remembered building nearest our dock that has a
@@ -1921,11 +1937,20 @@ export class AIController {
       const d = UNITS[u.type]; if (!d || d.atk <= 0) continue;
       const o = u.order;
       const cur = o && o.type === 'attack' ? g.getEntity(o.targetId) : null;
-      if (cur && !cur.dead && cur.kind === 'unit' && d2(cur.x, cur.z, u.x, u.z) < 12 * 12) continue; // already fighting a unit nearby
-      const siege = d.cls === 'siege';
+      const siege = d.cls === 'siege', rangedSiege = siege && d.range > 0;
+      const uRange = effectiveRange('unit', u.type, this.me());
+      if (rangedSiege && cur && !cur.dead && cur.kind === 'building' && (cur.type === 'tower' || cur.type === 'castle') && d2(cur.x, cur.z, u.x, u.z) <= (uRange + 8) * (uRange + 8)) continue;
+      if (!rangedSiege && cur && !cur.dead && cur.kind === 'unit' && d2(cur.x, cur.z, u.x, u.z) < 12 * 12) continue; // already fighting a unit nearby
       let tgt = null;
-      if (u.type !== 'ram') tgt = this._nearEnemyUnit(u, Math.min(10, effectiveRange('unit', u.type, this.me()) + extra), preferVil, siege);
-      if (!tgt && siege) tgt = this._nearEnemyBuilding(u, 12, focus);
+      if (rangedSiege) {
+        // ranged siege matches tower range: focus down enemy towers/castles first
+        tgt = this._nearEnemyTower(u, uRange + 6);
+        if (!tgt) tgt = this._nearEnemyUnit(u, Math.min(10, uRange + extra), preferVil, siege);
+        if (!tgt) tgt = this._nearEnemyBuilding(u, Math.max(12, uRange + 4), focus);
+      } else {
+        if (u.type !== 'ram') tgt = this._nearEnemyUnit(u, Math.min(10, uRange + extra), preferVil, siege);
+        if (!tgt && siege) tgt = this._nearEnemyBuilding(u, 12, focus);
+      }
       if (!tgt && focus) {
         const fe = this.seenEnt(focus.id);
         if (fe && this.foe(fe.owner) && !(u.type === 'ram' && fe.kind !== 'building') && !(fe.naval && !(d.range > 0))) tgt = fe;
@@ -1954,6 +1979,15 @@ export class AIController {
       if (siege && ed.cls !== 'siege') s *= 1.5;
       if (s < bs) { bs = s; best = e; }
     });
+    return best;
+  }
+  _nearEnemyTower(u, r) {
+    let best = null, bd = r * r;
+    for (const m of this.mem.values()) {
+      if (m.kind !== 'building' || (m.type !== 'tower' && m.type !== 'castle')) continue;
+      const dd = d2(m.x, m.z, u.x, u.z);
+      if (dd < bd) { const e = this.seenEnt(m.id); if (e) { bd = dd; best = e; } }
+    }
     return best;
   }
   _nearEnemyBuilding(u, r, focus) {
@@ -2035,7 +2069,7 @@ export class AIController {
     if (d.counter >= 0.6) {
       const pow = t => { const u = UNITS[t]; return u ? costSum(u.cost) : 60; };
       let mine = 0; for (const u of pool) mine += pow(u.type);
-      let theirs = 0; for (const m of this.mem.values()) { if (m.kind === 'unit' && m.mil && !m.naval && !m.gone && now - m.t < 180) theirs += pow(m.type); else if (m.kind === 'building' && (m.type === 'tower' || m.type === 'castle')) theirs += m.type === 'castle' ? 600 : 180; }
+      let theirs = 0; for (const m of this.mem.values()) { if (m.kind === 'unit' && m.mil && !m.naval && !m.gone && now - m.t < 180) theirs += pow(m.type); else if (m.kind === 'building' && (m.type === 'tower' || m.type === 'castle')) theirs += m.type === 'castle' ? 600 : 260; }
       const edge = 1 + 0.4 * d.counter;
       if (mine < theirs * edge) { if (this._edgeWaitT == null) this._edgeWaitT = now; if (now - this._edgeWaitT < 180) return; }
     }
@@ -2099,7 +2133,11 @@ export class AIController {
     const defOf = (x, z) => {
       let s = 0;
       for (const m of this.mem.values()) {
-        if (m.kind === 'building' && (m.type === 'tower' || m.type === 'castle' || m.type === 'towncenter') && d2(m.x, m.z, x, z) < 9 * 9) s += m.type === 'castle' ? 3 : 1.2;
+        if (m.kind === 'building' && (m.type === 'tower' || m.type === 'castle' || m.type === 'towncenter')) {
+          const ep = this.game.players[m.owner];
+          const dr = Math.max(9, effectiveRange('building', m.type, ep ? { age: ep.age } : null));
+          if (d2(m.x, m.z, x, z) < dr * dr) s += m.type === 'castle' ? 3 : 1.2;
+        }
         else if (m.kind === 'unit' && m.mil && now - m.t < 45 && d2(m.x, m.z, x, z) < 10 * 10) s += 0.25;
       }
       return s;
