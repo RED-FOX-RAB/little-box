@@ -651,7 +651,7 @@ export class NetSession {
     if (['low', 'normal', 'high'].includes(patch.startRes)) st.startRes = patch.startRes;
     if (MAP_TYPES.includes(patch.mapType)) st.mapType = patch.mapType;
     if (CLIMATES.includes(patch.climate)) st.climate = patch.climate;
-    if (patch.startAge != null) st.startAge = Math.max(0, Math.min(3, patch.startAge | 0));
+    if (patch.startAge != null) st.startAge = Math.max(0, Math.min(4, patch.startAge | 0));
     if (patch.fog === 'explored' || patch.fog === 'dark') st.fog = patch.fog;
     if (PEACE_TIMES.includes(patch.peaceTime)) st.peaceTime = patch.peaceTime;
     if (patch.seed != null) st.seed = patch.seed | 0;
