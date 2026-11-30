@@ -4,7 +4,9 @@
 import { Game, CMD_METHODS } from '../src/sim/game.js';
 import { METHODS } from '../src/net/session.js';
 const fails = []; const ok = (c, m) => { if (!c) fails.push(m); else console.log('ok  ', m); };
-const mk = () => { const g = new Game({ mapSize: 256, enemies: 1, difficulty: 'easy', startRes: 'normal', startAge: 0, sandbox: false, seed: 11 }); g.ais.length = 0; return g; };
+// (no wild predators: since they came (2026-11-23) a bear of seed 11 roams by this field, and idle soldiers of these
+// checks charge it instead of doing what is measured)
+const mk = () => { const g = new Game({ mapSize: 256, enemies: 1, difficulty: 'easy', startRes: 'normal', startAge: 0, sandbox: false, seed: 11 }); g.ais.length = 0; for (const d of g.deer.filter(e => e.live)) g._kill(d, null); return g; };
 const step = (g, s) => { for (let i = 0; i < s * 30; i++) g.update(1 / 30); };
 // open field east of player 0's start on seed 11 (same as formation-test); the route runs +z along x 88
 const A = { x: 88, z: 64 }, B = { x: 88, z: 88 };

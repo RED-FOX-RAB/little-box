@@ -25,7 +25,8 @@ for (const size of SIZES) {
   for (const mt of MAP_TYPES) for (const seed of SEEDS) for (const lay of LAYOUTS) {
     const g = mk(mt, size, seed, lay); maps++;
     if (g.map.size !== size) miss.push(`${mt}/${seed}/${lay} size became ${g.map.size}`);
-    if (reach(g)) conn++; else miss.push(`${mt}/${seed}/${lay} unreachable start`);
+    // (islands: every start on its own island since the naval transports came, by sea only; test/map-test.mjs checks that)
+    if (mt === 'islands' || reach(g)) conn++; else miss.push(`${mt}/${seed}/${lay} unreachable start`);
     const R = mt === 'river' ? 18 : 16, lack = [];
     for (const p of g.players) for (const r of ['stone', 'gold', 'berries', 'tree']) if (!near(g, p, r, R)) lack.push('p' + p.id + ' ' + r);
     if (!lack.length) resOk++; else miss.push(`${mt}/${seed}/${lay} ${lack.join(',')}`);
