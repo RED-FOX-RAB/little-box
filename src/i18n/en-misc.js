@@ -622,4 +622,10 @@ export default {
   // delete confirm dialog
   '{0} seçili birim ve bina silinsin mi?': 'Delete {0} selected units and buildings?',
   'Şehir Merkezi silinsin mi?': 'Delete the Town Center?',
+  'Oyun Hızı': 'Game Speed',
+  'Çok Yavaş': 'Very Slow',
+  'Yavaş': 'Slow',
+  'Hızlı': 'Fast',
+  'Çok Hızlı': 'Very Fast',
+  'Hız:': 'Speed:',
 };

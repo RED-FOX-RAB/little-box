@@ -98,13 +98,20 @@ const AI_SKIP = new Set(['game', 'd', 'pid', 'playerId', 'mem', 'vis', 'exp', 'v
 const TYPED = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array };
 function nowMs() { try { return performance.now(); } catch (e) { return Date.now(); } }
 
+// (owner 2026-11-30) the game speed (cfg.ecoSpeed) also paces the AI: its waits before an age-up and between raids
+// and pushes shrink or grow with the economy, so it keeps up at a fast speed. Normal (1) returns the table as it is.
+function pacedDiff(d, game) {
+  const e = game && game.cfg && game.cfg.ecoSpeed;
+  if (!(e > 0) || e === 1) return d;
+  return Object.assign({}, d, { ageDelay: d.ageDelay.map(x => x / e), raidGap: d.raidGap / e, pushGap: d.pushGap / e });
+}
 export class AIController {
   constructor(game, playerId, difficulty) {
     this.game = game;
     this.pid = playerId;
     this.playerId = playerId;
     this.difficulty = DIFF[difficulty] ? difficulty : 'normal';
-    this.d = DIFF[this.difficulty];
+    this.d = pacedDiff(DIFF[this.difficulty], game);
     this.rs = ((((game && game.cfg && game.cfg.seed) | 0) * 7919 + playerId * 104729 + 17) | 0) || 1;
     this.t = this.rand() * this.d.think;
     this.stats = { thinks: 0, ms: 0, raids: 0, pushes: 0, raidKills: 0 };
@@ -2422,7 +2429,7 @@ export class AIController {
   // newer saves carry the whole controller: restore it exactly (think timer, vision stamps, caches, histories)
   _loadExact(o) {
     for (const k of Object.keys(o.x)) { if (AI_SKIP.has(k)) continue; try { this[k] = this._dec(o.x[k]); } catch (e) { /* keep default */ } }
-    this.d = DIFF[this.difficulty] || this.d;
+    this.d = DIFF[this.difficulty] ? pacedDiff(DIFF[this.difficulty], this.game) : this.d;
     this.vstamp = o.vstamp | 0;
     const mem = [...this.mem.values()];
     if (Array.isArray(o.memSt)) mem.forEach((m, i) => { m.st = o.memSt[i] != null ? o.memSt[i] : -1; });

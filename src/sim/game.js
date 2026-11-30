@@ -142,6 +142,9 @@ export const NO_MOVE = new Set(['wall', 'gate', 'rail']);
 const MOVE_ENEMY_GAP = 14, MOVE_UNIT_GAP = 10, MOVE_HIT_T = 10;
 // peace time choices in minutes (0 = none; owner approved 2026-11-29)
 export const PEACE_OPTS = [0, 10, 20, 30, 45];
+// (owner 2026-11-30) game speed: gathering and production (training, building, research, age-ups) for every player,
+// the AI included; combat and movement are unchanged. 1 = normal (the speed before this option).
+export const ECO_SPEEDS = [0.5, 0.75, 1, 1.5, 2];
 const rotQ = v => (Number.isInteger(v) ? v & 3 : 0);
 const _strH = new Map();
 function strHash(s) { let h = _strH.get(s); if (h !== undefined) return h; h = 2166136261; const t = String(s); for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); h >>>= 0; _strH.set(s, h); return h; }
@@ -222,6 +225,7 @@ export class Game {
     if (!MAP_TYPES.includes(this.cfg.mapType) && this.cfg.mapType !== 'random') this.cfg.mapType = 'river';
     const pt = Number(this.cfg.peaceTime);
     this.cfg.peaceTime = !this.cfg.tutorial && Number.isFinite(pt) && pt > 0 ? Math.min(180, pt) : 0;
+    this.cfg.ecoSpeed = !this.cfg.tutorial && ECO_SPEEDS.includes(Number(this.cfg.ecoSpeed)) ? Number(this.cfg.ecoSpeed) : 1;
     // multiplayer: cfg.players [{kind, team, difficulty?, name?}] (index = player id), cfg.me = local human (view only)
     this.mp = !!this.cfg.mp;
     if (this.mp) this.cfg.sandbox = false;
@@ -298,6 +302,8 @@ export class Game {
   isEnemy(a, b) { if (a === b || !(a >= 0) || !(b >= 0)) return false; const ta = this.teamOf(a), tb = this.teamOf(b); return ta >= 0 && tb >= 0 && ta !== tb; }
   // peace time (cfg.peaceTime in minutes): no team can attack or damage another team until time reaches peaceTime * 60
   peaceRemaining() { const pt = this.cfg.peaceTime || 0; return pt > 0 ? Math.max(0, pt * 60 - this.time) : 0; }
+  // the game speed multiplier (cfg.ecoSpeed, see ECO_SPEEDS); old saves have none: normal
+  eco() { const e = this.cfg.ecoSpeed; return e > 0 ? e : 1; }
   isPeace() { const pt = this.cfg.peaceTime || 0; return pt > 0 && this.time < pt * 60; }
   _mpStarts(cp, N) {
     const np = cp.length, ring = np <= 4 ? RING4 : RING8, R = ring.length;
@@ -2591,7 +2597,7 @@ export class Game {
       const g = f.growth; f.stage = g < 0.15 ? 1 : g < 0.3 ? 2 : g < 0.6 ? 3 : g < 0.7 ? 4 : 5;
       if (f.stage !== prev) this.events.emit('farmStage', { e: t });
       if (f.stage === 5) {
-        o.acc += dt * c * 16 * (1 + p.mods.farm) / 9;
+        o.acc += dt * c * 16 * (1 + p.mods.farm) / 9 * this.eco();
         if (o.acc >= 1) { const n = o.acc | 0; o.acc -= n; this._credit(p, 'food', n); o.dep = (o.dep || 0) + n; if (o.dep >= 5) { this.events.emit('deposit', { unit: u, owner: u.owner, res: 'food', amount: o.dep }); o.dep = 0; } }
       }
       o.tick += dt; if (o.tick >= 1) { o.tick = 0; this.events.emit('gatherTick', { unit: u, res: 'food' }); }
@@ -2643,7 +2649,7 @@ export class Game {
     } else if (!this._approach(u, t, dt, 1.0)) return;
     if (PREY[t.type]) t.hunted = true;
     u.state = 'gather'; u.anim = ANIM_OF[t.type]; u.rot = datan2(t.x - u.x, t.z - u.z);
-    o.acc += RATE[t.type] * p.mods.gather[o.res] * dt;
+    o.acc += RATE[t.type] * p.mods.gather[o.res] * dt * this.eco();
     while (o.acc >= 1 && t.amount > 0) { o.acc -= 1; if (t.type !== 'stone' && t.type !== 'gold') t.amount--; /* mines never run out */ if (!u.carry) u.carry = { type: o.res, amount: 0 }; u.carry.amount++; }
     o.tick += dt; if (o.tick >= 1) { o.tick = 0; this.events.emit('gatherTick', { unit: u, res: o.res }); }
     if (t.amount <= 0) this._kill(t, u);
@@ -2799,7 +2805,7 @@ export class Game {
     o.tick = (o.tick || 0) + dt; if (o.tick >= 1) { o.tick = 0; this.events.emit('buildTick', { unit: u, building: b }); } // view only (hammer sound)
     if (!b.done) {
       if (!b.started && (b.type === 'wall' || b.type === 'tower' || b.type === 'gate')) { b.started = true; this._block(b, this._solidV(b)); this._repathAround(b); this._pushOut(b); }   // (work begun: solid, see _addBuilding)
-      const dp = dt / (d.time * BUILD_TIME_MUL) * c * (this.cfg.sandbox && b.owner === 0 ? 2 : 1); b.progress += dp; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * dp);
+      const dp = dt / (d.time * BUILD_TIME_MUL) * c * (this.cfg.sandbox && b.owner === 0 ? 2 : 1) * this.eco(); b.progress += dp; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * dp);
       if (b.progress >= 1) this._complete(b);
     } else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * dt / d.time * 0.6 * c);
   }
@@ -2824,7 +2830,7 @@ export class Game {
       // frame and credit gold ~15x per second (an unlimited-gold exploit for any player)
       if (this.time - (o.lt != null ? o.lt : -99) < 5) { u.state = 'idle'; u.anim = 'idle'; return; }
       o.lt = this.time;
-      if (o.phase) { const g = Math.round((8 + dhypot(m.x - tc.x, m.z - tc.z) * 0.6) * (1 + this.players[u.owner].mods.cart)); this._credit(this.players[u.owner], 'gold', g); this.events.emit('deposit', { unit: u, owner: u.owner, res: 'gold', amount: g }); }
+      if (o.phase) { const g = Math.round((8 + dhypot(m.x - tc.x, m.z - tc.z) * 0.6) * (1 + this.players[u.owner].mods.cart) * this.eco()); this._credit(this.players[u.owner], 'gold', g); this.events.emit('deposit', { unit: u, owner: u.owner, res: 'gold', amount: g }); }
       o.phase = o.phase ? 0 : 1; o.fail = 0;
     }
   }
@@ -2863,7 +2869,7 @@ export class Game {
       const ps = b.pasture || (b.pasture = { sheep: 3, g: 0 });
       if (ps.sheep < PASTURE_SHEEP) { ps.g = (ps.g || 0) + dt / PASTURE_GROW_S; if (ps.g >= 1) { ps.g = 0; ps.sheep++; this.events.emit('pastureSheep', { e: b, sheep: ps.sheep }); } }
       // (2026-11-20) the idle flock takes half of the pasture techs (Seçici Islah alone: +25 %, as before), herders all of them
-      ps.acc = (ps.acc || 0) + dt * PASTURE_IDLE_RATE * ps.sheep * (1 + (p.mods.pasture || 0) * 0.5);
+      ps.acc = (ps.acc || 0) + dt * PASTURE_IDLE_RATE * ps.sheep * (1 + (p.mods.pasture || 0) * 0.5) * this.eco();
       if (ps.acc >= 1) { const n = ps.acc | 0; ps.acc -= n; this._credit(p, 'food', n); }
     }
     if (b.type === 'dock' && b.done) {
@@ -2880,7 +2886,7 @@ export class Game {
         if (n > 0) this._near(b.x, b.z, TEMPLE_HEAL_R, e => { if (e.dead || e.owner !== b.owner || e.hp >= e.maxHp || e.state === 'attack' || this.time - (e.hitT || -99) < 5 || dhypot(e.x - b.x, e.z - b.z) > TEMPLE_HEAL_R) return; e.hp = Math.min(e.maxHp, e.hp + n); }); }
     }
     const q = b.queue[0]; if (!q) return;
-    const sp = (this.cfg.sandbox && b.owner === 0 ? 2 : 1) / QUEUE_TIME_MUL * (q.kind === 'unit' ? 1 + p.mods.train + (b.type === 'factory' ? p.mods.factory : 0) : 1) * (this.cfg.tutorial && q.kind === 'age' && b.owner === 0 ? 4 : 1);   // (tutorial: the age-up 4x faster)
+    const sp = this.eco() * (this.cfg.sandbox && b.owner === 0 ? 2 : 1) / QUEUE_TIME_MUL * (q.kind === 'unit' ? 1 + p.mods.train + (b.type === 'factory' ? p.mods.factory : 0) : 1) * (this.cfg.tutorial && q.kind === 'age' && b.owner === 0 ? 4 : 1);   // (tutorial: the age-up 4x faster)
     if (q.t < q.total) q.t = Math.min(q.total, q.t + dt * sp);
     if (q.kind === 'age') p.ageProgress = q.t / q.total;
     if (q.t < q.total) return;
@@ -3066,7 +3072,7 @@ export class Game {
     if (anyDead) this.units = units.filter(u => !u._rm);
     // banks: +1 gold per 3 s each (max 3 count), boosted by finance techs
     this._bankT = (this._bankT || 0) + dt;
-    if (this._bankT >= 3) { this._bankT -= 3; for (const p of this.players) { if (p.defeated) continue; let n = 0; for (const b of this.buildings) if (b.owner === p.id && b.type === 'bank' && b.done) n++; if (!n) continue; p.bankAcc = (p.bankAcc || 0) + Math.min(3, n) * (1 + p.mods.bank); const gd = p.bankAcc | 0; if (gd > 0) { p.bankAcc -= gd; this._credit(p, 'gold', gd); } } }
+    if (this._bankT >= 3) { this._bankT -= 3; for (const p of this.players) { if (p.defeated) continue; let n = 0; for (const b of this.buildings) if (b.owner === p.id && b.type === 'bank' && b.done) n++; if (!n) continue; p.bankAcc = (p.bankAcc || 0) + Math.min(3, n) * (1 + p.mods.bank) * this.eco(); const gd = p.bankAcc | 0; if (gd > 0) { p.bankAcc -= gd; this._credit(p, 'gold', gd); } } }
     this._fogT -= dt; if (this._fogT <= 0) { this._fogT = 0.25; this._updateFog(); }
     for (const ai of this.ais) { if (this.players[ai.playerId !== undefined ? ai.playerId : -1] && this.players[ai.playerId].defeated) continue; try { ai.update(dt); } catch (err) { if (!this._aiErr) { this._aiErr = true; console.error('AI update', err); } } }
     try { this._railUpdate(dt); } catch (err) { if (!this._railErr) { this._railErr = true; console.error('Rail update', err); } }
@@ -3253,7 +3259,7 @@ export class Game {
     const g = pl.g; pl.s = g < 0.15 ? 1 : g < 0.3 ? 2 : g < 0.6 ? 3 : g < 0.7 ? 4 : 5;
     if (pl.s !== prev) this.events.emit('farmStage', { e: t, plot: si });
     if (pl.s === 5) {
-      o.acc += dt * FARM_RATE * (1 + p.mods.farm);   // (no mill bonus since 2026-11-14)
+      o.acc += dt * FARM_RATE * (1 + p.mods.farm) * this.eco();   // (no mill bonus since 2026-11-14)
       if (o.acc >= 1) {
         const n = o.acc | 0; o.acc -= n;
         if (!u.carry || u.carry.type !== 'food') u.carry = { type: 'food', amount: 0 };
@@ -3282,7 +3288,7 @@ export class Game {
     // base 0.5 food/s at 5 sheep: 2 herders ~= a 2-farmer farm on average, but steady. (2026-11-20, owner: the pasture
     // has its own tech line; the farm's techs no longer count here.) All pasture techs of an age >= the old pasture with
     // Seçici Islah + every farm tech of that age: age 1 1.85 (was 1.85), 2 2.10 (2.00), 3 2.35 (2.00), 4 2.60 (2.00).
-    o.acc += dt * c * 0.5 * (ps.sheep / 5) * (1 + (p.mods.pasture || 0));
+    o.acc += dt * c * 0.5 * (ps.sheep / 5) * (1 + (p.mods.pasture || 0)) * this.eco();
     if (o.acc >= 1) { const n = o.acc | 0; o.acc -= n; this._credit(p, 'food', n); o.dep = (o.dep || 0) + n; if (o.dep >= 5) { this.events.emit('deposit', { unit: u, owner: u.owner, res: 'food', amount: o.dep }); o.dep = 0; } }
     o.tick += dt; if (o.tick >= 1) { o.tick = 0; this.events.emit('gatherTick', { unit: u, res: 'food' }); }
   }
@@ -3361,7 +3367,7 @@ export class Game {
         if (tr.s >= L) { tr.s = L; tr.dir = -1; tr.wait = 2; arrive = tr.b; }
         else if (tr.s <= 0) { tr.s = 0; tr.dir = 1; tr.wait = 2; arrive = tr.a; }
         if (arrive != null) {
-          const p = this.players[u.owner], amount = Math.round((25 + P.length * 1.2) * (1 + ((p.mods && p.mods.rail) || 0)));
+          const p = this.players[u.owner], amount = Math.round((25 + P.length * 1.2) * (1 + ((p.mods && p.mods.rail) || 0)) * this.eco());
           this._credit(p, 'gold', amount);
           const st = this.entities.get(arrive);
           this.events.emit('deposit', { unit: u, owner: u.owner, res: 'gold', amount });
@@ -3628,7 +3634,7 @@ export class Game {
     if (!this._approach(u, t, dt, 0.5)) return; // edge distance: stop within ~1 tile of the shoal centre
     o.fail = 0; o.bad = 0;
     u.state = 'gather'; u.anim = 'fish'; u.rot = datan2(t.x - u.x, t.z - u.z) + 1.57;
-    o.acc += FISH_RATE * (p.mods.gather.fish || 1) * dt;
+    o.acc += FISH_RATE * (p.mods.gather.fish || 1) * dt * this.eco();
     while (o.acc >= 1 && t.amount >= 1) { o.acc -= 1; t.amount--; if (!u.carry || u.carry.type !== 'food') u.carry = { type: 'food', amount: 0 }; u.carry.amount++; }
     o.tick += dt; if (o.tick >= 1) { o.tick = 0; this.events.emit('gatherTick', { unit: u, res: 'food' }); }
   }

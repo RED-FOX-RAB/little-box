@@ -25,6 +25,7 @@ export const MAP_TYPES = ['random', 'river', 'continent', 'highlands', 'plains',
 export const CLIMATES = ['random', 'temperate', 'spring', 'autumn', 'winter', 'arid'];
 // peace time options in minutes (0 = none)
 export const PEACE_TIMES = [0, 10, 20, 30, 45];
+export const ECO_SPEEDS = [0.5, 0.75, 1, 1.5, 2];   // (the game speed, see src/sim/game.js ECO_SPEEDS)
 // a human is dropped only after this much silence WHILE the relay is reachable and other traffic flows
 // (a relay outage stalls everybody and drops nobody)
 export const DROP_SILENT_MS = 60000;
@@ -89,7 +90,7 @@ const START_RES = ['low', 'normal', 'high'], FOGS = ['explored', 'dark'], DIFFS 
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const SETTING_OK = {
   mapSize: v => Number.isInteger(v) && v >= 32 && v <= 1024, mapType: v => MAP_TYPES.includes(v), climate: v => CLIMATES.includes(v),
-  startRes: v => START_RES.includes(v), startAge: v => Number.isInteger(v) && v >= 0 && v <= 4, fog: v => FOGS.includes(v), peaceTime: v => PEACE_TIMES.includes(v), seed: Number.isInteger,
+  startRes: v => START_RES.includes(v), startAge: v => Number.isInteger(v) && v >= 0 && v <= 4, fog: v => FOGS.includes(v), peaceTime: v => PEACE_TIMES.includes(v), ecoSpeed: v => ECO_SPEEDS.includes(v), seed: Number.isInteger,
 };
 const peerOk = p => p == null || (typeof p === 'string' && p.length <= 64);
 function cleanLobby(st) {
@@ -295,7 +296,7 @@ export class NetSession {
     this.isHost = true; this.phase = 'lobby';
     this.state = {
       code, hostPeer: this.t.id, listed: true,   // listed: shown in the open rooms list (server.js /mp/rooms)
-      settings: { mapSize: 320, mapType: 'random', climate: 'random', startRes: 'normal', startAge: 0, fog: 'explored', peaceTime: 0, seed: null },
+      settings: { mapSize: 320, mapType: 'random', climate: 'random', startRes: 'normal', startAge: 0, fog: 'explored', peaceTime: 0, ecoSpeed: 1, seed: null },
       slots: [{ kind: 'human', peer: this.t.id, fb: cleanFb(this.ident && this.ident.fb), uid: this.uid, name: this.name, av: cleanAv(this.ident && this.ident.av), tp: cleanTp(this.ident && this.ident.tp), team: 1, ready: true }],
     };
     this._wire();
@@ -446,7 +447,7 @@ export class NetSession {
     this.state = {
       code, hostPeer: this.t.id,
       resume: { name: rec.name || 'Kayıt', tick: rec.tick | 0, match: rec.code || code, time: rec.time || 0 },
-      settings: { mapSize: cfg.mapSize || 128, mapType: cfg.mapType || 'river', startRes: cfg.startRes || 'normal', startAge: cfg.startAge | 0, fog: cfg.fog, peaceTime: cfg.peaceTime || 0, seed: cfg.seed | 0 },
+      settings: { mapSize: cfg.mapSize || 128, mapType: cfg.mapType || 'river', startRes: cfg.startRes || 'normal', startAge: cfg.startAge | 0, fog: cfg.fog, peaceTime: cfg.peaceTime || 0, ecoSpeed: cfg.ecoSpeed || 1, seed: cfg.seed | 0 },
       slots, waiting: [],
     };
     this._resumeRec = rec;
@@ -654,6 +655,7 @@ export class NetSession {
     if (patch.startAge != null) st.startAge = Math.max(0, Math.min(4, patch.startAge | 0));
     if (patch.fog === 'explored' || patch.fog === 'dark') st.fog = patch.fog;
     if (PEACE_TIMES.includes(patch.peaceTime)) st.peaceTime = patch.peaceTime;
+    if (ECO_SPEEDS.includes(patch.ecoSpeed)) st.ecoSpeed = patch.ecoSpeed;
     if (patch.seed != null) st.seed = patch.seed | 0;
     this._broadcastLobby();
   }
@@ -719,6 +721,7 @@ export class NetSession {
       mapSize: st.mapSize || 320, mapType: MAP_TYPES.includes(st.mapType) ? st.mapType : 'river', climate: CLIMATES.includes(st.climate) ? st.climate : 'random',
       startRes: st.startRes || 'normal', startAge: st.startAge | 0, fog: st.fog === 'dark' ? 'dark' : (st.fog === 'explored' ? 'explored' : undefined),
       peaceTime: PEACE_TIMES.includes(st.peaceTime) ? st.peaceTime : 0,
+      ecoSpeed: ECO_SPEEDS.includes(st.ecoSpeed) ? st.ecoSpeed : 1,
       difficulty: 'normal', sandbox: false, enemies: Math.max(1, activeN - 1),
     };
     if (start.resume) {
