@@ -103,10 +103,8 @@ export function menuFriends(ui, note) {
     go.disabled = false;
   };
   const refreshOnline = async () => {
-    try {
-      onl = await cloud.online([...new Set([...friends, ...players].map((c) => c.fb))]);
-      friends = await cloud.friends();
-    } catch (e) { onl = new Set(); }
+    try { onl = await cloud.online([...new Set([...friends, ...players].map((c) => c.fb))]); } catch (e) { onl = new Set(); }
+    try { friends = await cloud.friends(); } catch (e) { /* keep previous list */ }
     if (!box.isConnected) return;
     drawMine(); drawAll(); drawFound();
   };
@@ -157,10 +155,8 @@ export function lobbyInvites(ui, session) {
       return true;
     }
     let onl = new Set();
-    try {
-      onl = await cloud.online(friends.map((f) => f.fb));
-      friends = await cloud.friends();
-    } catch (e) { /* shown as offline */ }
+    try { onl = await cloud.online(friends.map((f) => f.fb)); } catch (e) { /* shown as offline */ }
+    try { friends = await cloud.friends(); } catch (e) { /* keep previous list */ }
     // (friends already in the room are not offered: match by verified account uid first, name only for unverified slots)
     const humanSlots = ((session.state && session.state.slots) || []).filter((s) => s.kind === 'human' && s.peer);
     const inRoomFbs = new Set(humanSlots.map((s) => s.fb).filter(Boolean));

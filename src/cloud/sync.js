@@ -44,7 +44,6 @@ export const QUOTA_WAIT = 30 * 60 * 1000, QUOTA_JITTER = 10 * 60 * 1000;
 export const TICKET_PREFIX = 'aevum.cloud.tkt.';     // + firebase uid: the relay ticket (12 h), reused across reloads
 export const PLAYERS_KEY = 'aevum.cloud.players';    // the registered players list (Arkadaşlar), cached
 export const PLAYERS_TTL = 6 * 3600 * 1000, PLAYERS_LIMIT = 50;
-export const FRIENDS_TTL = 10 * 60 * 1000;           // friends list + current profile names, re-read after this
 const TKT_SLOW_MS = 5 * 60 * 1000;                   // a relay auth refused (409 / 403 / 503...): asked again after this
 const TKT_SLOW = [400, 403, 409, 429, 503];
 export const GUEST_KEY = 'aevum.guestProfile';       // the guest profile of this PC while an account is logged in
@@ -182,7 +181,7 @@ export class CloudSync {
     this.relayBase = opts.relayBase || '';
     this.relayFetch = opts.relayFetch || opts.fetch;
     this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false;
-    this._friends = null;
+    this._friends = null; this._friendsP = null;
     this._setup = false;
     this.offline = false; this.lastError = '';
     this._busy = null; this._again = null; this._retry = null; this._backoff = 0;
@@ -368,7 +367,7 @@ export class CloudSync {
   }
   async _attach(opts = {}) {
     const fb = this.auth.user.uid;
-    this._stCache = null; this._saveList = null; this._friends = null;
+    this._stCache = null; this._saveList = null; this._friends = null; this._friendsP = null;
     let cloud = opts.profileDoc;   // (already read by the caller: undefined = read it here)
     if (cloud === undefined) { try { cloud = await this.fs.get(this._base() + '/meta/profile'); } catch (e) { this.auth.signOut(); return fail(authMessage(e)); } }
     const local = this.o.profile.get();
@@ -429,7 +428,7 @@ export class CloudSync {
     this._stCache = null; this._saveList = null; this.offline = false; this.lastError = '';
     this._autoAt.clear(); this._pendingAuto.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
-    this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._friends = null;
+    this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._friends = null; this._friendsP = null;
     const g = jget(this.ls, GUEST_KEY, null);
     lsDel(this.ls, GUEST_KEY);
     if (this.guestless) { if (this.o.profile.clear) this.o.profile.clear(); }
@@ -444,7 +443,7 @@ export class CloudSync {
     if (!now) { if (!before) return; this.auth.forget(); }
     else if (before && before.uid === now.uid && this.auth.s) { this.auth.s.refreshToken = now.refreshToken; return; }   // same account (a refresh there)
     else this.auth.load();
-    this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._friends = null;
+    this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._friends = null; this._friendsP = null;
     this._autoAt.clear(); this._pendingAuto.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
     if (!this.loggedIn && this.guestless && this.o.profile.clear) this.o.profile.clear();
@@ -733,55 +732,46 @@ export class CloudSync {
     const c = await this.fs.get('profiles/' + d.data.uid);
     return c ? this._cardOf(c) : { fb: d.data.uid, name: n.name, avatar: null, games: 0, wins: 0 };
   }
-  // my friends list: cached for FRIENDS_TTL (Arkadaşlar and every lobby share it), with current names/avatars
-  // refreshed from profiles/{fb} in one batched read; stale friend docs are updated in the background
+  // my friends list: read once per session (Arkadaşlar and every lobby share it), with current names/avatars
+  // read once per session from profiles/{fb} in one batched read (stored friend doc name is fallback only;
+  // live renames of online friends come from /mp/online cards with 0 Firestore reads). Concurrent calls share one fetch.
   async friends() {
     if (!this.loggedIn) return [];
     const fb = this.auth.user.uid;
-    const age = this._friends ? this.now() - this._friends.at : -1;
-    if (this._friends && this._friends.fb === fb && age >= 0 && age < FRIENDS_TTL) return this._friends.list.slice();
-    const docs = await this.fs.query(this._base(), { collection: 'friends', structured: { limit: 300 } });
-    const profs = new Map();
-    if (docs.length) {
-      const paths = docs.map((d) => 'profiles/' + d.id);
-      for (let i = 0; i < paths.length; i += 100) {
-        try {
-          const got = await this.fs.batchGet(paths.slice(i, i + 100));
-          for (const [k, v] of got) if (v) profs.set(k, v);
-        } catch (e) { break; }
-      }
-    }
-    const updates = [];
-    const list = docs.map((d) => {
-      const c = this._cardOf(d);
-      const added = Number(d.data && d.data.added) || 0;
-      const pd = profs.get('profiles/' + d.id);
-      if (pd && pd.data) {
-        const pc = this._cardOf(pd);
-        const nameOk = P.checkName(pd.data.name || '').ok;
-        const nextName = nameOk ? pc.name : c.name;
-        const nextAv = isAvatar(pd.data.avatar) ? pd.data.avatar : c.avatar;
-        if (nextName !== c.name || nextAv !== c.avatar) {
-          updates.push({ set: this._base() + '/friends/' + d.id, data: { name: nextName, avatar: nextAv, added: added || this.now() } });
+    if (this._friends && this._friends.fb === fb) return this._friends.list.slice();
+    if (!this._friendsP || this._friendsP.fb !== fb) {
+      const p = (async () => {
+        const docs = await this.fs.query(this._base(), { collection: 'friends', structured: { limit: 300 } });
+        const profs = new Map();
+        if (docs.length) {
+          const paths = docs.map((d) => 'profiles/' + d.id);
+          for (let i = 0; i < paths.length; i += 100) {
+            try {
+              const got = await this.fs.batchGet(paths.slice(i, i + 100));
+              for (const [k, v] of got) if (v) profs.set(k, v);
+            } catch (e) { break; }
+          }
         }
-        c.name = nextName; c.avatar = nextAv; c.games = pc.games; c.wins = pc.wins;
-      }
-      if (added) c.added = added;
-      return c;
-    }).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-    if (this.auth.user && this.auth.user.uid === fb) {
-      this._friends = { fb, list, at: this.now() };
-      if (updates.length) {
-        for (let i = 0; i < updates.length; i += 400) {
-          try { await this.fs.commit(updates.slice(i, i + 400)); } catch (e) { break; }
-        }
-      }
+        const list = docs.map((d) => {
+          const c = this._cardOf(d);
+          const pd = profs.get('profiles/' + d.id);
+          if (pd && pd.data) {
+            const pc = this._cardOf(pd);
+            if (P.checkName(pd.data.name || '').ok) c.name = pc.name;
+            if (isAvatar(pd.data.avatar)) c.avatar = pd.data.avatar;
+            c.games = pc.games; c.wins = pc.wins;
+          }
+          return c;
+        }).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+        if (this.auth.user && this.auth.user.uid === fb) this._friends = { fb, list };
+        return list;
+      })().finally(() => { if (this._friendsP && this._friendsP.p === p) this._friendsP = null; });
+      this._friendsP = { fb, p };
     }
-    return list.slice();
+    return (await this._friendsP.p).slice();
   }
   _syncFriendCards(cards) {
     if (!this.loggedIn || !this._friends || this._friends.fb !== this.auth.user.uid || !cards || typeof cards !== 'object') return;
-    const updates = [];
     let changed = false;
     for (const f of this._friends.list) {
       const c = cards[f.fb];
@@ -791,13 +781,9 @@ export class CloudSync {
       const nextAv = isAvatar(c.av) ? c.av : f.avatar;
       if (nextName !== f.name || nextAv !== f.avatar) {
         f.name = nextName; f.avatar = nextAv; changed = true;
-        updates.push({ set: this._base() + '/friends/' + f.fb, data: { name: nextName, avatar: nextAv, added: f.added || this.now() } });
       }
     }
     if (changed) this._friends.list.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-    if (updates.length) {
-      for (let i = 0; i < updates.length; i += 400) this.fs.commit(updates.slice(i, i + 400)).catch(() => {});
-    }
   }
   async addFriend(card) {
     if (!this.loggedIn || !card || typeof card.fb !== 'string' || !/^[A-Za-z0-9]{1,128}$/.test(card.fb)) return fail(tr('Oyuncu bulunamadı.'));
@@ -806,7 +792,6 @@ export class CloudSync {
     try { await this.fs.commit([{ set: this._base() + '/friends/' + card.fb, data }]); } catch (e) { return fail(authMessage(e)); }
     if (this._friends && this.auth.user && this._friends.fb === this.auth.user.uid) {
       const c = this._cardOf({ id: card.fb, data });
-      c.added = data.added;
       this._friends.list = this._friends.list.filter((x) => x.fb !== card.fb).concat([c]).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     }
     return { ok: true, error: '' };
@@ -978,7 +963,7 @@ export class CloudSync {
       await this.auth.deleteAccount();
     } catch (e) { return fail(e.kind === 'network' ? tr('Çevrimdışı: hesap şu an silinemiyor.') : authMessage(e)); }
     lsDel(this.ls, STATE_PREFIX + fb);
-    this._stCache = null; this._saveList = null; this._tkt = null; this._friends = null;
+    this._stCache = null; this._saveList = null; this._tkt = null; this._friends = null; this._friendsP = null;
     lsDel(this.ls, TICKET_PREFIX + fb);
     if (this.google) { try { await this.google.clear(); } catch (e) { /* ignore */ } }
     if (p && opts.local) { try { await opts.local(p.uid); } catch (e) { console.warn('[cloud] local cleanup', e); } }

@@ -864,23 +864,31 @@ console.log('Mandatory accounts: automatic user name, avatar, TP ledger, sign ou
     ok(fz.stats.reads === r0, 'friends and the players list are not read again on the next open: ' + (fz.stats.reads - r0) + ' reads'); }
   ok(fl.length === 1 && fl[0].fb === B1.cloud.user.uid && fl[0].name === 'aliveli2', 'friends list read back');
   ok(fz.paths('users/' + A1.cloud.user.uid + '/friends/').length === 1, 'the list lives under my account (owner-only rules)');
-  // friend renames and changes avatar: friends() refreshes from profiles/{fb} and updates the stored friend doc
+  // friend renames and changes avatar: friends() reads profiles/{fb} once per session without writing back friend docs
   ok((await B1.cloud.rename('Fatih')).ok && (await B1.cloud.setAvatar('helm')).ok, 'friend renamed to Fatih');
   await B1.cloud.flush();
   A2.cloud._friends = null;
-  fl = await A2.cloud.friends();
-  ok(fl.length === 1 && fl[0].fb === B1.cloud.user.uid && fl[0].name === 'Fatih' && fl[0].avatar === 'helm', 'friends list shows friend\'s current name & avatar from profiles/{fb}');
-  ok(fz.data('users/' + A2.cloud.user.uid + '/friends/' + B1.cloud.user.uid).name === 'Fatih' && fz.data('users/' + A2.cloud.user.uid + '/friends/' + B1.cloud.user.uid).avatar === 'helm', 'stored friend doc refreshed when name/avatar differed');
-  // live rename while online: online() follows uid and syncs live card with 0 extra Firestore reads
-  onlineCards.set(B1.cloud.user.uid, { name: 'Fatih2', av: 'shield' });
+  { const r0 = fz.stats.reads, w0 = fz.stats.writes;
+    const [fl1, fl2] = await Promise.all([A2.cloud.friends(), A2.cloud.friends()]);
+    fl = fl1;
+    ok(fl1.length === 1 && fl2.length === 1 && fl1[0].fb === B1.cloud.user.uid && fl1[0].name === 'Fatih' && fl1[0].avatar === 'helm', 'friends list shows friend\'s current name & avatar from profiles/{fb}');
+    ok(fz.stats.reads - r0 === 2, 'concurrent friends() calls share one query + one batchGet (' + (fz.stats.reads - r0) + ' reads)');
+    ok(fz.stats.writes === w0, 'friends() does not write back stored friend docs (' + (fz.stats.writes - w0) + ' writes)');
+    ok(fz.data('users/' + A2.cloud.user.uid + '/friends/' + B1.cloud.user.uid).name === 'aliveli2', 'stored friend doc kept read-only as fallback'); }
+  // cached for the whole session (no TTL re-reads even after > 10 minutes)
   { const r0 = fz.stats.reads;
+    T += 15 * 60 * 1000;
+    await A2.cloud.friends();
+    ok(fz.stats.reads === r0, 'friends() stays session-cached with 0 extra reads after 15 minutes'); }
+  // live rename while online: online() follows uid and syncs live card with 0 extra Firestore reads or writes
+  onlineCards.set(B1.cloud.user.uid, { name: 'Fatih2', av: 'shield' });
+  { const r0 = fz.stats.reads, w0 = fz.stats.writes;
     const onSet = await A2.cloud.online([B1.cloud.user.uid]);
     fl = await A2.cloud.friends();
     await settle();
     ok(onSet.has(B1.cloud.user.uid), 'online status follows uid after rename');
     ok(fl.length === 1 && fl[0].name === 'Fatih2' && fl[0].avatar === 'shield', 'online() updates cached friend name/avatar live');
-    ok(fz.stats.reads === r0, 'live friend card sync via /mp/online costs 0 Firestore reads');
-    ok(fz.data('users/' + A2.cloud.user.uid + '/friends/' + B1.cloud.user.uid).name === 'Fatih2', 'stored friend doc refreshed after live rename'); }
+    ok(fz.stats.reads === r0 && fz.stats.writes === w0, 'live friend card sync via /mp/online costs 0 Firestore reads and 0 writes'); }
   ok((await A2.cloud.removeFriend(f1.fb)).ok && (await A2.cloud.friends()).length === 0, 'remove friend');
   await A2.cloud.addFriend(f1);
   // sign out: no profile is left on the PC
