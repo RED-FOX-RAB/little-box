@@ -233,6 +233,12 @@ try {
   // Banlar (last: a ban also bans the address, and every local test client shares 127.0.0.1)
   const BP = (await auth('bannedplayer1', 'c'.repeat(32), 'Apollon')).ticket;
   ok(!!BP, 'bans: the player has a ticket before the ban');
+  // (owner 2026-11-30) his general chat lines show as stars once banned, and open menus are told to mask them
+  const chat = async () => (await (await get('/mp/gchat?after=0', OWN)).json()).lines.filter((m) => m.fb === 'bannedplayer1');
+  ok((await post('/mp/gchat', BP, { text: 'kotu soz yazdim' })).status === 200 && (await chat())[0].text === 'kotu soz yazdim', 'bans: his chat line shows before the ban');
+  await fetch(base + '/mp/inbox?tk=' + encodeURIComponent(PL) + '&t=1');
+  const plInbox = fetch(base + '/mp/inbox?tk=' + encodeURIComponent(PL) + '&t=2').then((x) => x.json());
+  await wait(150);
   ok((await get('/mp/admin/bans', PL)).status === 403 && (await post('/mp/admin/bans', PL, { op: 'ban', name: 'x' })).status === 403 && (await get('/mp/admin/bans')).status === 401, 'bans: owner only');
   ok((await post('/mp/admin/bans', OWN, { op: 'ban', fb: 'devowner1' })).status === 400, 'bans: the owner cannot ban himself');
   ok((await post('/mp/admin/bans', OWN, { op: 'ban', name: 'nobodyhere' })).status === 404, 'bans: an unknown name -> 404');
@@ -240,6 +246,9 @@ try {
   j = await r.json();
   ok(r.status === 200 && j.fb === 'bannedplayer1' && j.reason === 'test', 'bans: ban by user name (any case) finds the account');
   ok((await (await get('/mp/admin/bans', OWN)).json()).items.some((x) => x.fb === 'bannedplayer1'), 'bans: GET lists it');
+  ok((await chat())[0].text === '**** *** ******', 'bans: his chat line is served as stars');
+  const pushed = await plInbox;
+  ok(Array.isArray(pushed) && pushed.some((x) => x.type === 'gchat-mask' && x.fb === 'bannedplayer1'), 'bans: players in the menus are told to mask his lines');
   ok((await fetch(base + '/mp/auth', { method: 'POST', body: JSON.stringify({ dev: { fb: 'bannedplayer1', uid: 'c'.repeat(32), name: 'Apollon', av: 'crown' } }) })).status === 403, 'bans: /mp/auth refuses the banned account');
   ok((await post('/mp/tp/start', BP, { mode: 'sp' })).status === 401, 'bans: his old ticket no longer works (any route that needs one)');
   ok((await fetch(base + '/mp/auth', { method: 'POST', body: JSON.stringify({ dev: { fb: 'freshaccount9', uid: 'd'.repeat(32), name: 'Yeni', av: 'crown' } }) })).status === 403, 'bans: a new account from his address is refused too (IP ban)');
@@ -250,6 +259,7 @@ try {
   ok((await post('/mp/admin/bans', OWN, { op: 'reason', fb: 'bannedplayer1', reason: 'x'.repeat(301) })).status === 400, 'bans: a reason over 300 characters -> 400');
   r = await post('/mp/admin/bans', OWN, { op: 'unban', fb: 'bannedplayer1' });
   ok(r.status === 200 && (await r.json()).unbanned, 'bans: unban');
+  ok((await chat())[0].text === 'kotu soz yazdim', 'bans: after the unban his chat line shows again');
   ok((await fetch(base + '/mp/auth', { method: 'POST', body: JSON.stringify({ dev: { fb: 'bannedplayer1', uid: 'c'.repeat(32), name: 'Apollon', av: 'crown' } }) })).status === 200, 'bans: after the unban he (and his address) can play again');
   ok(html.includes('Banlar') && html.includes('banform') && !html.includes('🚫 Banla'), 'page: has the Banlar block, no ban button on feedback lines');
   ok((await get('/mp/admin/other', OWN)).status === 404, 'admin: unknown path -> 404');

@@ -350,12 +350,22 @@
   const BANNED = new Map();      // fb -> ban row {fb, name, ips: []}
   const BANNED_IPS = new Map();  // ip -> refused until (ms)
   function banApply(items) {
+    const had = new Set(BANNED.keys());
     BANNED.clear(); BANNED_IPS.clear();
     for (const b of items) {
       BANNED.set(b.fb, b);
       const t0 = Date.parse(b.ipAt || b.at) || Date.now();
       for (const ip of b.ips || []) if (t0 + ADM.IP_BAN_MS > Date.now()) BANNED_IPS.set(ip, t0 + ADM.IP_BAN_MS);
     }
+    for (const fb of BANNED.keys()) if (!had.has(fb)) gchatMaskOut(fb);
+  }
+  // (owner 2026-11-30: "yazdıkları yıldızlı gözüksün") a banned account's general chat lines are served with every
+  // letter as '*' (an unban shows them again); the open menus are told to mask the lines they already show.
+  const gchatShown = (m) => BANNED.has(m.fb) ? Object.assign({}, m, { text: String(m.text || '').replace(/\S/g, '*') }) : m;
+  function gchatMaskOut(fb) {
+    if (!GCHAT.some(m => m.fb === fb)) return;
+    const st = STATS.fbStates();
+    for (const [to] of inboxes) if (isOnline(to) && (st.get(to) || 'menu') === 'menu') deliver(to, { type: 'gchat-mask', fb });
   }
   function banLoad() { if (ADMIN) ADMIN.bans().then((r) => banApply(r.items), (e) => logErr('bans', e)); }
   banLoad(); setInterval(banLoad, 5 * 60000).unref();
@@ -659,7 +669,7 @@
           if (r.unbanned) { const b = BANNED.get(r.fb); BANNED.delete(r.fb); for (const ip of (b && b.ips) || []) BANNED_IPS.delete(ip); }
           else if (r.edited) { const b = BANNED.get(r.fb); if (b) b.reason = r.reason; }
           else if (OWNERS.has(r.fb)) { ADMIN.ban({ op: 'unban', fb: r.fb }).catch(() => {}); reply(res, 400, J, '{"error":"Kendini banlayamazsın."}'); return; }
-          else { BANNED.set(r.fb, Object.assign({ ips: [] }, r)); kickBanned(r.fb); }
+          else { BANNED.set(r.fb, Object.assign({ ips: [] }, r)); kickBanned(r.fb); gchatMaskOut(r.fb); }
           reply(res, 200, J, JSON.stringify(Object.assign({ ok: true }, r)));
         }, (e) => { if (e && e.status === 404) reply(res, 404, J, JSON.stringify({ error: e.message })); else fail(e, 'ban'); });
       }, 5000);
@@ -831,7 +841,7 @@
       if (!me) { reply(res, 401, J, '{"error":"ticket"}'); return; }
       inboxOf(me.fb).seen = Date.now();
       const after = +url.searchParams.get('after') || 0;
-      reply(res, 200, J, JSON.stringify({ lines: GCHAT.filter(m => m.id > after) }));
+      reply(res, 200, J, JSON.stringify({ lines: GCHAT.filter(m => m.id > after).map(gchatShown) }));
       return;
     }
     if (url.pathname === '/mp/gchat' && req.method === 'POST') {

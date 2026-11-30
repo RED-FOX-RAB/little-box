@@ -31,6 +31,12 @@ function add(arr) {
 }
 // a line pushed by the server through the inbox (main.js)
 export function gchatIn(m) { add([m]); }
+// (server.js gchatMaskOut) an account was banned: its lines already on screen get every letter as '*'
+export function gchatMask(fb) {
+  let n = 0;
+  for (const m of lines) if (m.fb === fb && /[^\s*]/.test(m.text || '')) { m.text = String(m.text).replace(/\S/g, '*'); n++; }
+  if (n) for (const v of views) safe(() => v());
+}
 
 const rulesOk = () => { try { return localStorage.getItem(RULES_KEY) === '1'; } catch (e) { return false; } };
 const RULES = [
