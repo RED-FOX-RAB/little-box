@@ -103,7 +103,10 @@ export function menuFriends(ui, note) {
     go.disabled = false;
   };
   const refreshOnline = async () => {
-    try { onl = await cloud.online([...new Set([...friends, ...players].map((c) => c.fb))]); } catch (e) { onl = new Set(); }
+    try {
+      onl = await cloud.online([...new Set([...friends, ...players].map((c) => c.fb))]);
+      friends = await cloud.friends();
+    } catch (e) { onl = new Set(); }
     if (!box.isConnected) return;
     drawMine(); drawAll(); drawFound();
   };
@@ -154,11 +157,16 @@ export function lobbyInvites(ui, session) {
       return true;
     }
     let onl = new Set();
-    try { onl = await cloud.online(friends.map((f) => f.fb)); } catch (e) { /* shown as offline */ }
-    // (friends already in the room are not offered; slot names are the relay-verified account names)
-    const inRoom = new Set(((session.state && session.state.slots) || []).filter((s) => s.kind === 'human' && s.peer).map((s) => String(s.name).toLocaleLowerCase('tr')));
+    try {
+      onl = await cloud.online(friends.map((f) => f.fb));
+      friends = await cloud.friends();
+    } catch (e) { /* shown as offline */ }
+    // (friends already in the room are not offered: match by verified account uid first, name only for unverified slots)
+    const humanSlots = ((session.state && session.state.slots) || []).filter((s) => s.kind === 'human' && s.peer);
+    const inRoomFbs = new Set(humanSlots.map((s) => s.fb).filter(Boolean));
+    const inRoomNames = new Set(humanSlots.filter((s) => !s.fb).map((s) => String(s.name).toLocaleLowerCase('tr')));
     list.textContent = '';
-    const on = friends.filter((f) => onl.has(f.fb) && !inRoom.has(String(f.name).toLocaleLowerCase('tr')));
+    const on = friends.filter((f) => onl.has(f.fb) && !inRoomFbs.has(f.fb) && !inRoomNames.has(String(f.name).toLocaleLowerCase('tr')));
     if (!on.length) { list.append(h('span', 'prof-dim', tr('Davet edilebilecek çevrimiçi arkadaşın yok. Sağdaki listeden herkesi davet edebilirsin.'))); return true; }
     for (const f of on) {
       const chip = h('span', 'lb-friend');

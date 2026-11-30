@@ -768,7 +768,9 @@
         if (url.pathname === '/mp/online') {
           const fbs = Array.isArray(body.fbs) ? body.fbs.filter(f => typeof f === 'string' && FB_OK.test(f)).slice(0, 200) : [];
           inboxOf(me.fb).seen = Date.now();
-          reply(res, 200, J, JSON.stringify({ online: fbs.filter(isOnline) }));
+          const on = fbs.filter(isOnline), cards = {};
+          for (const fb of on) { const c = inboxes.get(fb)?.card; if (c) cards[fb] = { name: c.name, av: c.av }; }
+          reply(res, 200, J, JSON.stringify({ online: on, cards }));
           return;
         }
         const to = String(body.to || ''), code = String(body.code || '').toUpperCase();
