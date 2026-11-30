@@ -2,6 +2,19 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
+    v: '0.9.16', date: '2026-11-30', title: 'Haftanın Oyuncuları ve Zafer Kuralı',
+    items: [
+      'Zafer kuralı eski haline döndü: birim üreten bütün binaları yıkılan oyuncu yenilir, saklanan köylüler maçı artık uzatmıyor.',
+      'Ana menüde Genel Sohbetin yanına Haftanın Oyuncuları eklendi: son 7 günde en çok TP kazananlar sıralanıyor.',
+      'Arkadaşlar listesinde isim değiştiren arkadaşın yeni adı görünüyor ve çevrimiçi durumu doğru gösteriliyor.',
+      'Çok Oyunculu oda listesinde aynı odanın birden fazla görünmesi ve kapanan odaların listede kalması düzeltildi.',
+      'Çok oyunculu oda kurarken Sanayi Çağı başlangıcı seçilince başka bir ayar değişince Barut Çağına dönmesi düzeltildi.',
+      'Çok sayıda farklı birim seçince birim türleri artık alt alta diziliyor ve kaydırılabiliyor.',
+      'Tek oyunculu maçtayken gelen oyun davetleri köşede görünüyor; oradan kabul edip katılabilirsin.',
+      'Çok oyunculu maçta ve izleme modunda da üst çubukta menü düğmesi var: ses ayarları ve maçtan ayrılma oradan açılıyor.',
+    ],
+  },
+  {
     v: '0.9.15', date: '2026-11-29', title: 'Akıcılık Güncellemesi',
     items: [
       'Çok sayıda bina olduğunda oyunun kasması giderildi: yüzlerce binalı şehirlerde bile oyun akıcı.',
