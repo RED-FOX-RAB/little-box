@@ -767,6 +767,7 @@ console.log('Mandatory accounts: automatic user name, avatar, TP ledger, sign ou
   let clockMs = T;   // (the server clock: tickets expire on the same time line as the client)
   const idm = createIdentity({ noAuth: true, now: () => clockMs, tpMinMs: 5 * 60 * 1000 });
   const json = (o, status = 200) => ({ ok: status < 300, status, json: async () => o });
+  const onlineCards = new Map();
   const mkPc = () => {
     const X = pc(fz);
     X.profile.clear = () => X.ls.removeItem(P.PROFILE_KEY);
@@ -781,6 +782,12 @@ console.log('Mandatory accounts: automatic user name, avatar, TP ledger, sign ou
       if (!me) return json({ error: 'ticket' }, 401);
       if (url === '/mp/tp/start') return json(idm.matchStart(me, body));
       if (url === '/mp/tp/claim') return json(idm.matchClaim(me, body));
+      if (url === '/mp/online') {
+        const on = (body.fbs || []).filter((f) => onlineCards.has(f));
+        const cards = {};
+        for (const f of on) cards[f] = onlineCards.get(f);
+        return json({ online: on, cards });
+      }
       return json({}, 404);
     };
     return X;
@@ -857,7 +864,62 @@ console.log('Mandatory accounts: automatic user name, avatar, TP ledger, sign ou
     ok(fz.stats.reads === r0, 'friends and the players list are not read again on the next open: ' + (fz.stats.reads - r0) + ' reads'); }
   ok(fl.length === 1 && fl[0].fb === B1.cloud.user.uid && fl[0].name === 'aliveli2', 'friends list read back');
   ok(fz.paths('users/' + A1.cloud.user.uid + '/friends/').length === 1, 'the list lives under my account (owner-only rules)');
+  // friend renames and changes avatar: friends() reads profiles/{fb} once per session without writing back friend docs
+  ok((await B1.cloud.rename('Fatih')).ok && (await B1.cloud.setAvatar('helm')).ok, 'friend renamed to Fatih');
+  await B1.cloud.flush();
+  A2.cloud._friends = null;
+  { const r0 = fz.stats.reads, w0 = fz.stats.writes;
+    const [fl1, fl2] = await Promise.all([A2.cloud.friends(), A2.cloud.friends()]);
+    fl = fl1;
+    ok(fl1.length === 1 && fl2.length === 1 && fl1[0].fb === B1.cloud.user.uid && fl1[0].name === 'Fatih' && fl1[0].avatar === 'helm', 'friends list shows friend\'s current name & avatar from profiles/{fb}');
+    ok(fz.stats.reads - r0 === 2, 'concurrent friends() calls share one query + one batchGet (' + (fz.stats.reads - r0) + ' reads)');
+    ok(fz.stats.writes === w0, 'friends() does not write back stored friend docs (' + (fz.stats.writes - w0) + ' writes)');
+    ok(fz.data('users/' + A2.cloud.user.uid + '/friends/' + B1.cloud.user.uid).name === 'aliveli2', 'stored friend doc kept read-only as fallback'); }
+  // cached for the whole session (no TTL re-reads even after > 10 minutes)
+  { const r0 = fz.stats.reads;
+    T += 15 * 60 * 1000;
+    await A2.cloud.friends();
+    ok(fz.stats.reads === r0, 'friends() stays session-cached with 0 extra reads after 15 minutes'); }
+  // live rename while online: online() follows uid and syncs live card with 0 extra Firestore reads or writes
+  onlineCards.set(B1.cloud.user.uid, { name: 'Fatih2', av: 'shield' });
+  { const r0 = fz.stats.reads, w0 = fz.stats.writes;
+    const onSet = await A2.cloud.online([B1.cloud.user.uid]);
+    fl = await A2.cloud.friends();
+    await settle();
+    ok(onSet.has(B1.cloud.user.uid), 'online status follows uid after rename');
+    ok(fl.length === 1 && fl[0].name === 'Fatih2' && fl[0].avatar === 'shield', 'online() updates cached friend name/avatar live');
+    ok(fz.stats.reads === r0 && fz.stats.writes === w0, 'live friend card sync via /mp/online costs 0 Firestore reads and 0 writes'); }
   ok((await A2.cloud.removeFriend(f1.fb)).ok && (await A2.cloud.friends()).length === 0, 'remove friend');
+  // addFriend / removeFriend while a friends() fetch is in flight must not be overwritten by the stale fetch
+  {
+    const later = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
+    const origQuery = A2.cloud.fs.query;
+    // case 1: addFriend during in-flight friends()
+    A2.cloud._friends = null;
+    const gAdd = later();
+    A2.cloud.fs.query = async (...a) => { const res = await origQuery(...a); await gAdd.p; return res; };
+    const inflightAdd = A2.cloud.friends();
+    await settle();
+    A2.cloud.fs.query = origQuery;
+    ok((await A2.cloud.addFriend(f1)).ok, 'addFriend while friends() is in flight');
+    gAdd.go();
+    await inflightAdd;
+    const afterAdd = await A2.cloud.friends();
+    ok(afterAdd.length === 1 && afterAdd[0].fb === f1.fb, 'stale in-flight friends() does not overwrite cache after addFriend');
+
+    // case 2: removeFriend during in-flight friends()
+    A2.cloud._friends = null;
+    const gRem = later();
+    A2.cloud.fs.query = async (...a) => { const res = await origQuery(...a); await gRem.p; return res; };
+    const inflightRem = A2.cloud.friends();
+    await settle();
+    A2.cloud.fs.query = origQuery;
+    ok((await A2.cloud.removeFriend(f1.fb)).ok, 'removeFriend while friends() is in flight');
+    gRem.go();
+    await inflightRem;
+    const afterRem = await A2.cloud.friends();
+    ok(afterRem.length === 0, 'stale in-flight friends() does not overwrite cache after removeFriend');
+  }
   await A2.cloud.addFriend(f1);
   // sign out: no profile is left on the PC
   A2.cloud.logout();

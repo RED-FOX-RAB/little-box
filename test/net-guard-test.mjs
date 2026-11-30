@@ -87,6 +87,11 @@ console.log('Hostile lobby state from the host');
   H._send('lobby', { k: 'state', state: { code, hostPeer: 'zz', settings: {}, slots: [{ kind: 'human', peer: 'zz', name: 'X' }] } });
   await runFor(200);
   ok(J.state === st, 'states without a usable slot list, or naming another host, are ignored');
+  // startAge 4 (Industrial) stays 4 when other settings change
+  H.setSettings({ startAge: 4 });
+  H.setSettings({ mapSize: 384 });
+  await runFor(200);
+  ok(H.state.settings.startAge === 4 && J.state.settings.startAge === 4, 'startAge 4 (Industrial) is preserved across other setting changes');
   H.close(); J.close();
 }
 

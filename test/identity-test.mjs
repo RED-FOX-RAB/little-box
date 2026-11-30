@@ -111,6 +111,8 @@ const UID = 'a'.repeat(32);
   ledger = r.ledger;
   r = id.matchClaim(me, { mt, result: 'won', ledger });
   ok(r.ok && r.gained === 0 && r.tp === 3, 'the same match never counts twice');
+  r = id.matchClaim(me, { mt, result: 'won', ledger: '' });
+  ok(r.ok && r.gained === 0, 'replaying the same match ticket with an empty ledger gives 0 TP');
   mt = start(); clock += MIN + 1000;
   r = id.matchClaim(me, { mt, result: 'lost', ledger });
   ok(r.gained === TP_LOSS && r.tp === 4, 'a loss gives ' + TP_LOSS + ' TP');

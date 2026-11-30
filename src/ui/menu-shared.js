@@ -114,11 +114,12 @@ export const SVG_HELP = `<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="tr
 export const SVG_SWORDS = `<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 3H3v3.2l7.1 7.1-2.2 2.2-1.4-1.4-1.4 1.4 2.1 2.1-2.4 2.4 1.4 1.4 2.4-2.4 2.1 2.1 1.4-1.4-1.4-1.4 2.2-2.2 2.2 2.2-1.4 1.4 1.4 1.4 2.1-2.1 2.4 2.4 1.4-1.4-2.4-2.4 2.1-2.1-1.4-1.4-1.4 1.4-2.2-2.2L21 6.2V3h-3.2L12 8.8z"/></svg>`;
 export const SVG_SCROLL = `<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3a2.5 2.5 0 0 0-2.5 2.5V7h2v11.5A2.5 2.5 0 0 0 8 21h9.5a2.5 2.5 0 0 0 2.5-2.5V17h-2V5.5A2.5 2.5 0 0 0 15.5 3zm2.5 4h7v2h-7zm0 4h7v2h-7zm0 4h5v2h-5z"/></svg>`;
 export const SVG_GITHUB = `<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>`;
+export const SVG_TROPHY = `<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v2h3v3c0 2.3-1.5 4.2-3.7 4.8A5.5 5.5 0 0 1 13 15.9V18h3v2H8v-2h3v-2.1A5.5 5.5 0 0 1 7.7 13.8C5.5 13.2 4 11.3 4 9V6h3zm-1 4v1c0 1.3.7 2.4 1.8 2.8A5.5 5.5 0 0 1 7 9V8zm12 0h-1v1a5.5 5.5 0 0 1-.8 2.8c1.1-.4 1.8-1.5 1.8-2.8z"/></svg>`;
 
 // Build & decorate the shared Genel Sohbet panel for menu2 / menu3.
 // opts: { cls, titleWrapCls, icoCls, rulesIcoCls, sendIcoCls, iconOnlySend }
 export function buildMenuChat(ui, opts = {}) {
-  const gc = gchatPanel(ui, { colorNames: true });
+  const gc = gchatPanel(ui, { colorNames: true, weekly: true });
   if (!gc) return null;
   if (opts.cls) gc.classList.add(opts.cls);
   const head = gc.querySelector('.gc-head');
@@ -129,6 +130,8 @@ export function buildMenuChat(ui, opts = {}) {
       wrap.append(htmlEl('span', opts.icoCls || '', SVG_CHAT), ttl);
       head.prepend(wrap);
     }
+    const wb = head.querySelector('.gc-wbtn');
+    if (wb) wb.prepend(htmlEl('span', opts.rulesIcoCls || '', SVG_TROPHY));
     const rb = head.querySelector('.gc-rbtn');
     if (rb) rb.prepend(htmlEl('span', opts.rulesIcoCls || '', SVG_BOOK));
   }

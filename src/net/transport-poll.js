@@ -57,6 +57,7 @@ export class PollTransport {
     this._peers = new Set();
     this._run = false;
     this._onHello = null;
+    this._pollCtl = null;
   }
 
   connect(roomCode) {
@@ -77,7 +78,12 @@ export class PollTransport {
     while (this._run && this.room === room) {
       try {
         const tk = this._ticket ? '&tk=' + encodeURIComponent(this._ticket) : '';
-        const r = await fetchT(`${this.base}/mp/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(this.id)}${tk}&t=${Date.now()}`, { cache: 'no-store' }, 32000);
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        this._pollCtl = ctl;
+        const to = ctl ? setTimeout(() => { try { ctl.abort(); } catch { /* ignore */ } }, 32000) : null;
+        let r;
+        try { r = await fetch(`${this.base}/mp/poll?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(this.id)}${tk}&t=${Date.now()}`, Object.assign({ cache: 'no-store' }, ctl ? { signal: ctl.signal } : {})); }
+        finally { if (to) clearTimeout(to); if (this._pollCtl === ctl) this._pollCtl = null; }
         if (r.status === 409) { this._dupStop(); break; }
         if (r.status === 401 || r.status === 403) { await this._tk(true); throw new Error('poll ' + r.status); }
         if (!r.ok) throw new Error('poll ' + r.status);
@@ -164,6 +170,9 @@ export class PollTransport {
   on(topic, fn) { if (!this._h.has(topic)) this._h.set(topic, []); this._h.get(topic).push(fn); }
   peers() { return [...this._peers]; }
   onPeers(fn) { this._peerFns.push(fn); }
-  close() { this._run = false; this.room = null; this._peers.clear(); this.up = false; }
+  close() {
+    this._run = false; this.room = null; this._peers.clear(); this.up = false;
+    if (this._pollCtl) { try { this._pollCtl.abort(); } catch { /* ignore */ } this._pollCtl = null; }
+  }
 }
 identMixin(PollTransport);

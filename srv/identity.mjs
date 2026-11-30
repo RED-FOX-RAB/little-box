@@ -33,6 +33,7 @@ export const TP_WIN_CAP = 6, TP_WIN_CAP_MS = 3600 * 1000;   // at most 6 wins cr
 export const MP_JOIN_MS = 3 * 60 * 1000;     // the tickets of one multiplayer match are asked for within this time
 export const MP_WAIT_MS = 45 * 1000;         // a multiplayer win waits this long for the other players' reports
 const MP_GROUPS_MAX = 20000;
+const CREDITED_MIDS_MAX = 100000;
 const UID_RE = /^[0-9a-f]{32}$/;
 const FB_RE = /^[A-Za-z0-9]{1,128}$/;
 const AVATAR_RE = /^[a-z0-9-]{1,24}$/;
@@ -264,6 +265,25 @@ export function createIdentity(opts = {}) {
     sweptAt = t;
     for (const [id, g] of groups) if (t - g.t0 > MATCH_TTL || groups.size > MP_GROUPS_MAX) { groups.delete(id); if (roomGroup.get(g.room) === id) roomGroup.delete(g.room); }
   }
+  // server-side record of credited match ids (independent of client-supplied ledger): blocks replaying a ticket with ''
+  const creditedMids = new Map();   // mid -> credited time (ms)
+  let midsSweptAt = 0;
+  function sweepMids(t) {
+    if (t - midsSweptAt < 60000 && creditedMids.size < CREDITED_MIDS_MAX) return;
+    midsSweptAt = t;
+    for (const [id, at] of creditedMids) if (t - at > MATCH_TTL) creditedMids.delete(id);
+    while (creditedMids.size >= CREDITED_MIDS_MAX) {
+      const first = creditedMids.keys().next().value;
+      if (first === undefined) break;
+      creditedMids.delete(first);
+    }
+  }
+  function midCredited(mid, t) {
+    const at = creditedMids.get(mid);
+    if (at == null) return false;
+    if (t - at > MATCH_TTL) { creditedMids.delete(mid); return false; }
+    return true;
+  }
   // an account's team in a group: the one it named at /mp/tp/start (none: a team of its own)
   const teamKey = (g, fb) => { const tm = g.holders.get(fb); return tm != null ? 't' + tm : 'f' + fb; };
   const okTeam = (x) => (Number.isInteger(x) && x >= 0 && x < 64 ? x : null);
@@ -310,7 +330,7 @@ export function createIdentity(opts = {}) {
     const L = openLedger(body.ledger, ident.fb);
     if (!L) return { ok: false, reason: 'TP kaydı doğrulanamadı.' };
     const keep = (reason, extra) => Object.assign({ ok: true, ledger: body.ledger || sign(keys, L), tp: L.tp, gained: 0, reason }, extra || null);
-    if (L.mids.includes(m.mid)) return keep('Bu maç zaten sayıldı.');
+    if (L.mids.includes(m.mid) || midCredited(m.mid, t)) return keep('Bu maç zaten sayıldı.');
     const result = body.result;
     if (result !== 'won' && result !== 'lost') return { ok: false, reason: 'Sonuç geçersiz.' };
     if (t - m.t0 < tpMinMs) return keep('Maç ' + Math.round(tpMinMs / 60000) + ' dakikadan kısa sürdü: TP verilmez.');
@@ -345,9 +365,11 @@ export function createIdentity(opts = {}) {
     const gained = result === 'won' ? TP_WIN : TP_LOSS;
     const N = { v: 1, fb: L.fb, tp: L.tp + gained, w: L.w + (result === 'won' ? 1 : 0), l: L.l + (result === 'lost' ? 1 : 0), n: L.n + 1, last: t, mids: L.mids.concat([m.mid]).slice(-LEDGER_MIDS), wt: result === 'won' ? wt.concat([t]) : wt };
     const ledger = sign(keys, N);
+    sweepMids(t);
+    creditedMids.set(m.mid, t);
     const c = accounts.get(ident.fb);
     if (c) c.ledgerS = ledger;   // (the cached account shows the new TP in its next ticket)
-    return { ok: true, ledger, tp: N.tp, gained, reason: '' };
+    return { ok: true, ledger, tp: N.tp, gained, reason: '', _meta: { mid: m.mid, t0: m.t0, result } };
   }
   // the client asks what its stored ledger is worth
   function ledgerInfo(ident, s) {

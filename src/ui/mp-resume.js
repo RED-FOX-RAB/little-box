@@ -63,8 +63,9 @@ export function showResumeLobby(ui, session) {
   const app = ui.app;
   ui.mode = 'menu';
   ui.menuEl.classList.remove('hidden'); ui.hudEl.classList.add('hidden');
+  ui._closeLobby?.(session);
   ui.lobbySession = session;
-  const box = ui._menuBox('');
+  const box = ui._menuBox('', null, { keepLobby: true });
   box.classList.add('lobby');
   const me = () => session.t && session.t.id;
   let state = session.state, left = false, loading = '';

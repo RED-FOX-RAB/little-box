@@ -129,13 +129,26 @@ function nameCol(key) {
 export function gchatPanel(ui, opts) {
   const cloud = ui.app.cloud;
   const colorNames = !!(opts && opts.colorNames);
+  const showWeekly = !!(opts && opts.weekly);
   const wrap = h('aside', 'gchat panel');
   const head = h('div', 'gc-head');
-  head.append(h('span', 'gc-title', tr('Genel Sohbet')));
+  const title = h('span', 'gc-title', tr('Genel Sohbet'));
+  head.append(title);
+  let wbtn = null, wlbl = null, weeklyBox = null;
+  if (showWeekly) {
+    wbtn = h('button', 'gc-wbtn'); wbtn.type = 'button';
+    wlbl = h('span', 'gc-wlbl', tr('Haftanın Oyuncuları'));
+    wbtn.append(wlbl);
+    head.append(wbtn);
+  }
   const rb = h('button', 'gc-rbtn', tr('Kurallar')); rb.type = 'button'; rb.onclick = () => { safe(() => ui._click()); showRules(ui); };
   head.append(rb);
   const list = h('div', 'gc-list');
   list.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+  if (showWeekly) {
+    weeklyBox = h('div', 'gc-weekly hidden');
+    weeklyBox.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+  }
   const form = h('form', 'gc-form');
   const inp = h('input', 'mpinput gc-inp');
   inp.maxLength = FB_MAX;
@@ -148,7 +161,61 @@ export function gchatPanel(ui, opts) {
   const go = h('button', 'mbtn small primary gc-go', tr('Gönder')); go.type = 'submit';
   const msg = h('div', 'gc-msg hidden');
   form.append(withMention(inp), go);
-  wrap.append(head, list, msg, form);
+  if (weeklyBox) wrap.append(head, list, weeklyBox, msg, form);
+  else wrap.append(head, list, msg, form);
+  if (showWeekly && wbtn && weeklyBox) {
+    let showingWeekly = false, wSeq = 0;
+    const renderWeekly = (rows) => {
+      weeklyBox.textContent = '';
+      weeklyBox.append(h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP')));
+      if (!rows.length) { weeklyBox.append(h('div', 'prof-dim gc-empty', tr('Son 7 günde henüz TP kazanan oyuncu yok.'))); return; }
+      rows.forEach((p, idx) => {
+        const rank = idx + 1;
+        const row = h('div', 'gc-wrow' + (rank <= 3 ? ' top' + rank : ''));
+        row.append(h('span', 'gc-wrank', '#' + rank));
+        row.append(avatarEl(p.avatar, p.name || String(rank), 'av-sm'));
+        row.append(h('span', 'gc-wname', pn(p.name) || tr('Oyuncu')));
+        row.append(h('span', 'gc-wtp', tr('{0} TP', p.tp | 0)));
+        weeklyBox.append(row);
+      });
+    };
+    const loadWeekly = async () => {
+      const seq = ++wSeq;
+      weeklyBox.textContent = '';
+      weeklyBox.append(h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP')), h('div', 'prof-dim gc-empty', tr('Yükleniyor...')));
+      try {
+        const data = cloud && cloud.weeklyTop
+          ? await cloud.weeklyTop()
+          : await fetch('/mp/weekly').then((r) => (r.ok ? r.json() : Promise.reject(new Error(tr('Sıralama alınamadı ({0}).', r.status)))));
+        if (seq !== wSeq || !showingWeekly || !wrap.isConnected) return;
+        renderWeekly(Array.isArray(data && data.players) ? data.players : []);
+      } catch (e) {
+        if (seq !== wSeq || !showingWeekly || !wrap.isConnected) return;
+        weeklyBox.textContent = '';
+        weeklyBox.append(h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP')), h('div', 'prof-dim gc-empty', errText(e)));
+      }
+    };
+    wbtn.onclick = () => {
+      safe(() => ui._click());
+      showingWeekly = !showingWeekly;
+      wrap.classList.toggle('weekly-on', showingWeekly);
+      wbtn.classList.toggle('on', showingWeekly);
+      title.textContent = showingWeekly ? tr('Haftanın Oyuncuları') : tr('Genel Sohbet');
+      wlbl.textContent = showingWeekly ? tr('Sohbete Dön') : tr('Haftanın Oyuncuları');
+      rb.classList.toggle('hidden', showingWeekly);
+      list.classList.toggle('hidden', showingWeekly);
+      weeklyBox.classList.toggle('hidden', !showingWeekly);
+      if (showingWeekly) {
+        msg.classList.add('hidden');
+        form.classList.add('hidden');
+        loadWeekly();
+      } else {
+        if (cloud && cloud.loggedIn) form.classList.remove('hidden');
+        if (msg.textContent) msg.classList.remove('hidden');
+        requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
+      }
+    };
+  }
   if (!cloud || !cloud.loggedIn) {
     list.append(h('div', 'prof-dim gc-empty', tr('Sohbet için giriş yap.')));
     form.classList.add('hidden');

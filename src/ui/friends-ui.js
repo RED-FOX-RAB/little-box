@@ -104,6 +104,7 @@ export function menuFriends(ui, note) {
   };
   const refreshOnline = async () => {
     try { onl = await cloud.online([...new Set([...friends, ...players].map((c) => c.fb))]); } catch (e) { onl = new Set(); }
+    try { friends = await cloud.friends(); } catch (e) { /* keep previous list */ }
     if (!box.isConnected) return;
     drawMine(); drawAll(); drawFound();
   };
@@ -155,10 +156,13 @@ export function lobbyInvites(ui, session) {
     }
     let onl = new Set();
     try { onl = await cloud.online(friends.map((f) => f.fb)); } catch (e) { /* shown as offline */ }
-    // (friends already in the room are not offered; slot names are the relay-verified account names)
-    const inRoom = new Set(((session.state && session.state.slots) || []).filter((s) => s.kind === 'human' && s.peer).map((s) => String(s.name).toLocaleLowerCase('tr')));
+    try { friends = await cloud.friends(); } catch (e) { /* keep previous list */ }
+    // (friends already in the room are not offered: match by verified account uid first, name only for unverified slots)
+    const humanSlots = ((session.state && session.state.slots) || []).filter((s) => s.kind === 'human' && s.peer);
+    const inRoomFbs = new Set(humanSlots.map((s) => s.fb).filter(Boolean));
+    const inRoomNames = new Set(humanSlots.filter((s) => !s.fb).map((s) => String(s.name).toLocaleLowerCase('tr')));
     list.textContent = '';
-    const on = friends.filter((f) => onl.has(f.fb) && !inRoom.has(String(f.name).toLocaleLowerCase('tr')));
+    const on = friends.filter((f) => onl.has(f.fb) && !inRoomFbs.has(f.fb) && !inRoomNames.has(String(f.name).toLocaleLowerCase('tr')));
     if (!on.length) { list.append(h('span', 'prof-dim', tr('Davet edilebilecek çevrimiçi arkadaşın yok. Sağdaki listeden herkesi davet edebilirsin.'))); return true; }
     for (const f of on) {
       const chip = h('span', 'lb-friend');
@@ -185,10 +189,13 @@ export function lobbyInvites(ui, session) {
 // m: {type:'invite', code, from: {fb, name, av, tp}}
 export function showInvite(ui, m) {
   if (ui?.settings?.blockInvites) return;
+  if (ui?.app?.net) return;   // never show during a live multiplayer session
   if (!m || m.type !== 'invite' || !/^[A-Z0-9]{5}$/.test(m.code || '') || !m.from) return;
   const host = ui.root || document.body;
   let stack = host.querySelector('.invites');
   if (!stack) { stack = h('div', 'invites'); host.append(stack); }
+  const inGame = !!(ui?.mode === 'hud' && ui?.app?.game && !ui.app.demo && !ui.app.net);
+  stack.classList.toggle('in-game', inGame);
   for (const c of stack.querySelectorAll('.invite-card')) if (c.dataset.code === m.code) c.remove();
   const card = h('div', 'invite-card panel');
   card.dataset.code = m.code;
@@ -206,7 +213,13 @@ export function showInvite(ui, m) {
     safe(() => ui._click());
     const app = ui.app;
     if (app.net) { if (!(await ask({ title: tr('Davete Katıl'), text: tr('Şu an çok oyunculu bir maçtasın. Ondan çıkıp davete katılmak istiyor musun?'), ok: tr('Katıl') }))) return; safe(() => app.leaveMultiplayer()); }
-    else if (app.game && !app.demo && !app.game.over && ui.mode === 'hud') { if (!(await ask({ title: tr('Davete Katıl'), text: app.game.cfg?.tutorial ? tr('Öğretici kapanacak (öğretici kaydedilmez). Davete katılınsın mı?') : tr('Oyunun kapanacak (otomatik kayıt alınır). Davete katılınsın mı?'), ok: tr('Katıl') }))) return; await Promise.resolve(safe(() => app.saveGame('auto'))).catch(() => {}); safe(() => app.toMenu()); }
+    else if (app.game && !app.demo) {
+      if (!app.game.over) {
+        if (!(await ask({ title: tr('Davete Katıl'), text: app.game.cfg?.tutorial ? tr('Öğretici kapanacak (öğretici kaydedilmez). Davete katılınsın mı?') : tr('Oyunun kapanacak (otomatik kayıt alınır). Davete katılınsın mı?'), ok: tr('Katıl') }))) return;
+        if (!app.game.cfg?.tutorial) await Promise.resolve(safe(() => app.saveGame('auto'))).catch(() => {});
+      }
+      safe(() => app.toMenu());
+    }
     if (ui.lobbySession) { safe(() => ui.lobbySession.close()); ui.lobbySession = null; }
     yes.disabled = true; yes.textContent = tr('Katılınıyor...');
     try {
@@ -220,7 +233,7 @@ export function showInvite(ui, m) {
   acts.append(yes, no);
   card.append(top, acts);
   stack.append(card);
-  safe(() => ui.app.audio?.ui('select'));
+  safe(() => (inGame && ui.app.audio?.play ? ui.app.audio.play('invite') : ui.app.audio?.ui('select')));
   // (owner 2026-11-25: an invite that came while the game was in another tab was lost) a sound that plays in the
   // background, a blinking tab title and a system notification; the card waits until the player is back
   let timer = null;

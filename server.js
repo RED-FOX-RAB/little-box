@@ -33,6 +33,21 @@
     store: SA_STORE,
     log: (t, e) => logErr(t, e),
   });
+  // weekly top players (srv/weekly.mjs): rolling 7-day TP gained (Turkey time), counted where the server grants TP
+  const WKM = await import(pathToFileURL(path.join(ROOT, 'srv', 'weekly.mjs')).href);
+  let weeklyStore = SA_STORE;
+  if (!weeklyStore && NO_AUTH && process.env.AEVUM_WEEKLY_FAKE) {
+    const wf = process.env.AEVUM_WEEKLY_FAKE;
+    weeklyStore = {
+      async doc() { try { return JSON.parse(fs.readFileSync(wf, 'utf8')); } catch { return null; } },
+      async patch(_p, fields) { fs.writeFileSync(wf, JSON.stringify({ fields }), 'utf8'); },
+    };
+  }
+  const WEEKLY = WKM.createWeekly({
+    store: weeklyStore,
+    log: (t, e) => logErr(t, e),
+  });
+  WEEKLY.load(); setTimeout(() => WEEKLY.load(), 25000).unref();
   if (!SA) console.warn('AEVUM_SA yok: istatistikler yalnizca bellekte tutulur.');
   // the owner's admin page (/admin, /mp/admin/*, srv/admin.mjs): the @claude lines and the decisions on them, live
   // from Firestore. Without a service account only local tests have one (AEVUM_NO_AUTH: an in-memory store, seeded
@@ -45,7 +60,7 @@
     adminStore = ADM.createMemoryAdminStore(seed);
   }
   const ADMIN = adminStore ? ADM.createAdmin({ store: adminStore }) : null;
-  setInterval(() => { STATS.flush().catch(() => {}); }, 3 * 60 * 1000).unref();
+  setInterval(() => { STATS.flush().catch(() => {}); WEEKLY.flush().catch(() => {}); }, 3 * 60 * 1000).unref();
   // ---- update notices (owner 2026-11-20: players are told before an update and continue where they left off) ----
   // How a release goes:
   //   1. The owner clicks "Güncelleme Duyur" in the main menu (owner only) -> POST /mp/announce {inSec: 60}.
@@ -100,10 +115,11 @@
     if (stopping) { process.exit(0); return; }   // (a second Ctrl+C: right away)
     stopping = true;
     notice = { id: 'r' + Date.now().toString(36), kind: 'restart', at: Date.now() + DRAIN_MS, msg: (notice && notice.msg) || '' };
-    let flushed = false, drained = false;
-    const end = () => { if (flushed && drained) process.exit(0); };
-    Promise.all([STATS.flush(), gchatSave()]).then(() => { flushed = true; end(); }, () => { flushed = true; end(); });
-    setTimeout(() => { drained = true; end(); setTimeout(() => process.exit(0), 4000).unref(); }, DRAIN_MS).unref();
+    const firstFlush = Promise.all([STATS.flush(), WEEKLY.flush(), gchatSave()]).catch(() => {});
+    setTimeout(() => {
+      setTimeout(() => process.exit(0), 4000).unref();
+      firstFlush.then(() => WEEKLY.flush()).catch(() => {}).finally(() => process.exit(0));
+    }, DRAIN_MS).unref();
   }
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, onStopSignal);
   // (Windows gives a child process no real SIGTERM: test/notice-test.mjs sends it over the IPC channel instead)
@@ -162,6 +178,7 @@
     const r = rooms.get(room);
     if (!r || r.get(peer) !== obj) return;
     r.delete(peer);
+    if (peer === r.host) r.lobby = null;
     for (const o of r.values()) tell(o, { type: 'left', peer });
     if (!r.size) { rooms.delete(room); emptySince.set(room, Date.now()); }
   }
@@ -494,31 +511,46 @@
   function noteLobby(r, d, sender) {
     if (!d || typeof d !== 'object') return;
     if (d.k === 'start') { r.started = true; r.lobby = null; return; }
+    if (d.k === 'close') { r.lobby = null; return; }
     if (d.k !== 'state' || r.started) return;
     const st = d.state;
     if (!st || typeof st !== 'object' || !Array.isArray(st.slots) || !st.settings || typeof st.settings !== 'object') return;
     if (st.listed === false || st.resume) { r.lobby = null; return; }
     const set = st.settings, hs = st.slots.find(s => s && s.kind === 'human' && s.peer === r.host);
     const id = sender && sender.ident;
+    const now = Date.now();
+    // one account can only host one live open lobby at a time: unlist any older ghost lobby of the same host
+    if (id && id.fb) {
+      for (const other of rooms.values()) {
+        if (other !== r && !other.started && other.lobby && other.lobby.fb === id.fb) other.lobby = null;
+      }
+    }
     r.lobby = {
+      fb: id ? id.fb : null,
       host: String((id && id.name) || (hs && hs.name) || 'Oyuncu').slice(0, 20),
       uid: id ? id.uid : null, av: id ? id.av : null, tp: id ? id.tp | 0 : 0,
       n: st.slots.filter(s => s && s.kind === 'human').length, slots: Math.min(st.slots.length, 99),
       map: typeof set.mapType === 'string' && /^[a-z_-]{1,20}$/.test(set.mapType) ? set.mapType : null,
       size: Number.isInteger(set.mapSize) && set.mapSize > 0 && set.mapSize <= 4096 ? set.mapSize : null,
-      t0: (r.lobby && r.lobby.t0) || Date.now(), t: Date.now(),
+      t0: (r.lobby && r.lobby.t0) || now, t: now,
     };
   }
   function openRooms() {
-    const now = Date.now(), out = [];
+    const now = Date.now(), byHost = new Map(), raw = [];
     for (const [code, r] of rooms) {
       const l = r.lobby;
       if (!l || r.started || now - l.t > ROOM_CARD_MS || l.slots >= LOBBY_MAX || !/^[A-Z0-9]{5}$/.test(code)) continue;
       const h = r.get(r.host); if (!h || h.dead) continue;
-      out.push({ code, host: l.host, uid: l.uid, av: l.av, tp: l.tp, n: l.n, slots: l.slots, max: LOBBY_MAX, map: l.map, size: l.size, t0: l.t0 });
+      const item = { code, host: l.host, uid: l.uid, av: l.av, tp: l.tp, n: l.n, slots: l.slots, max: LOBBY_MAX, map: l.map, size: l.size, t0: l.t0, _t: l.t };
+      const hk = l.fb ? 'fb:' + l.fb : (l.uid ? 'u:' + l.uid : '');
+      if (hk) {
+        const prev = byHost.get(hk);
+        if (!prev || item._t > prev._t || (item._t === prev._t && item.t0 > prev.t0)) byHost.set(hk, item);
+      } else raw.push(item);
     }
+    const out = raw.concat([...byHost.values()]);
     out.sort((a, b) => (b.n - a.n) || (b.t0 - a.t0));
-    return out.slice(0, ROOMS_LISTED).map(({ t0, ...o }) => o);
+    return out.slice(0, ROOMS_LISTED).map(({ t0, _t, ...o }) => o);
   }
   // relays one {topic, data} message of `peer` to the rest of its room (shared by POST /mp/send and WebSocket)
   function relay(room, peer, m, n) {
@@ -741,6 +773,11 @@
       STATS.report(30).then(r => reply(res, 200, J, JSON.stringify(r)), e => { logErr('stats', e); reply(res, 500, J, '{"error":"stats"}'); });
       return;
     }
+    // ---- weekly top players (last 7 days TP gained, srv/weekly.mjs): public top 50 {name, avatar, tp}, cached 1 min ----
+    if (url.pathname === '/mp/weekly' && req.method === 'GET') {
+      reply(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }, JSON.stringify(WEEKLY.top()));
+      return;
+    }
     // ---- the owner's admin page data: owner only, the ticket in the X-Aevum-Ticket header only (never the query or a
     // cookie, so another site cannot make a browser call these) ----
     if (url.pathname.startsWith('/mp/admin/')) { handleAdmin(req, res, url); return; }
@@ -768,7 +805,9 @@
         if (url.pathname === '/mp/online') {
           const fbs = Array.isArray(body.fbs) ? body.fbs.filter(f => typeof f === 'string' && FB_OK.test(f)).slice(0, 200) : [];
           inboxOf(me.fb).seen = Date.now();
-          reply(res, 200, J, JSON.stringify({ online: fbs.filter(isOnline) }));
+          const on = fbs.filter(isOnline), cards = {};
+          for (const fb of on) { const c = inboxes.get(fb)?.card; if (c) cards[fb] = { name: c.name, av: c.av }; }
+          reply(res, 200, J, JSON.stringify({ online: on, cards }));
           return;
         }
         const to = String(body.to || ''), code = String(body.code || '').toUpperCase();
@@ -870,6 +909,7 @@
         if (url.pathname === '/mp/auth') {
           ID.auth(body).then((r) => {
             if (isBanned(r.ident.fb, req)) { noteBannedIp(r.ident.fb, req); fail(403, 'Bu hesap oyundan uzaklaştırıldı.'); return; }
+            WEEKLY.touch(r.ident);
             reply(res, 200, J, JSON.stringify(Object.assign(r, OWNERS.has(r.ident.fb) ? { owner: true } : {})));
           }, (e) => {
             if (e instanceof IDM.IdentityError) { fail(e.status, e.message); return; }
@@ -884,7 +924,12 @@
           else if (url.pathname === '/mp/tp/claim') {
             // a credited match: the new TP comes with a new relay ticket (the client needs no /mp/auth, 3-4 reads)
             const r = ID.matchClaim(me, body);
-            if (r && r.ok && r.gained) Object.assign(r, ID.reticket(me, r.tp));
+            const meta = r && r._meta;
+            if (meta) delete r._meta;
+            if (r && r.ok && r.gained) {
+              WEEKLY.add(me, r.gained, meta);
+              Object.assign(r, ID.reticket(me, r.tp));
+            }
             reply(res, 200, J, JSON.stringify(r));
           }
           else if (url.pathname === '/mp/tp/info') reply(res, 200, J, JSON.stringify(ID.ledgerInfo(me, body.ledger)));

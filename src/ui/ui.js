@@ -415,6 +415,7 @@ export class UI {
     this.menuEl.classList.remove('hidden');
     this.hudEl.classList.add('hidden');
     this._hideTip();
+    this._syncInvitePos();
     this._menuMain();
   }
   showHUD() {
@@ -424,9 +425,27 @@ export class UI {
     this.hudEl.classList.remove('hidden');
     this.cardSig = null; this.selSig = null; this.questSig = null;
     this._clearDirty = true; this._chatPosDirty = true;
+    this._syncInvitePos();
+  }
+  _isInMultiplayer() { return !!this.app?.net; }
+  _isInSinglePlayer() { return !!(this.mode === 'hud' && this.app?.game && !this.app.demo && !this.app.net); }
+  _syncInvitePos() {
+    const stack = (this.root || document.body)?.querySelector('.invites');
+    if (!stack) return;
+    if (this._isInMultiplayer()) { stack.remove(); return; }
+    stack.classList.toggle('in-game', this._isInSinglePlayer());
+  }
+  clearInvites() { (this.root || document.body)?.querySelector('.invites')?.remove(); }
+  // close any open lobby session when navigating away (unless keeping `keep` for the lobby itself)
+  _closeLobby(keep = null) {
+    const s = this.lobbySession;
+    if (!s || s === keep) return;
+    this.lobbySession = null;
+    safe(() => s.close?.());
   }
   // cls: a "t3-" hook for the theme stylesheets (src/ui/theme3); no rule uses it without the flag
-  _menuBox(html, cls) {
+  _menuBox(html, cls, opts) {
+    if (!opts?.keepLobby) this._closeLobby();
     this.menuEl.innerHTML = ''; this.menuEl.classList.remove('with-hud', 'm-left');
     const box = el('div', 'menu-box panel' + (cls ? ' ' + cls : ''), html);
     this.menuEl.append(box);
@@ -440,6 +459,7 @@ export class UI {
   // signed in with Google (required to play) and the account's profile is here
   _signedIn() { if (TEST_MODE) return true; return !!safe(() => this.app.cloud && this.app.cloud.loggedIn && this.app.getProfile(), false); }
   _menuMain(note) {
+    this._closeLobby();
     if (draftMain) return draftMain(this, note);
     // nothing is playable before signing in with Google (one account = one player)
     if (!this._signedIn()) { loginScreen(this); if (note) this._menuNote(note); return; }
@@ -487,7 +507,7 @@ export class UI {
       fb.classList.add('menu-fb-click'); fb.setAttribute('role', 'button'); fb.tabIndex = 0;
       fb.addEventListener('click', () => { safe(() => this._click()); this._fbBox(); });
       this.menuEl.append(fb); }
-    safe(() => { if (this._signedIn()) { const gc = gchatPanel(this); gc.classList.add('menu-chat'); this.menuEl.append(gc); } });   // "Genel Sohbet" on the right (gchat-ui.js)
+    safe(() => { if (this._signedIn()) { const gc = gchatPanel(this, { weekly: true }); gc.classList.add('menu-chat'); this.menuEl.append(gc); } });   // "Genel Sohbet" on the right (gchat-ui.js)
     safe(() => { const nb = newsBox(this); if (nb) this.menuEl.append(nb); });   // "Duyurular" under the player plate (news-ui.js; it also lines up the chat)
     safe(() => menuHud(this));   // the player plate (avatar, name, level, TP) and account chips around the menu
     // (owner 2026-11-20, drawn on a screenshot) the account unit (player plate, and the status pill and Profil / Çıkış
@@ -1461,6 +1481,7 @@ export class UI {
   _buildSel(ents) {
     const p = this.selEl;
     const prevScroll = p.querySelector('.multi')?.scrollTop || 0;
+    const prevGrpScroll = p.querySelector('.mgrp')?.scrollTop || 0;
     p.innerHTML = '';
     this._selBar = this._selHt = this._selStats = this._selQs = this._selMu = this._selQb = this._selQbT = null;
     p.classList.toggle('empty', !ents.length);
@@ -1517,6 +1538,7 @@ export class UI {
         host = el('div', 'selinfo msel');
         const by = new Map(); for (const x of ents) by.set(x.type, (by.get(x.type) || 0) + 1);
         const row = el('div', 'mgrp', `<b>${ents.length} birim</b>`);
+        row.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
         for (const [t, n] of [...by].sort((a, b) => b[1] - a[1])) {
           const d = this._def({ kind: ents.find((x) => x.type === t).kind, type: t });
           const c = el('button', 'mg', `${d.icon || ico('x-unknown')}<b>×${n}</b>`);
@@ -1536,6 +1558,7 @@ export class UI {
         }
         host.append(row);
         p.append(host);
+        if (prevGrpScroll) row.scrollTop = prevGrpScroll;
       }
       const grid = el('div', 'multi');
       grid.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
@@ -2446,11 +2469,14 @@ export class UI {
     const busy = (b) => btns.forEach((x) => { x.disabled = b; });
     const go = async (code) => {
       err.classList.add('hidden'); busy(true);
+      this._closeLobby();
       try {
         const s = await this._mpSession();
+        if (!box.isConnected) { safe(() => s.close?.()); return; }
         if (code) await s.join(code); else await s.host();
+        if (!box.isConnected) { safe(() => s.close?.()); return; }
         this.showLobby(s);
-      } catch (e) { fail(e); }
+      } catch (e) { if (box.isConnected) fail(e); }
     };
     btns.push(this._mbtn(box, tr('Oda Kur'), () => go(null), 'primary'));
     this._mbtn(box, tr('Arkadaşlar · Davet Et'), () => import('./friends-ui.js').then((m) => m.menuFriends(this)));
@@ -2475,7 +2501,18 @@ export class UI {
     list.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
     wrap.append(head, list); box.append(wrap);
     const SIZE_TR = { 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') };
-    let rooms = null;
+    let rooms = null, seq = 0;
+    const dedupe = (arr) => {
+      const seenCode = new Set(), seenHost = new Set(), out = [];
+      for (const rm of Array.isArray(arr) ? arr : []) {
+        if (!rm || !rm.code || seenCode.has(rm.code)) continue;
+        if (rm.uid && seenHost.has(rm.uid)) continue;
+        seenCode.add(rm.code);
+        if (rm.uid) seenHost.add(rm.uid);
+        out.push(rm);
+      }
+      return out;
+    };
     const draw = () => {
       count.textContent = String(rooms.length);
       list.textContent = '';
@@ -2495,11 +2532,12 @@ export class UI {
       }
     };
     const load = async () => {
+      const my = ++seq;
       let got;
-      try { got = (await cloud.openRooms()).rooms; } catch (e) { if (!rooms) { list.textContent = String(e?.message || e); count.textContent = '-'; } return; }
-      if (!wrap.isConnected) return;
+      try { got = (await cloud.openRooms()).rooms; } catch (e) { if (!rooms && my === seq) { list.textContent = String(e?.message || e); count.textContent = '-'; } return; }
+      if (!wrap.isConnected || my !== seq) return;
       for (let i = btns.length - 1; i >= 0; i--) if (!btns[i].isConnected || btns[i].closest('.mp-rooms') === wrap) btns.splice(i, 1);
-      rooms = got; draw();
+      rooms = dedupe(got); draw();
     };
     load();
     const timer = setInterval(() => { if (!wrap.isConnected) { clearInterval(timer); return; } load(); }, 4000);
@@ -2513,12 +2551,13 @@ export class UI {
     }).catch((e) => console.warn(e));
   }
   showLobby(session) {
+    this._closeLobby(session);
     // a continued (saved) match has its own lobby
     if (session?.state?.resume) { this.lobbySession = session; import('./mp-resume.js').then((m) => m.showResumeLobby(this, session)).catch((e) => this._menuMulti(String(e?.message || e))); return; }
     this.mode = 'menu';
     this.menuEl.classList.remove('hidden'); this.hudEl.classList.add('hidden');
     this.lobbySession = session;
-    const box = this._menuBox('');
+    const box = this._menuBox('', null, { keepLobby: true });
     box.classList.add('lobby');
     const myPeer = () => session.transport?.id ?? session.peerId ?? session.id;
     let state = session.state || session.lobby || null, left = false;
@@ -2673,6 +2712,7 @@ export class UI {
   // a friend invited us into his room: a card with Katıl / Reddet (src/ui/friends-ui.js)
   showInvite(m) {
     if (this.settings?.blockInvites) return;
+    if (this._isInMultiplayer()) return;
     import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e));
   }
   netStatus(st) {

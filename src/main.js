@@ -119,6 +119,7 @@ const app = {
     wrapNetCommands(game);
     app.net = session;
     cloudSafe(c => c.stopInbox());   // pause /mp/inbox long-poll while in a match (resumed on close / leave / menu)
+    try { app.ui.clearInvites?.(); } catch (err) { /* ignore */ }
     attachGame(game, false);
     const meP = game.players[game.me];
     histCtx.set(game, {
@@ -515,6 +516,7 @@ function attachGame(game, demo) {
   game.events.on('notify', ev => { if (ev && ev.x != null && ev.z != null) app.lastAlert = { x: ev.x, z: ev.z }; });
   game.events.on('underAttack', ev => { if (ev) app.lastAlert = { x: ev.x, z: ev.z }; });
   if (!demo) {
+    if (!game.mp) cloudSafe(c => c.startInbox());   // single-player matches still receive multiplayer invites
     game.events.on('gameOver', () => { recordGame(game, true); });
     app.ui.onNewGame(game);
     app.ui.showHUD();

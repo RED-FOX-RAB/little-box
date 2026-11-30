@@ -447,6 +447,12 @@ html.theme3 {
 
 /* ---------- invite cards (top of the screen, any time) ---------- */
 .theme3 .invites { top: 18px; width: min(450px, calc(100vw - 24px)); }
+.theme3 .invites.in-game { top: 14px; right: 14px; left: auto; transform: none; width: min(330px, calc(100vw - 24px)); }
+.theme3 .invites.in-game .invite-card { padding: 11px 13px 10px; border-image-width: 14px; }
+.theme3 .invites.in-game .invite-top { gap: 10px; }
+.theme3 .invites.in-game .invite-txt { font-size: 13px; }
+.theme3 .invites.in-game .invite-txt b { font-size: 16px; }
+.theme3 .invites.in-game .invite-acts { margin-top: 8px; }
 .theme3 .invite-card { padding: 16px 18px 14px; border-image-width: 18px; box-shadow: var(--t3-shadow); }
 .theme3 .invite-top { gap: 14px; }
 .theme3 .invite-txt { gap: 1px; font-size: 14.5px; }

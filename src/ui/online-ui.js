@@ -19,10 +19,14 @@ let allAt = 0, allCode = '';
 async function roomFor(ui) {
   const s = ui.lobbySession;
   if (s && s.state && s.state.code) return s;
-  const n = await ui._mpSession();
-  await n.host();
-  ui.showLobby(n);
-  return n;
+  if (ui._roomForP) return ui._roomForP;
+  ui._roomForP = (async () => {
+    const n = await ui._mpSession();
+    await n.host();
+    ui.showLobby(n);
+    return n;
+  })().finally(() => { ui._roomForP = null; });
+  return ui._roomForP;
 }
 // uids of the humans already seated in the lobby
 const seated = (ui) => new Set(((ui.lobbySession && ui.lobbySession.state && ui.lobbySession.state.slots) || []).filter((s) => s.kind === 'human' && s.uid).map((s) => s.uid));

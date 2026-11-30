@@ -276,24 +276,33 @@
   flex: 1 1 auto; display: flex; flex-direction: column; gap: 0; min-height: 0; height: 100%;
   padding: calc(20 * var(--p)) calc(18 * var(--p)) calc(18 * var(--p));
 }
-.m3-chat .gc-head { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 0 calc(4 * var(--p)) calc(14 * var(--p)) calc(12 * var(--p)); margin-bottom: 0; }
-.m3-chat-titlewrap { display: flex; align-items: center; gap: calc(16 * var(--p)); }
-.m3-chat .m3-card-ico { width: calc(36 * var(--p)); height: calc(36 * var(--p)); }
-.m3-chat .gc-title { font-family: var(--serif); font-weight: 600; font-size: calc(27 * var(--p)); letter-spacing: 0; text-transform: none; color: var(--ink); }
-.m3-chat .gc-rbtn {
-  display: flex; align-items: center; gap: calc(9 * var(--p)); padding: calc(6 * var(--p)) calc(14 * var(--p));
+.m3-chat .gc-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--p)); padding: 0 calc(4 * var(--p)) calc(14 * var(--p)) calc(8 * var(--p)); margin-bottom: 0; }
+.m3-chat-titlewrap { display: flex; align-items: center; gap: calc(10 * var(--p)); min-width: 0; flex: 1 1 auto; }
+.m3-chat .m3-card-ico { width: calc(30 * var(--p)); height: calc(30 * var(--p)); }
+.m3-chat .gc-title { font-family: var(--serif); font-weight: 600; font-size: calc(23 * var(--p)); letter-spacing: 0; text-transform: none; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m3-chat .gc-wbtn, .m3-chat .gc-rbtn {
+  flex: none; display: flex; align-items: center; gap: calc(7 * var(--p)); padding: calc(6 * var(--p)) calc(11 * var(--p));
   border: 1px solid rgba(201, 160, 86, .5); border-radius: calc(10 * var(--p)); background: rgba(255, 255, 255, .03);
-  font-weight: 600; font-size: max(10px, calc(15.5 * var(--p))); color: var(--ink); text-decoration: none;
+  font-weight: 600; font-size: max(10px, calc(13.5 * var(--p))); color: var(--ink); text-decoration: none; white-space: nowrap;
 }
-.m3-chat .gc-rbtn:hover { border-color: var(--edge-hi); color: var(--gold-hi); }
-.m3-rules-ico { width: calc(19 * var(--p)); height: calc(19 * var(--p)); color: var(--gold); }
-.m3-chat .gc-list {
+.m3-chat .gc-wbtn:hover, .m3-chat .gc-rbtn:hover { border-color: var(--edge-hi); color: var(--gold-hi); }
+.m3-chat .gc-wbtn.on { border-color: var(--edge-hi); background: rgba(201, 160, 86, .14); color: var(--gold-hi); }
+#ui .m3-chat .gc-wbtn, #ui .m3-chat .gc-rbtn { color: var(--ink); }
+#ui .m3-chat .gc-wbtn:hover, #ui .m3-chat .gc-rbtn:hover, #ui .m3-chat .gc-wbtn.on { color: var(--gold-hi); }
+.m3-rules-ico { width: calc(17 * var(--p)); height: calc(17 * var(--p)); color: var(--gold); flex: none; }
+.m3-chat .gc-list, .m3-chat .gc-weekly {
   flex: 1 1 auto; min-height: 0; gap: 0; padding: calc(12 * var(--p)) calc(10 * var(--p)) calc(12 * var(--p)) calc(14 * var(--p));
   background: #17181a; border: 1px solid rgba(255, 255, 255, .08); border-radius: calc(14 * var(--p));
   box-shadow: inset 0 calc(2 * var(--p)) calc(8 * var(--p)) rgba(0, 0, 0, .45);
   font-size: max(11px, calc(15.5 * var(--p))); line-height: 1.42;
   scrollbar-color: rgba(201, 160, 86, .55) transparent;
 }
+.m3-chat .gc-weekly { gap: calc(4 * var(--p)); }
+.m3-chat .gc-wsub { font-size: max(10px, calc(13.5 * var(--p))); color: var(--dim); padding: 0 calc(4 * var(--p)) calc(8 * var(--p)); margin-bottom: calc(2 * var(--p)); }
+.m3-chat .gc-wrow { gap: calc(10 * var(--p)); padding: calc(6 * var(--p)) calc(8 * var(--p)); border-radius: calc(9 * var(--p)); }
+.m3-chat .gc-wrank { width: calc(34 * var(--p)); font-size: max(10px, calc(14 * var(--p))); }
+.m3-chat .gc-wname { font-weight: 700; font-size: max(11px, calc(15.5 * var(--p))); }
+.m3-chat .gc-wtp { font-size: max(10px, calc(14.5 * var(--p))); color: var(--gold); }
 .m3-chat .gc-line { display: block; padding: calc(2.5 * var(--p)) calc(4 * var(--p)) calc(2.5 * var(--p)) calc(62 * var(--p)); position: relative; border-radius: calc(8 * var(--p)); }
 .m3-chat .gc-line > .gc-time { position: absolute; left: calc(6 * var(--p)); top: calc(4.5 * var(--p)); margin: 0; font-size: max(9.5px, calc(13.5 * var(--p))); color: var(--muted); opacity: 1; }
 .m3-chat .gc-name { font-weight: 800; margin-right: calc(10 * var(--p)); color: var(--gold) !important; }
