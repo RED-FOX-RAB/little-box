@@ -8,6 +8,8 @@ export const WINDOW_DAYS = 7;
 export const MAX_PLAYERS = 500;
 export const TOP_LIMIT = 50;
 export const CACHE_MS = 60 * 1000;
+export const HOURLY_CAP_TP = 24;
+export const HOURLY_CAP_MS = 3600 * 1000;
 export const WEEKLY_DOC = 'serverState/weekly';
 
 const FB_RE = /^[A-Za-z0-9]{1,128}$/;
@@ -27,8 +29,9 @@ export function windowDays(t) {
 }
 
 // store: {doc(path) -> rawDoc|null, patch(path, fields) -> Promise} or null
-export function createWeekly({ now = () => Date.now(), store = null, log = () => {} } = {}) {
+export function createWeekly({ now = () => Date.now(), store = null, log = () => {}, hourlyCap = HOURLY_CAP_TP } = {}) {
   const players = new Map();   // fb -> { name, av, days: { 'YYYY-MM-DD': tp }, last }
+  const hourly = new Map();    // fb -> [{ t, pts }] (server-side hourly gain cap per account)
   let dirty = false, loaded = !store, loadP = null;
   let cache = null;            // { day, t, limit, out }
 
@@ -114,13 +117,34 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
     const pts = Math.trunc(Number(gained));
     if (!Number.isFinite(pts) || pts <= 0) return false;
     const t = now(), d = dayOf(t);
+    let addPts = pts;
+    if (Number.isFinite(hourlyCap) && hourlyCap > 0) {
+      const prev = hourly.get(ident.fb);
+      const recent = prev ? prev.filter((e) => t - e.t < HOURLY_CAP_MS && t >= e.t) : [];
+      let used = 0;
+      for (const e of recent) used += e.pts;
+      const rem = Math.max(0, hourlyCap - used);
+      if (rem <= 0) {
+        if (recent.length) hourly.set(ident.fb, recent); else hourly.delete(ident.fb);
+        return false;
+      }
+      addPts = Math.min(pts, rem);
+      recent.push({ t, pts: addPts });
+      hourly.set(ident.fb, recent);
+      if (hourly.size > 10000) {
+        for (const [k, arr] of hourly) {
+          const kept = arr.filter((e) => t - e.t < HOURLY_CAP_MS && t >= e.t);
+          if (kept.length) hourly.set(k, kept); else hourly.delete(k);
+        }
+      }
+    }
     let p = players.get(ident.fb);
     if (!p) { p = { name: 'Oyuncu', av: '', days: {}, last: 0 }; players.set(ident.fb, p); }
     const nm = cleanName(ident.name);
     if (nm) p.name = nm;
     const av = cleanAv(ident.av);
     if (av) p.av = av;
-    p.days[d] = (p.days[d] | 0) + pts;
+    p.days[d] = (p.days[d] | 0) + addPts;
     p.last = t;
     prune(t);
     dirty = true;

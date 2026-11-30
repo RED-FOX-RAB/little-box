@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWeekly, dayOf, MAX_PLAYERS, TOP_LIMIT, CACHE_MS, WEEKLY_DOC } from '../srv/weekly.mjs';
+import { createWeekly, dayOf, MAX_PLAYERS, TOP_LIMIT, CACHE_MS, HOURLY_CAP_TP, HOURLY_CAP_MS, WEEKLY_DOC } from '../srv/weekly.mjs';
 
 let fails = 0, passes = 0;
 const ok = (c, msg) => { if (c) { passes++; console.log('  ok   ' + msg); } else { fails++; console.log('  FAIL ' + msg); } };
@@ -70,8 +70,16 @@ console.log('Unit tests (srv/weekly.mjs)');
   r = w2.top();
   ok(r.players.length === 3 && r.players[0].name === 'Deniz' && r.players[0].tp === 9 && r.players[1].name === 'Banu' && r.players[1].tp === 6, 'load merges persisted weekly data with live gains');
 
+  // Server-side hourly gain cap per account
+  let tc = t;
+  const wc = createWeekly({ now: () => tc });
+  for (let i = 0; i < 15; i++) wc.add({ fb: 'fbCap', name: 'Capper', av: 'crown' }, 3);
+  ok(wc.top().players[0].tp === HOURLY_CAP_TP, 'hourly cap limits one account to ' + HOURLY_CAP_TP + ' TP per hour (got ' + wc.top().players[0].tp + ')');
+  tc += HOURLY_CAP_MS + 1000;
+  ok(wc.add({ fb: 'fbCap', name: 'Capper', av: 'crown' }, 3) && wc.top().players[0].tp === HOURLY_CAP_TP + 3, 'hourly cap allows gains again after 1 hour');
+
   // Bounded size: MAX_PLAYERS (500) and TOP_LIMIT (50)
-  const w3 = createWeekly({ now: () => t });
+  const w3 = createWeekly({ now: () => t, hourlyCap: Infinity });
   for (let i = 1; i <= MAX_PLAYERS + 40; i++) {
     w3.add({ fb: 'fb' + i, name: 'P' + i, av: 'crown' }, i);
   }
@@ -109,9 +117,15 @@ console.log('Server integration (server.js /mp/tp/claim -> /mp/weekly)');
     const mA = await (await post('/mp/tp/start', A.ticket, { mode: 'sp' })).json();
     const cA = await (await post('/mp/tp/claim', A.ticket, { mt: mA.mt, result: 'won', ledger: '' })).json();
     ok(cA.ok && cA.gained === 3, 'Ali credited +3 TP');
-    // duplicate claim of same match ticket must NOT add more weekly TP
+    // duplicate claim of same match ticket (with ledger or empty ledger '') 10 times must NOT add more weekly TP
     const cA2 = await (await post('/mp/tp/claim', A.ticket, { mt: mA.mt, result: 'won', ledger: cA.ledger })).json();
-    ok(cA2.gained === 0, 'duplicate claim gives 0 TP');
+    ok(cA2.gained === 0, 'duplicate claim with ledger gives 0 TP');
+    let replayGained = 0;
+    for (let i = 0; i < 10; i++) {
+      const rep = await (await post('/mp/tp/claim', A.ticket, { mt: mA.mt, result: 'won', ledger: '' })).json();
+      replayGained += rep.gained | 0;
+    }
+    ok(replayGained === 0, 'replaying the same match ticket with empty ledger "" 10 times gives 0 TP');
 
     const mB = await (await post('/mp/tp/start', B.ticket, { mode: 'sp' })).json();
     const cB = await (await post('/mp/tp/claim', B.ticket, { mt: mB.mt, result: 'lost', ledger: '' })).json();
