@@ -3180,10 +3180,8 @@ export class Game {
       // Units left over do not keep a player in: a villager or a scout hidden somewhere no longer stops the match.
       const prod = this.prodLeft(p.id);
       if (p.id === this.me && prod === 1 && (p.prodLeft | 0) > 1) this.events.emit('notify', { text: tr('Birim üreten son binan kaldı! O da yıkılırsa yenilirsin.'), type: 'warn' });
-      if (p.id === this.me && !prod && (p.prodLeft | 0) > 0 && this.units.some(u => u.owner === p.id && !u.dead && u.type === 'villager')) this.events.emit('notify', { text: tr('Tüm binaların yıkıldı! Bir köylüyle yeni Şehir Merkezi kurarak geri dönebilirsin.'), type: 'warn' });
       p.prodLeft = prod;
-      // (owner 2026-11-25) a living villager keeps a player in: they can build a new town center and come back (rivals too)
-      if (!prod && this.units.some(u => u.owner === p.id && !u.dead && u.type === 'villager')) { p.prodLeft = 0; continue; }
+      // (owner 2026-11-29, back to the 2026-11-20 rule) no villager exception: a hidden villager must not stall the match
       if (!prod) {
         p.defeated = true;
         if (p.id !== this.me) this.events.emit('notify', meSpec ? { text: tr('{0} uygarlığı yıkıldı!', p.name), type: 'info' } : this.isAlly(p.id, this.me) ? { text: tr('Bir müttefik uygarlık yıkıldı!'), type: 'warn' } : { text: tr('Bir rakip uygarlık yıkıldı!'), type: 'good' });
