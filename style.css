@@ -624,6 +624,11 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .lb-friend { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 4px; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; background: rgba(255,255,255,.04); }
 .lb-friend .mbtn.small { margin: 0; padding: 5px 12px; border-radius: 999px; }
 .invites { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
+.invites.in-game { top: 14px; right: 14px; left: auto; transform: none; width: min(320px, calc(100vw - 24px)); }
+.invites.in-game .invite-card { padding: 10px 12px; }
+.invites.in-game .invite-top { gap: 10px; }
+.invites.in-game .invite-txt { font-size: 13px; }
+.invites.in-game .invite-acts { margin-top: 8px; }
 .invite-card { pointer-events: auto; padding: 12px 14px; border: 1px solid var(--gold); border-radius: 12px; background: rgba(14,16,24,.96); box-shadow: 0 10px 34px rgba(0,0,0,.6), 0 0 22px rgba(232,194,106,.18); animation: toastIn .25s ease; }
 .invite-top { display: flex; align-items: center; gap: 12px; }
 .invite-txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }

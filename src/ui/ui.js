@@ -415,6 +415,7 @@ export class UI {
     this.menuEl.classList.remove('hidden');
     this.hudEl.classList.add('hidden');
     this._hideTip();
+    this._syncInvitePos();
     this._menuMain();
   }
   showHUD() {
@@ -424,7 +425,17 @@ export class UI {
     this.hudEl.classList.remove('hidden');
     this.cardSig = null; this.selSig = null; this.questSig = null;
     this._clearDirty = true; this._chatPosDirty = true;
+    this._syncInvitePos();
   }
+  _isInMultiplayer() { return !!(this.app?.net || (this.app?.game && this.app.game.mp && !this.app.demo)); }
+  _isInSinglePlayer() { return !!(this.mode === 'hud' && this.app?.game && !this.app.demo && !this.app.net && !this.app.game.mp); }
+  _syncInvitePos() {
+    const stack = (this.root || document.body)?.querySelector('.invites');
+    if (!stack) return;
+    if (this._isInMultiplayer()) { stack.remove(); return; }
+    stack.classList.toggle('in-game', this._isInSinglePlayer());
+  }
+  clearInvites() { (this.root || document.body)?.querySelector('.invites')?.remove(); }
   // close any open lobby session when navigating away (unless keeping `keep` for the lobby itself)
   _closeLobby(keep = null) {
     const s = this.lobbySession;
@@ -2700,6 +2711,7 @@ export class UI {
   // a friend invited us into his room: a card with Katıl / Reddet (src/ui/friends-ui.js)
   showInvite(m) {
     if (this.settings?.blockInvites) return;
+    if (this._isInMultiplayer()) return;
     import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e));
   }
   netStatus(st) {

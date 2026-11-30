@@ -193,14 +193,21 @@ export function lobbyInvites(ui, session) {
 // m: {type:'invite', code, from: {fb, name, av, tp}}
 export function showInvite(ui, m) {
   if (ui?.settings?.blockInvites) return;
+  if (ui?.app?.net || (ui?.app?.game && ui.app.game.mp && !ui.app.demo)) return;   // never show during a multiplayer match
   if (!m || m.type !== 'invite' || !/^[A-Z0-9]{5}$/.test(m.code || '') || !m.from) return;
   const host = ui.root || document.body;
   let stack = host.querySelector('.invites');
   if (!stack) { stack = h('div', 'invites'); host.append(stack); }
+  const inGame = !!(ui?.mode === 'hud' && ui?.app?.game && !ui.app.demo && !ui.app.net && !ui.app.game.mp);
+  stack.classList.toggle('in-game', inGame);
   for (const c of stack.querySelectorAll('.invite-card')) if (c.dataset.code === m.code) c.remove();
   const card = h('div', 'invite-card panel');
   card.dataset.code = m.code;
   card.setAttribute('role', 'alertdialog');
+  // keep clicks and wheel on the corner notice from reaching the 3D map underneath
+  for (const evName of ['mousedown', 'mouseup', 'pointerdown', 'wheel']) {
+    card.addEventListener(evName, (ev) => ev.stopPropagation(), evName === 'wheel' ? { passive: true } : false);
+  }
   const top = h('div', 'invite-top');
   top.append(avatarEl(m.from.av, m.from.uid, 'av-md'));
   const t = h('div', 'invite-txt');
@@ -214,7 +221,13 @@ export function showInvite(ui, m) {
     safe(() => ui._click());
     const app = ui.app;
     if (app.net) { if (!(await ask({ title: tr('Davete Katıl'), text: tr('Şu an çok oyunculu bir maçtasın. Ondan çıkıp davete katılmak istiyor musun?'), ok: tr('Katıl') }))) return; safe(() => app.leaveMultiplayer()); }
-    else if (app.game && !app.demo && !app.game.over && ui.mode === 'hud') { if (!(await ask({ title: tr('Davete Katıl'), text: app.game.cfg?.tutorial ? tr('Öğretici kapanacak (öğretici kaydedilmez). Davete katılınsın mı?') : tr('Oyunun kapanacak (otomatik kayıt alınır). Davete katılınsın mı?'), ok: tr('Katıl') }))) return; await Promise.resolve(safe(() => app.saveGame('auto'))).catch(() => {}); safe(() => app.toMenu()); }
+    else if (app.game && !app.demo) {
+      if (!app.game.over) {
+        if (!(await ask({ title: tr('Davete Katıl'), text: app.game.cfg?.tutorial ? tr('Öğretici kapanacak (öğretici kaydedilmez). Davete katılınsın mı?') : tr('Oyunun kapanacak (otomatik kayıt alınır). Davete katılınsın mı?'), ok: tr('Katıl') }))) return;
+        if (!app.game.cfg?.tutorial) await Promise.resolve(safe(() => app.saveGame('auto'))).catch(() => {});
+      }
+      safe(() => app.toMenu());
+    }
     if (ui.lobbySession) { safe(() => ui.lobbySession.close()); ui.lobbySession = null; }
     yes.disabled = true; yes.textContent = tr('Katılınıyor...');
     try {
@@ -228,7 +241,7 @@ export function showInvite(ui, m) {
   acts.append(yes, no);
   card.append(top, acts);
   stack.append(card);
-  safe(() => ui.app.audio?.ui('select'));
+  safe(() => (inGame && ui.app.audio?.play ? ui.app.audio.play('invite') : ui.app.audio?.ui('select')));
   // (owner 2026-11-25: an invite that came while the game was in another tab was lost) a sound that plays in the
   // background, a blinking tab title and a system notification; the card waits until the player is back
   let timer = null;
