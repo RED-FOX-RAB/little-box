@@ -207,12 +207,30 @@
     }
     // the first peer of a new room is its host (the room Map is deleted once it is empty, so a new one starts over)
     if (!r.size && !r.host) r.host = peer;
+    // a peer id stays bound to the account that first used it for as long as the room lives (see peerTaken), so
+    // nobody can take over a dropped player's id (the host's above all) while that player reconnects
+    if (pe.ident) {
+      if (!r.owners) r.owners = new Map();
+      if (!r.owners.has(peer) && r.owners.size < PEER_OWNERS_MAX) r.owners.set(peer, pe.ident.fb);
+    }
     r.set(peer, pe);
     const ids = {}; for (const [p, o] of r) if (o.ident) ids[p] = pub(o.ident);
     tell(pe, { type: 'hello', peers: [...r.keys()], ids, host: r.host || null });
     if (!old) for (const [p, o] of r) if (p !== peer) tell(o, { type: 'joined', peer, id: pub(pe.ident) });
   }
   setInterval(() => { const t = Date.now(); for (const [k, v] of kicked) if (t - v > 120000) kicked.delete(k); }, 30000).unref();
+  // true: this peer id of the room belongs to another account (it is connected now, or it was earlier in this room's
+  // life and may be reconnecting). Without this, another account could take a dropped host's peer id, become the
+  // relay's host (lobby state, kicks) and lock the real host out.
+  const PEER_OWNERS_MAX = 256;
+  function peerTaken(room, peer, ident) {
+    const r = rooms.get(room);
+    if (!r) return false;
+    const known = r.get(peer);
+    if (known && known.ident && (!ident || ident.fb !== known.ident.fb)) return true;
+    const own = r.owners && r.owners.get(peer);
+    return !!own && (!ident || ident.fb !== own);
+  }
   // rooms an account is in; a new room (or a room it is not in yet) is refused once it is in ROOMS_PER_FB others
   function roomsOf(fb) { let n = 0; for (const r of rooms.values()) for (const o of r.values()) if (o.ident && o.ident.fb === fb) { n++; break; } return n; }
   function roomRefused(room, peer, ident) {
@@ -614,8 +632,7 @@
     if (!ident && !NO_AUTH) { bye({ type: 'err', code: 401 }); return; }
     if (kicked.has(room + ' ' + peer)) { bye({ type: 'dup' }); return; }
     if (isRoomKicked(room, peer, ident)) { bye({ type: 'err', code: 403, reason: 'kicked' }); return; }
-    const known = rooms.get(room) && rooms.get(room).get(peer);
-    if (known && known.ident && (!ident || ident.fb !== known.ident.fb)) { bye({ type: 'err', code: 403 }); return; }
+    if (peerTaken(room, peer, ident)) { bye({ type: 'err', code: 403 }); return; }
     if (roomRefused(room, peer, ident)) { bye({ type: 'err', code: 429 }); return; }
     const pe = makeWsPeer(socket);
     pe.ident = ident;
@@ -961,7 +978,7 @@
     if (isRoomKicked(room, peer, ident)) { reply(res, 403, J, '{"error":"kicked"}'); return; }
     // a peer id belongs to the identity that registered it
     const known = rooms.get(room) && rooms.get(room).get(peer);
-    if (known && known.ident && (!ident || ident.fb !== known.ident.fb)) { reply(res, 403, J, '{"error":"peer"}'); return; }
+    if (peerTaken(room, peer, ident)) { reply(res, 403, J, '{"error":"peer"}'); return; }
     if (url.pathname === '/mp/events' && req.method === 'GET') {
       if (roomRefused(room, peer, ident)) { reply(res, 429, {}, 'full'); return; }
       if (res.socket) res.socket.setNoDelay(true);
