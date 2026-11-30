@@ -162,6 +162,7 @@
     const r = rooms.get(room);
     if (!r || r.get(peer) !== obj) return;
     r.delete(peer);
+    if (peer === r.host) r.lobby = null;
     for (const o of r.values()) tell(o, { type: 'left', peer });
     if (!r.size) { rooms.delete(room); emptySince.set(room, Date.now()); }
   }
@@ -494,31 +495,46 @@
   function noteLobby(r, d, sender) {
     if (!d || typeof d !== 'object') return;
     if (d.k === 'start') { r.started = true; r.lobby = null; return; }
+    if (d.k === 'close') { r.lobby = null; return; }
     if (d.k !== 'state' || r.started) return;
     const st = d.state;
     if (!st || typeof st !== 'object' || !Array.isArray(st.slots) || !st.settings || typeof st.settings !== 'object') return;
     if (st.listed === false || st.resume) { r.lobby = null; return; }
     const set = st.settings, hs = st.slots.find(s => s && s.kind === 'human' && s.peer === r.host);
     const id = sender && sender.ident;
+    const now = Date.now();
+    // one account can only host one live open lobby at a time: unlist any older ghost lobby of the same host
+    if (id && id.fb) {
+      for (const other of rooms.values()) {
+        if (other !== r && !other.started && other.lobby && other.lobby.fb === id.fb) other.lobby = null;
+      }
+    }
     r.lobby = {
+      fb: id ? id.fb : null,
       host: String((id && id.name) || (hs && hs.name) || 'Oyuncu').slice(0, 20),
       uid: id ? id.uid : null, av: id ? id.av : null, tp: id ? id.tp | 0 : 0,
       n: st.slots.filter(s => s && s.kind === 'human').length, slots: Math.min(st.slots.length, 99),
       map: typeof set.mapType === 'string' && /^[a-z_-]{1,20}$/.test(set.mapType) ? set.mapType : null,
       size: Number.isInteger(set.mapSize) && set.mapSize > 0 && set.mapSize <= 4096 ? set.mapSize : null,
-      t0: (r.lobby && r.lobby.t0) || Date.now(), t: Date.now(),
+      t0: (r.lobby && r.lobby.t0) || now, t: now,
     };
   }
   function openRooms() {
-    const now = Date.now(), out = [];
+    const now = Date.now(), byHost = new Map(), raw = [];
     for (const [code, r] of rooms) {
       const l = r.lobby;
       if (!l || r.started || now - l.t > ROOM_CARD_MS || l.slots >= LOBBY_MAX || !/^[A-Z0-9]{5}$/.test(code)) continue;
       const h = r.get(r.host); if (!h || h.dead) continue;
-      out.push({ code, host: l.host, uid: l.uid, av: l.av, tp: l.tp, n: l.n, slots: l.slots, max: LOBBY_MAX, map: l.map, size: l.size, t0: l.t0 });
+      const item = { code, host: l.host, uid: l.uid, av: l.av, tp: l.tp, n: l.n, slots: l.slots, max: LOBBY_MAX, map: l.map, size: l.size, t0: l.t0, _t: l.t };
+      const hk = l.fb ? 'fb:' + l.fb : (l.uid ? 'u:' + l.uid : '');
+      if (hk) {
+        const prev = byHost.get(hk);
+        if (!prev || item._t > prev._t || (item._t === prev._t && item.t0 > prev.t0)) byHost.set(hk, item);
+      } else raw.push(item);
     }
+    const out = raw.concat([...byHost.values()]);
     out.sort((a, b) => (b.n - a.n) || (b.t0 - a.t0));
-    return out.slice(0, ROOMS_LISTED).map(({ t0, ...o }) => o);
+    return out.slice(0, ROOMS_LISTED).map(({ t0, _t, ...o }) => o);
   }
   // relays one {topic, data} message of `peer` to the rest of its room (shared by POST /mp/send and WebSocket)
   function relay(room, peer, m, n) {

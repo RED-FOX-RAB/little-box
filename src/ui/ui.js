@@ -425,8 +425,16 @@ export class UI {
     this.cardSig = null; this.selSig = null; this.questSig = null;
     this._clearDirty = true; this._chatPosDirty = true;
   }
+  // close any open lobby session when navigating away (unless keeping `keep` for the lobby itself)
+  _closeLobby(keep = null) {
+    const s = this.lobbySession;
+    if (!s || s === keep) return;
+    this.lobbySession = null;
+    safe(() => s.close?.());
+  }
   // cls: a "t3-" hook for the theme stylesheets (src/ui/theme3); no rule uses it without the flag
-  _menuBox(html, cls) {
+  _menuBox(html, cls, opts) {
+    if (!opts?.keepLobby) this._closeLobby();
     this.menuEl.innerHTML = ''; this.menuEl.classList.remove('with-hud', 'm-left');
     const box = el('div', 'menu-box panel' + (cls ? ' ' + cls : ''), html);
     this.menuEl.append(box);
@@ -440,6 +448,7 @@ export class UI {
   // signed in with Google (required to play) and the account's profile is here
   _signedIn() { if (TEST_MODE) return true; return !!safe(() => this.app.cloud && this.app.cloud.loggedIn && this.app.getProfile(), false); }
   _menuMain(note) {
+    this._closeLobby();
     if (draftMain) return draftMain(this, note);
     // nothing is playable before signing in with Google (one account = one player)
     if (!this._signedIn()) { loginScreen(this); if (note) this._menuNote(note); return; }
@@ -2445,11 +2454,14 @@ export class UI {
     const busy = (b) => btns.forEach((x) => { x.disabled = b; });
     const go = async (code) => {
       err.classList.add('hidden'); busy(true);
+      this._closeLobby();
       try {
         const s = await this._mpSession();
+        if (!box.isConnected) { safe(() => s.close?.()); return; }
         if (code) await s.join(code); else await s.host();
+        if (!box.isConnected) { safe(() => s.close?.()); return; }
         this.showLobby(s);
-      } catch (e) { fail(e); }
+      } catch (e) { if (box.isConnected) fail(e); }
     };
     btns.push(this._mbtn(box, tr('Oda Kur'), () => go(null), 'primary'));
     this._mbtn(box, tr('Arkadaşlar · Davet Et'), () => import('./friends-ui.js').then((m) => m.menuFriends(this)));
@@ -2474,7 +2486,18 @@ export class UI {
     list.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
     wrap.append(head, list); box.append(wrap);
     const SIZE_TR = { 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') };
-    let rooms = null;
+    let rooms = null, seq = 0;
+    const dedupe = (arr) => {
+      const seenCode = new Set(), seenHost = new Set(), out = [];
+      for (const rm of Array.isArray(arr) ? arr : []) {
+        if (!rm || !rm.code || seenCode.has(rm.code)) continue;
+        if (rm.uid && seenHost.has(rm.uid)) continue;
+        seenCode.add(rm.code);
+        if (rm.uid) seenHost.add(rm.uid);
+        out.push(rm);
+      }
+      return out;
+    };
     const draw = () => {
       count.textContent = String(rooms.length);
       list.textContent = '';
@@ -2494,11 +2517,12 @@ export class UI {
       }
     };
     const load = async () => {
+      const my = ++seq;
       let got;
-      try { got = (await cloud.openRooms()).rooms; } catch (e) { if (!rooms) { list.textContent = String(e?.message || e); count.textContent = '-'; } return; }
-      if (!wrap.isConnected) return;
+      try { got = (await cloud.openRooms()).rooms; } catch (e) { if (!rooms && my === seq) { list.textContent = String(e?.message || e); count.textContent = '-'; } return; }
+      if (!wrap.isConnected || my !== seq) return;
       for (let i = btns.length - 1; i >= 0; i--) if (!btns[i].isConnected || btns[i].closest('.mp-rooms') === wrap) btns.splice(i, 1);
-      rooms = got; draw();
+      rooms = dedupe(got); draw();
     };
     load();
     const timer = setInterval(() => { if (!wrap.isConnected) { clearInterval(timer); return; } load(); }, 4000);
@@ -2512,12 +2536,13 @@ export class UI {
     }).catch((e) => console.warn(e));
   }
   showLobby(session) {
+    this._closeLobby(session);
     // a continued (saved) match has its own lobby
     if (session?.state?.resume) { this.lobbySession = session; import('./mp-resume.js').then((m) => m.showResumeLobby(this, session)).catch((e) => this._menuMulti(String(e?.message || e))); return; }
     this.mode = 'menu';
     this.menuEl.classList.remove('hidden'); this.hudEl.classList.add('hidden');
     this.lobbySession = session;
-    const box = this._menuBox('');
+    const box = this._menuBox('', null, { keepLobby: true });
     box.classList.add('lobby');
     const myPeer = () => session.transport?.id ?? session.peerId ?? session.id;
     let state = session.state || session.lobby || null, left = false;

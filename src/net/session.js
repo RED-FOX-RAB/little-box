@@ -1372,6 +1372,7 @@ export class NetSession {
 
   close(reason = 'left') {
     if (this.phase === 'closed') return;
+    if (this.isHost && this.phase === 'lobby') { try { this._send('lobby', { k: 'close' }); } catch { /* ignore */ } }
     try { this._send('sync', { k: 'bye' }); } catch { /* ignore */ }
     this.phase = 'closed';
     for (const h of this._timers) { try { this.clock.clearInterval(h); } catch { /* ignore */ } }

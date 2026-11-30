@@ -45,7 +45,7 @@ try {
   await send('AAAAA', 'pa', A.ticket, state('pa'));
   let l = await list(B.ticket);
   ok(l.length === 1 && l[0].code === 'AAAAA' && l[0].host === 'Ali' && l[0].n === 1 && l[0].max === 8 && l[0].map === 'islands' && l[0].size === 320, 'rooms: an open lobby is listed with the verified host name, players, map (' + JSON.stringify(l[0]) + ')');
-  ok(!('t0' in l[0]) && !('peer' in l[0]), 'rooms: no internal fields in the card');
+  ok(!('t0' in l[0]) && !('peer' in l[0]) && !('fb' in l[0]) && !('_t' in l[0]), 'rooms: no internal fields in the card');
 
   // a guest cannot fake the card
   await join('AAAAA', 'pb', B.ticket);
@@ -80,6 +80,19 @@ try {
   ok((await list(A.ticket)).some((r) => r.code === 'DDDDD'), 'rooms: room listed while its host is in');
   hd.abort(); await wait(300);
   ok(!(await list(A.ticket)).some((r) => r.code === 'DDDDD'), 'rooms: not listed once the host left');
+
+  // same host opening a second lobby room replaces the first (no duplicate host rooms)
+  const h1 = await join('EEEEE', 'pe1', D.ticket);
+  await send('EEEEE', 'pe1', D.ticket, state('pe1'));
+  ok((await list(A.ticket)).filter((r) => r.uid === 'd'.repeat(32)).length === 1, 'rooms: host has 1 open room (EEEEE)');
+  const h2 = await join('FFFFF', 'pe2', D.ticket);
+  await send('FFFFF', 'pe2', D.ticket, state('pe2'));
+  const dRooms = (await list(A.ticket)).filter((r) => r.uid === 'd'.repeat(32));
+  ok(dRooms.length === 1 && dRooms[0].code === 'FFFFF', 'rooms: second room by same host replaces the previous open room (no duplicates)');
+  // explicit lobby close unlists immediately even before socket closes (e.g. long-poll close)
+  await send('FFFFF', 'pe2', D.ticket, { k: 'close' });
+  ok(!(await list(A.ticket)).some((r) => r.code === 'FFFFF'), 'rooms: lobby close unlists room immediately');
+  h1.abort(); h2.abort(); await wait(120);
 
   // host kick in lobby: guest receives kick, is dropped from room, and cannot rejoin (neither same peer nor same account)
   const kh = await join('KKKKK', 'ph', A.ticket);
