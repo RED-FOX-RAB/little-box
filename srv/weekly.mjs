@@ -32,7 +32,7 @@ export function windowDays(t) {
 export function createWeekly({ now = () => Date.now(), store = null, log = () => {}, hourlyCap = HOURLY_CAP_TP } = {}) {
   const players = new Map();   // fb -> { name, av, days: { 'YYYY-MM-DD': tp }, last }
   const hourly = new Map();    // fb -> [{ t, pts }] (server-side hourly gain cap per account)
-  let dirty = false, loaded = !store, loadP = null;
+  let dirty = false, loadOk = !store, loadP = null;
   let cache = null;            // { day, t, limit, out }
 
   function sumDays(days, valid) {
@@ -103,12 +103,17 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
   }
 
   function load() {
-    if (!store) return Promise.resolve();
+    if (!store) { loadOk = true; return Promise.resolve(true); }
     if (loadP) return loadP;
-    loadP = Promise.resolve(store.doc(WEEKLY_DOC)).then((d) => {
+    loadP = Promise.resolve().then(() => store.doc(WEEKLY_DOC)).then((d) => {
       const s = d && d.fields && d.fields.data && d.fields.data.stringValue;
       if (s) mergeJson(s);
-    }).catch((e) => log('weekly load', e)).finally(() => { loaded = true; loadP = null; });
+      loadOk = true;
+      return true;
+    }).catch((e) => {
+      log('weekly load', e);
+      return false;
+    }).finally(() => { loadP = null; });
     return loadP;
   }
 
@@ -187,7 +192,10 @@ export function createWeekly({ now = () => Date.now(), store = null, log = () =>
 
   async function flush() {
     if (!store || !dirty) return false;
-    if (!loaded) await load();
+    // read-merge-write: always load & merge from the store first so a failed initial load or a
+    // second instance during a rolling deploy never loses stored history; keep dirty if read fails
+    const okRead = await load();
+    if (!okRead || !loadOk) return false;
     dirty = false;
     try {
       await store.patch(WEEKLY_DOC, {

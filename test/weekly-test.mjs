@@ -70,6 +70,49 @@ console.log('Unit tests (srv/weekly.mjs)');
   r = w2.top();
   ok(r.players.length === 3 && r.players[0].name === 'Deniz' && r.players[0].tp === 9 && r.players[1].name === 'Banu' && r.players[1].tp === 6, 'load merges persisted weekly data with live gains');
 
+  // Persistence failure safety (a) & read-merge-write (b)
+  {
+    let failRead = true, patches = 0;
+    const stored = new Map();
+    const seed = createWeekly({ now: () => t });
+    seed.add({ fb: 'fbOld', name: 'Eski', av: 'crown' }, 12);
+    stored.set(WEEKLY_DOC, { fields: { data: { stringValue: seed.encode() } } });
+    const flaky = {
+      async doc(p) { if (failRead) throw new Error('503'); return stored.get(p) || null; },
+      async patch(p, fields) { patches++; stored.set(p, { fields }); },
+    };
+    const wf = createWeekly({ now: () => t, store: flaky });
+    ok((await wf.load()) === false, 'failed initial load returns false');
+    wf.add({ fb: 'fbNew', name: 'Yeni', av: 'helm' }, 3);
+    ok((await wf.flush()) === false && patches === 0, 'flush skips patch when load fails (stored 7 days not wiped)');
+    // once store recovers, flush reads, merges stored history, and writes both
+    failRead = false;
+    ok((await wf.flush()) === true && patches === 1, 'flush succeeds once read recovers');
+    const merged = createWeekly({ now: () => t, store: flaky });
+    ok((await merged.load()) === true, 'reload after recovery succeeds');
+    const mr = merged.top().players;
+    ok(mr.length === 2 && mr[0].name === 'Eski' && mr[0].tp === 12 && mr[1].name === 'Yeni' && mr[1].tp === 3, 'recovered flush preserved stored history alongside live gains');
+
+    // rolling deploy: another instance writes to the store after wf already loaded; wf.flush() merges before patching
+    const peer = createWeekly({ now: () => t, store: flaky });
+    await peer.load();
+    peer.add({ fb: 'fbPeer', name: 'Diger', av: 'shield' }, 9);
+    await peer.flush();
+    wf.add({ fb: 'fbNew', name: 'Yeni', av: 'helm' }, 3);
+    ok((await wf.flush()) === true, 'read-merge-write flush succeeds');
+    const check = createWeekly({ now: () => t, store: flaky });
+    await check.load();
+    ok(check.top().players.some((p) => p.name === 'Diger' && p.tp === 9) && check.top().players.some((p) => p.name === 'Yeni' && p.tp === 6), 'read-merge-write flush does not overwrite another instance\'s gains');
+
+    // null from a real 404 counts as loadOk and allows flush
+    let emptyPatches = 0;
+    const emptyStore = { async doc() { return null; }, async patch() { emptyPatches++; } };
+    const we = createWeekly({ now: () => t, store: emptyStore });
+    ok((await we.load()) === true, '404 null doc counts as loadOk');
+    we.add({ fb: 'fbFirst', name: 'Ilk', av: 'crown' }, 3);
+    ok((await we.flush()) === true && emptyPatches === 1, 'flush writes after 404 load');
+  }
+
   // Server-side hourly gain cap per account
   let tc = t;
   const wc = createWeekly({ now: () => tc });
@@ -146,7 +189,7 @@ console.log('Server integration (server.js /mp/tp/claim -> /mp/weekly)');
   const port2 = port + 1;
   const base2 = 'http://127.0.0.1:' + port2;
   const srv2 = await new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: Object.assign({}, process.env, { PORT: String(port2), AEVUM_NO_AUTH: '1', AEVUM_SA: '', AEVUM_TP_MIN_MS: '0', AEVUM_DRAIN_MS: '100', AEVUM_WEEKLY_FAKE: fakeFile }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+    const p = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: Object.assign({}, process.env, { PORT: String(port2), AEVUM_NO_AUTH: '1', AEVUM_SA: '', AEVUM_TP_MIN_MS: '0', AEVUM_DRAIN_MS: '450', AEVUM_WEEKLY_FAKE: fakeFile }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     let out = '';
     const to = setTimeout(() => reject(new Error('server2 did not start: ' + out)), 8000);
     p.stdout.on('data', (d) => { out += d; if (out.includes('calisiyor')) { clearTimeout(to); resolve(p); } });
@@ -156,15 +199,21 @@ console.log('Server integration (server.js /mp/tp/claim -> /mp/weekly)');
   try {
     const post2 = (p, tk, body) => fetch(base2 + p, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, tk ? { 'X-Aevum-Ticket': tk } : {}), body: JSON.stringify(body || {}) });
     const C = await (await post2('/mp/auth', null, { dev: { fb: 'fbC', uid: 'c'.repeat(32), name: 'Can', av: 'shield' } })).json();
+    const D = await (await post2('/mp/auth', null, { dev: { fb: 'fbD', uid: 'd'.repeat(32), name: 'Deniz', av: 'laurel' } })).json();
     const mC = await (await post2('/mp/tp/start', C.ticket, { mode: 'sp' })).json();
+    const mD = await (await post2('/mp/tp/start', D.ticket, { mode: 'sp' })).json();
     await post2('/mp/tp/claim', C.ticket, { mt: mC.mt, result: 'won', ledger: '' });
     srv2.send('SIGTERM');
+    await wait(80);
+    // claim arriving during the drain wait must be persisted by the post-drain flush
+    await post2('/mp/tp/claim', D.ticket, { mt: mD.mt, result: 'won', ledger: '' });
     await new Promise((res) => srv2.once('exit', res));
 
     srv3 = await startServer(port2, env);
     await wait(150);
     const w3 = await (await fetch(base2 + '/mp/weekly')).json();
     ok(w3.players.some((p) => p.name === 'Can' && p.tp === 3), 'persisted weekly ranking survives server restart');
+    ok(w3.players.some((p) => p.name === 'Deniz' && p.tp === 3), 'claim made during stop-signal drain is saved by final flush');
   } finally {
     try { srv2.kill(); } catch { /* ignore */ }
     if (srv3) try { srv3.kill(); } catch { /* ignore */ }

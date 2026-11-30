@@ -115,10 +115,11 @@
     if (stopping) { process.exit(0); return; }   // (a second Ctrl+C: right away)
     stopping = true;
     notice = { id: 'r' + Date.now().toString(36), kind: 'restart', at: Date.now() + DRAIN_MS, msg: (notice && notice.msg) || '' };
-    let flushed = false, drained = false;
-    const end = () => { if (flushed && drained) process.exit(0); };
-    Promise.all([STATS.flush(), WEEKLY.flush(), gchatSave()]).then(() => { flushed = true; end(); }, () => { flushed = true; end(); });
-    setTimeout(() => { drained = true; end(); setTimeout(() => process.exit(0), 4000).unref(); }, DRAIN_MS).unref();
+    const firstFlush = Promise.all([STATS.flush(), WEEKLY.flush(), gchatSave()]).catch(() => {});
+    setTimeout(() => {
+      setTimeout(() => process.exit(0), 4000).unref();
+      firstFlush.then(() => WEEKLY.flush()).catch(() => {}).finally(() => process.exit(0));
+    }, DRAIN_MS).unref();
   }
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, onStopSignal);
   // (Windows gives a child process no real SIGTERM: test/notice-test.mjs sends it over the IPC channel instead)
