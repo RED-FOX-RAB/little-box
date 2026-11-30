@@ -287,16 +287,20 @@ console.log('\n-- 6) AI tower budgeting & siege vs towers');
   ok(!Object.keys(ai.errors).length, 'AI siege push without errors ' + JSON.stringify(ai.errors));
 }
 {
-  // 6b) AI starting in Bronze Age affords a 300-stone tower without starving its economy
+  // 6b) AI protects its age-up stone (reaches Age 2 without stalling) and builds 300-stone towers once stone floats
   const g = new Game({ mapSize: 256, mapType: 'plains', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 1, sandbox: false, seed: 7 });
   g.quests = { list: [], update() {}, serialize() { return null; }, load() {} };
   const ai = g.ais[0];
-  let builtTowerAt = null;
-  g.events.on('buildComplete', ({ e }) => { if (e && e.owner === 1 && e.type === 'tower' && builtTowerAt == null) builtTowerAt = g.time / 60; });
-  for (let i = 0; i < 15 * 60 * 30 && !g.over; i++) g.update(DT);
+  let age2At = null;
+  g.events.on('ageUp', ({ owner, age }) => { if (owner === 1 && age === 2 && age2At == null) age2At = g.time / 60; });
+  for (let i = 0; i < 16 * 60 * 30 && !g.over && age2At == null; i++) g.update(DT);
   const vills = g.unitsOf(1).filter(u => u.type === 'villager').length;
+  ok(age2At != null && age2At <= 15.5 && vills >= 25, `normal AI reaches Age 2 without starving economy (Age 2 at ${age2At != null ? age2At.toFixed(1) + 'm' : 'never'}, ${vills} villagers)`);
+  // Once in Age 2 with floating stone (above next age-up and shopping list), AI builds a 300-stone tower sensibly
+  g.players[1].res.stone += 3500; g.players[1].res.wood += 1000;
+  for (let i = 0; i < 120 * 30 && !g.over; i++) g.update(DT);
   const towers = g.buildingsOf(1).filter(b => b.type === 'tower').length;
-  ok(towers >= 1 && vills >= 25, `normal AI built tower(s) (${towers}, first at ${builtTowerAt != null ? builtTowerAt.toFixed(1) + 'm' : 'in-progress'}) while growing economy (${vills} villagers)`);
+  ok(towers >= 1, `normal AI builds 300-stone tower(s) from floating stone (${towers} built)`);
   ok(!Object.keys(ai.errors).length, 'AI economy test without errors ' + JSON.stringify(ai.errors));
 }
 
