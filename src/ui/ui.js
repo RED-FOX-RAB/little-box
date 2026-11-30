@@ -854,7 +854,8 @@ export class UI {
     if (this.flareBtn) this.flareBtn.style.display = isSpec ? 'none' : '';
     if (this.tribBtn) this.tribBtn.style.display = !isSpec && this._allies().length ? '' : 'none';
     const mp = !!this.app.net;
-    for (const b of [this.pauseBtn]) if (b) b.style.display = mp ? 'none' : '';
+    // (owner 2026-11-30) the menu button stays in multiplayer and spectating too: Esc was the only way to the menu there
+    if (this.pauseBtn) this.pauseBtn.style.display = '';
     if (this.saveBtn) { this.saveBtn.style.display = isSpec ? 'none' : ''; this.saveBtn.title = mp ? tr('Maçı kaydet: herkes aynı anda kaydeder (Çok Oyunculu → Kayıtlı Maça Devam Et)') : this.saveBtn.title; }
     if (this.chatBtn) this.chatBtn.style.display = mp ? '' : 'none';
     if (isSpec) this.toast(tr('👁 İzleme modu: tüm harita görünür.'), 'info');
