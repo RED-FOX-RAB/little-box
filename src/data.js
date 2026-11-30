@@ -73,7 +73,7 @@ export const BUILDINGS = {
   blacksmith: B('blacksmith', 'Demirci', 1, { wood: 150 }, 30, 1100, 3, 0, [], ['forging', 'ironcast', 'steel', 'dropforge', 'fletching', 'bodkin', 'cartridge', 'minieball', 'scale', 'plate', 'buffcoat', 'helmet',], null, 0, 0, 6, '⚒️', 'Silah ve zırh geliştirmeleri.'),
   market: B('market', 'Pazar', 1, { wood: 150 }, 30, 1100, 3, 0, [], ['coinage'], null, 0, 0, 6, '⚖️', 'Kaynak takası.'),
   storage: B('storage', 'Depo', 0, { wood: 80 }, 20, 700, 2, 0, [], ['handcart', 'weighbridge', 'freightwagon'], RES.slice(), 0, 0, 5, '📦', 'Kaynak teslim noktası.'),
-  tower: B('tower', 'Kule', 1, { stone: 125, wood: 25 }, 35, 900, 1, 0, [], [], null, 9, 8, 9, '🗼', 'Yaklaşan düşmanlara ok atar; Barut Çağı’ndan itibaren gülle atar. Her çağda hasarı +5, Orta Çağ’dan itibaren menzili +1 artar.'),
+  tower: B('tower', 'Kule', 1, { stone: 300, wood: 100 }, 35, 900, 1, 0, [], [], null, 9, 8, 9, '🗼', 'Yaklaşan düşmanlara ok atar; Barut Çağı’ndan itibaren gülle atar. Her çağda hasarı +5, Orta Çağ’dan itibaren menzili +1 artar.'),
   wall: B('wall', 'Sur', 1, { stone: 5 }, 12.5, 900, 1, 0, [], [], null, 0, 0, 2, '🧱', 'Basılı tutup sürükleyerek sur hattı çiz. Köylüler parçaları sırayla örer.'),
   gate: B('gate', 'Kapı', 1, { stone: 30 }, 30, 1200, 1, 0, [], [], null, 0, 0, 3, '🚪', 'Sadece kendi birliklerin geçebilir.'),
   university: B('university', 'Üniversite', 2, { wood: 200, gold: 100, stone: 100 }, 40, 1300, 3, 0, [], ['masonry', 'architecture', 'concrete', 'arrowslits', 'shrapnel', 'guardtower', 'fortify', 'bastion', 'ballistics'], null, 0, 0, 6, '🎓', 'Savunma ve mühendislik araştırmaları.'),
