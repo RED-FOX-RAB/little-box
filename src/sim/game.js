@@ -83,7 +83,7 @@ export const MAX_WEAPON_RANGE = (() => {
   for (const t of Object.values(TECHS)) if (t.fx && t.fx.range) for (const c in t.fx.range) tr[c] = (tr[c] || 0) + t.fx.range[c];
   for (const u of Object.values(UNITS)) if (u.atk > 0 && u.range > 0) m = Math.max(m, u.range + (tr[u.cls] || 0));
   let tw = 0; for (const t of Object.values(TECHS)) if (t.fx && t.fx.towerRange) tw += t.fx.towerRange;
-  for (const b of Object.values(BUILDINGS)) if (b.atk > 0 && (b.id === 'tower' || b.id === 'castle')) m = Math.max(m, b.range + tw + (b.id === 'tower' ? 3 : 0));   // (tower: +1 per age from the Middle Age, see towerAgeBonus)
+  for (const b of Object.values(BUILDINGS)) if (b.atk > 0 && (b.id === 'tower' || b.id === 'castle')) m = Math.max(m, b.range + tw + 3);   // (tower: +1 per age from Middle Age; castle: always tower + 1)
   return m;
 })();
 export const COMBAT_LOS = Math.ceil(MAX_WEAPON_RANGE * 1.2 * 10) / 10;
@@ -136,17 +136,21 @@ export const TREE_WOOD = 800;
 export const TOWER_AGE_RANGE = 1;
 export const towerAgeBonus = (type, age) => (type === 'tower' ? Math.max(0, (age | 0) - 1) * TOWER_AGE_RANGE : 0);
 // Shared weapon range formula for buildings and units (used by targeting, auto-acquire, attack-move, AI, range rings and UI).
-// Ranged siege (catapult, cannon, artillery; NOT ram) matches the owner's tower range formula so both sides see and hit at parity.
+// Castles always reach at least tower + 1; ranged siege (catapult, cannon, artillery; NOT ram) matches the owner's tower
+// formula plus siege range techs (siegeeng).
 export function effectiveRange(kind, type, p) {
   const m = p && p.mods, age = p ? p.age : 0;
   if (kind === 'building') {
     const d = BUILDINGS[type];
-    return d && d.range > 0 ? d.range + ((m && m.towerRange) || 0) + towerAgeBonus(type, age) : 0;
+    if (!d || !(d.range > 0)) return 0;
+    const base = d.range + ((m && m.towerRange) || 0) + towerAgeBonus(type, age);
+    return type === 'castle' ? Math.max(base, effectiveRange('building', 'tower', p) + 1) : base;
   }
   const d = UNITS[type];
   if (!d || !(d.range > 0)) return 0;
-  if (d.cls === 'siege') return Math.max(d.range, effectiveRange('building', 'tower', p));
-  return d.range + ((m && m.range && m.range[d.cls]) || 0);
+  const mod = (m && m.range && m.range[d.cls]) || 0;
+  if (d.cls === 'siege') return Math.max(d.range, effectiveRange('building', 'tower', p)) + mod;
+  return d.range + mod;
 }
 // commands a client may send over the network (Game.execCommand); the app may wrap these on the instance
 export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell'];
