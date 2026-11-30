@@ -104,7 +104,7 @@ function nowMs() { try { return performance.now(); } catch (e) { return Date.now
 function pacedDiff(d, game) {
   const e = game && game.cfg && game.cfg.ecoSpeed;
   if (!(e > 0) || e === 1) return d;
-  return Object.assign({}, d, { ageDelay: d.ageDelay.map(x => x / e), raidGap: d.raidGap / e, pushGap: d.pushGap / e });
+  return Object.assign({}, d, { ageDelay: d.ageDelay.map(x => x / e), raidFrom: d.raidFrom / e, pushFrom: d.pushFrom / e, wallFrom: d.wallFrom / e, raidGap: d.raidGap / e, pushGap: d.pushGap / e });
 }
 export class AIController {
   constructor(game, playerId, difficulty) {
@@ -434,8 +434,6 @@ export class AIController {
     const nt = this._nextEcoTech(c, true); if (nt) addCost(s, TECHS[nt.tech].cost);
     if (age >= 2) addCost(s, { gold: 150 }); // steady military / tech gold demand from the middle ages on
     if (this.wall && this.wallLeft) addCost(s, { stone: Math.min(60, this.wallLeft) }); // the rest of the town wall
-    // gradual tower budget once economy is up (never competes with age-up saving)
-    if (age >= 1 && !d.ecoOnly && c.phase !== 'save' && c.vills.length >= (age === 1 ? 16 : 22) && this.countB(c, 'tower') < d.towers[age]) addCost(s, BUILDINGS.tower.cost, 0.35);
     c.shop = s; this._prevShop = s;
   }
 
@@ -1003,6 +1001,14 @@ export class AIController {
     }
   }
 
+  // Stone available for optional defence (towers, walls, gates) without ever dipping into the next age-up's stone
+  // (even if c.phase temporarily flickers from 'save' to 'grow' when an enemy scout passes).
+  _defStone(c) {
+    const next = !c.researching && (c.ready || c.phase === 'save') ? AGES[c.age + 1] : null;
+    const ageS = (next && next.cost && next.cost.stone) || 0;
+    return (c.me.res.stone || 0) - Math.max(c.reserve.stone || 0, ageS);
+  }
+
   _extras(c) {
     const g = this.game, d = this.d, me = c.me, s = c.shop, R = c.reserve, age = c.age;
     if (d.ecoOnly) return;
@@ -1014,13 +1020,11 @@ export class AIController {
       const carts = c.units.filter(u => u.type === 'tradecart').length + (market.queue || []).filter(q => q.id === 'tradecart').length;
       if (carts < d.carts + (age >= 3 ? 1 : 0) && !(market.queue || []).length && c.can(UNITS.tradecart.cost)) g.train(market.id, 'tradecart');
     }
-    // stone: towers near the town center / exposed camps (never while saving for age-up, keep a wood buffer so economy is not starved)
-    if (age >= 1 && c.phase !== 'save' && c.pendingB < d.builds + 1) {
+    // stone: towers near the town center / exposed camps (only from surplus stone after the next age-up, never while ready/saving)
+    if (age >= 1 && !c.ready && c.phase !== 'save' && floatOf('stone') > 0 && c.pendingB < d.builds + 1) {
       const towers = this.countB(c, 'tower'), tc = BUILDINGS.tower.cost;
       const wantT = d.towers[age] + (c.surge ? d.towersX : 0);
-      const coreNeed = towers < d.towers[age] && c.vills.length >= (age === 1 ? 16 : 22);
-      const okRes = coreNeed ? (c.can(tc) && free('wood') >= (tc.wood || 0) + 50) : (floatOf('stone') > 0 && c.can(tc) && free('wood') >= (tc.wood || 0) + 120);
-      if (towers < wantT && okRes) {
+      if (towers < wantT && this._defStone(c) >= (tc.stone || 0) && c.can(tc) && free('wood') >= (tc.wood || 0) + 80) {
         const camp = c.blds.find(b => (b.type === 'minecamp' || b.type === 'lumbercamp') && b.done && d2(b.x, b.z, c.home.x, c.home.z) > 12 * 12 && !c.blds.some(t => t.type === 'tower' && d2(t.x, t.z, b.x, b.z) < 8 * 8));
         if (camp ? this.tryBuild(c, 'tower', 4, 8, { x: camp.x, z: camp.z }, 1) : this.tryBuild(c, 'tower', 8, 14, c.home, 1, c.edir)) c.pendingB++;
       }
@@ -1065,9 +1069,9 @@ export class AIController {
     if (!this.unlocked('building', 'wall') || !this.unlocked('building', 'gate')) return;
     const W = this.wall;
     if (W && Math.abs(W.cx - Math.floor(c.home.x)) + Math.abs(W.cz - Math.floor(c.home.z)) > 6) { this.wall = null; return; }   // the town moved (new town center)
-    const freeStone = () => (me.res.stone || 0) - (c.reserve.stone || 0);
+    const freeStone = () => this._defStone(c);
     if (!W) {
-      if (this.minutes() < d.wallFrom || freeStone() < 120) return;
+      if (this.minutes() < d.wallFrom || (me.res.stone || 0) - (c.reserve.stone || 0) < 120) return;
       if (c.blds.filter(b => b.done && b.type !== 'wall' && b.type !== 'gate' && b.type !== 'rail').length < 7) return;
       this.wall = this._wallPlan(c);
       return;
@@ -1121,7 +1125,7 @@ export class AIController {
     // 2) towers on the corners once most of the ring stands (before more wall pieces: they take all the stone); a
     //    corner whose tower cannot go up gets wall pieces
     let towerWait = 0;
-    if (gatesOpen && c.phase !== 'save' && left <= W.tiles.length * 0.4) {
+    if (gatesOpen && !c.ready && c.phase !== 'save' && left <= W.tiles.length * 0.4) {
       const freeWood = (me.res.wood || 0) - (c.reserve.wood || 0), tc = BUILDINGS.tower.cost;
       for (const tw of W.towers) {
         if (tw.fill) continue;
@@ -1175,6 +1179,26 @@ export class AIController {
       if (!empty.length) continue;
       if (freeStone() - keep < BUILDINGS.gate.cost.stone * empty.length) break;
       if (this._wallPlace(c, 'gate', empty, 1)) return;
+    }
+    // 5) seal perimeter gaps opened after planning (e.g. felled forest trees along the ring)
+    if (gatesOpen && !todo.length && g.time >= (W.gapT || 0)) {
+      W.gapT = g.time + 30;
+      const N = g.map.size, known = new Set();
+      for (const [x, z] of W.tiles) known.add(z * N + x);
+      for (const gt of W.gates) for (const [x, z] of gt.t) known.add(z * N + x);
+      for (const tw of W.towers) if (!tw.fill) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) known.add((tw.at[1] + j) * N + tw.at[0] + i);
+      const NRM = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+      const onSide = (s, x, z) => (NRM[s][0] ? x === W.cx + NRM[s][0] * W.R : z === W.cz + NRM[s][1] * W.R);
+      for (const s of W.sides) {
+        const [nx, nz] = NRM[s];
+        if (!W.tiles.some(([x, z]) => onSide(s, x, z))) continue;   // (a side the plan left out, e.g. on the map edge: never fill it)
+        for (let t = -(W.R - 1); t <= W.R - 1; t++) {
+          const x = nx ? W.cx + nx * W.R : W.cx + t, z = nz ? W.cz + nz * W.R : W.cz + t;
+          if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
+          if (known.has(z * N + x) || own(x, z)) continue;
+          if (g.canPlace('wall', x, z, this.pid)) W.tiles.push([x, z]);
+        }
+      }
     }
   }
   _wallMoreGates(c, freeStone) {
@@ -1728,7 +1752,7 @@ export class AIController {
     if (!seen) return;
     const n = c.blds.filter(b => (b.type === 'tower' || b.type === 'castle') && d2(b.x, b.z, dock.x, dock.z) < 9 * 9).length;
     const tc = BUILDINGS.tower.cost, freeW = (c.me.res.wood || 0) - (c.reserve.wood || 0);
-    if (n < want && c.phase !== 'save' && c.can(tc) && freeW >= (tc.wood || 0) + 100 && this.tryBuild(c, 'tower', 2, 6, { x: dock.x, z: dock.z }, 1)) c.pendingB = (c.pendingB || 0) + 1;
+    if (n < want && !c.ready && c.phase !== 'save' && this._defStone(c) >= (tc.stone || 0) && c.can(tc) && freeW >= (tc.wood || 0) + 100 && this.tryBuild(c, 'tower', 2, 6, { x: dock.x, z: dock.z }, 1)) c.pendingB = (c.pendingB || 0) + 1;
   }
 
   // warships shell enemy buildings in reach of the water: pick the remembered building nearest our dock that has a

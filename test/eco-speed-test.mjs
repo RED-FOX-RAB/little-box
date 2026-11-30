@@ -50,6 +50,8 @@ ok(Math.abs(t2 * 2 - t1) < 1 && Math.abs(th - t1 * 2) < 1.5, 'training time scal
   const pop = (g) => g.units.filter(u => u.owner === 1 && !u.dead).length;
   console.log('    AI units after 8 min  normal', pop(g1), ' very fast', pop(g2));
   ok(pop(g2) > pop(g1), 'the AI grows faster at very fast speed');
+  const a1 = g1.ais[0].d, a2 = g2.ais[0].d;
+  ok(Math.abs(a2.raidFrom * 2 - a1.raidFrom) < 1e-6 && Math.abs(a2.pushFrom * 2 - a1.pushFrom) < 1e-6 && Math.abs(a2.wallFrom * 2 - a1.wallFrom) < 1e-6, 'AI raidFrom / pushFrom / wallFrom scale with 1/eco');
 }
 if (fails.length) { console.log('\nECO SPEED FAIL: ' + fails.length); process.exit(1); }
 console.log('\nECO SPEED OK');

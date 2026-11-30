@@ -1138,7 +1138,7 @@ export class UI {
     const g = this.game, me = this._me(), p = g?.players?.[me], na = p && AGES[p.age + 1];
     if (!na) return { icon: ico('x-ageup'), name: tr('Son çağdasın'), check: () => ({ ok: false, reason: tr('Zaten son çağdasın') }), run: () => false };
     const tcs = () => (safe(() => g.buildingsOf(me), []) || []).filter((b) => b.type === 'towncenter' && b.done && !b.dead);
-    const sb = g.cfg?.sandbox ? 2 : 1;
+    const sb = (g.cfg?.sandbox ? 2 : 1) * (g.eco ? g.eco() : 1);
     return {
       icon: ico('x-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
       desc: ((na.unlockText || []).map((x) => tr(x)).join(' · ') || tr('Sonraki çağa geç.')) + tr(' (Şehir Merkezi\'nde başlar.)'),
@@ -1608,7 +1608,7 @@ export class UI {
     if (first.owner !== this._me()) return slots;
     const p = g.players[this._me()], ids = ents.map((e) => e.id);
     const afford = (cost) => safe(() => g.canAfford(this._me(), cost), true);
-    const sb = g.cfg?.sandbox ? 2 : 1; // sandbox: player 0 builds/trains/researches 2x faster (sim)
+    const sb = (g.cfg?.sandbox ? 2 : 1) * (g.eco ? g.eco() : 1); // sandbox: player 0 builds/trains/researches 2x faster (sim)
     const del = {
       icon: ico('x-delete'), name: tr('Sil'), desc: tr('Seçili birimleri / binayı yok et.'),
       run: () => this.confirmDelete(ids),
@@ -2349,7 +2349,7 @@ export class UI {
           const t = TECHS[id]; if ((t.cat || 'other') !== c || Math.max(0, Math.min(AGES.length - 1, t.age ?? 0)) !== a) continue;
           const ow = owners[id] || [];
           const node = el('button', 'tech', `<span class="ti">${t.icon || ico('x-tech')}</span><span class="tb"><span class="tnm">${esc(tr(t.name))}</span><span class="tcs"></span><span class="tst"></span></span>`);
-          this._tip(node, () => ({ name: tr(t.name), cost: t.cost, time: t.time * QUEUE_TIME_MUL / (this.game?.cfg?.sandbox ? 2 : 1), desc: (tr(t.desc) || '') + (ow.length ? tr(' — Araştıran: ') + ow.map((o) => (BUILDINGS[o]?.icon || '') + ' ' + (tr(BUILDINGS[o]?.name) || o)).join(', ') : ''), check: () => { const s2 = this._techState(id, ow); return s2.k === 'ok' || s2.k === 'done' || s2.k === 'prog' ? { ok: true } : { ok: false, reason: tr('Gerekli: ') + stripIcons(s2.txt).replace(' gerekli', '') }; } }));
+          this._tip(node, () => ({ name: tr(t.name), cost: t.cost, time: t.time * QUEUE_TIME_MUL / ((this.game?.cfg?.sandbox ? 2 : 1) * (this.game?.eco ? this.game.eco() : 1)), desc: (tr(t.desc) || '') + (ow.length ? tr(' — Araştıran: ') + ow.map((o) => (BUILDINGS[o]?.icon || '') + ' ' + (tr(BUILDINGS[o]?.name) || o)).join(', ') : ''), check: () => { const s2 = this._techState(id, ow); return s2.k === 'ok' || s2.k === 'done' || s2.k === 'prog' ? { ok: true } : { ok: false, reason: tr('Gerekli: ') + stripIcons(s2.txt).replace(' gerekli', '') }; } }));
           node.onclick = () => this._techClick(id, ow);
           cell.append(node);
           this.techTiles.push({ id, ow, node, cs: node.querySelector('.tcs'), st: node.querySelector('.tst') });

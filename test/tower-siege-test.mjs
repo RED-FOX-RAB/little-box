@@ -83,23 +83,33 @@ function runDuel({ age, siegeType, nTowers, nSiege, towerTechs = [], siegeTechs 
 }
 
 // 1) Cost & range parity invariants
-console.log('-- 1) Tower cost & range parity');
+console.log('-- 1) Tower cost, range parity, castle range & siegeeng');
 ok(BUILDINGS.tower.cost.stone === 300 && BUILDINGS.tower.cost.wood === 100, `tower cost is 300 stone, 100 wood (${JSON.stringify(BUILDINGS.tower.cost)})`);
+ok(BUILDINGS.tower.hp === 900, `tower base HP restored to 900 (${BUILDINGS.tower.hp})`);
 for (const [age, st] of [[2, 'catapult'], [3, 'cannon'], [4, 'artillery']]) {
   for (const techs of [[], ['guardtower'], ['guardtower', 'garrisonart']]) {
     if (techs.includes('garrisonart') && age < 3) continue;
     const g = makeArena(age, techs, techs);
     const p = g.players[0];
     const tr = effectiveRange('building', 'tower', p);
+    const cr = effectiveRange('building', 'castle', p);
     const sr = effectiveRange('unit', st, p);
     const u = g._addUnit(st, 0, CX, CZ);
     ok(tr === sr, `age ${age} ${st} [${techs.join('+') || 'no-tech'}]: range parity tower=${tr} siege=${sr}`);
+    ok(cr === Math.max(9 + (techs.length), tr) && cr >= tr, `age ${age} castle [${techs.join('+') || 'no-tech'}]: castle=${cr} reaches at least as far as a tower (${tr})`);
     ok(unitLos(st, p) >= sr + 1 && g._uLos(u) >= sr + 1, `age ${age} ${st} [${techs.join('+') || 'no-tech'}]: LOS (${unitLos(st, p)} / scan ${g._uLos(u)}) >= range+1 (${sr + 1})`);
   }
 }
 {
-  const g = makeArena(3, ['guardtower', 'garrisonart'], ['guardtower', 'garrisonart']);
+  const g = makeArena(3, ['guardtower', 'garrisonart'], ['guardtower', 'garrisonart', 'siegeeng']);
   ok(effectiveRange('unit', 'ram', g.players[0]) === 0, 'ram stays melee (effectiveRange = 0)');
+  const tr = effectiveRange('building', 'tower', g.players[0]);
+  const sr = effectiveRange('unit', 'cannon', g.players[1]);
+  ok(sr === tr + 1, `siegeeng adds +1 on top of parity range (tower=${tr}, cannon+siegeeng=${sr})`);
+  // Castles stay on bonus.building, NOT bonus.tower
+  const dTower = g._dmg(UNITS.cannon.atk, UNITS.cannon.bonus, true, { kind: 'building', type: 'tower' });
+  const dCastle = g._dmg(UNITS.cannon.atk, UNITS.cannon.bonus, true, { kind: 'building', type: 'castle' });
+  ok(dTower > dCastle && dCastle === 150, `cannon hits tower harder (${dTower}) than castle (${dCastle}, bonus.building)`);
 }
 
 // 2) Headless duel table: same age, same techs
@@ -161,6 +171,81 @@ console.log('\n-- 4) Asymmetric range-tech duels (Age 3, 1 cannon vs 1 tower)');
   const rS = runDuel({ age: 3, siegeType: 'cannon', nTowers: 1, nSiege: 1, towerTechs: [], siegeTechs: ['guardtower', 'garrisonart'] });
   console.log(`  Cannon +2 range techs vs Tower 0 techs: range ${rS.tRange}/${rS.sRange}, winner=${rS.winner}, ${rS.time.toFixed(1)}s, T=${rS.tPct.toFixed(1)}% S=${rS.sPct.toFixed(1)}%`);
   ok(rS.winner === 'siege' && rS.sPct === 100, `cannon with 2 range techs beats tower with none untouched (winner=${rS.winner}, S=${rS.sPct.toFixed(1)}%)`);
+
+  const rEng = runDuel({ age: 3, siegeType: 'cannon', nTowers: 1, nSiege: 1, towerTechs: [], siegeTechs: ['siegeeng'] });
+  console.log(`  Cannon +siegeeng vs Tower 0 techs: range ${rEng.tRange}/${rEng.sRange}, winner=${rEng.winner}, ${rEng.time.toFixed(1)}s, T=${rEng.tPct.toFixed(1)}% S=${rEng.sPct.toFixed(1)}%`);
+  ok(rEng.winner === 'siege' && rEng.sPct === 100, `cannon with siegeeng out-ranges tower (+1) and wins untouched (winner=${rEng.winner}, S=${rEng.sPct.toFixed(1)}%)`);
+}
+
+// 4b) Castle vs equal-cost siege (castle = 800 res, range = tower + 1, fires first and beats equal-cost siege)
+console.log('\n-- 4b) Castle vs equal-cost siege');
+function runBuildingVsUnits({ age, bldType, unitType, nUnits, bldTechs = [], unitTechs = [] }) {
+  const g = makeArena(age, bldTechs, unitTechs);
+  const bSize = BUILDINGS[bldType].size;
+  const tx = CX - Math.floor(bSize / 2), tz = CZ - Math.floor(bSize / 2);
+  const b = g._addBuilding(bldType, 0, tx, tz, true);
+  const bRange = effectiveRange('building', bldType, g.players[0]);
+  const uRange = effectiveRange('unit', unitType, g.players[1]);
+  const startDist = Math.max(bRange, uRange) + 4;
+  const units = [];
+  for (let i = 0; i < nUnits; i++) {
+    const ux = b.x + b.size / 2 + startDist;
+    const uz = b.z + (i - (nUnits - 1) / 2) * 1.8;
+    units.push(g._addUnit(unitType, 1, ux, uz));
+  }
+  const bMax = b.maxHp, uMax = units.reduce((s, u) => s + u.maxHp, 0);
+  g.cmdAttackMove(units.map(u => u.id), b.x, b.z);
+  let bFirst = null, uFirst = null;
+  g.events.on('attack', ({ attacker }) => {
+    if (attacker === b && bFirst == null) bFirst = g.time;
+    if (attacker.kind === 'unit' && attacker.owner === 1 && uFirst == null) uFirst = g.time;
+  });
+  for (let i = 0; i < 180 * 30; i++) {
+    g.update(DT);
+    if (b.dead || units.every(u => u.dead)) break;
+  }
+  const bPct = b.dead ? 0 : Math.max(0, b.hp) / bMax * 100;
+  const uHp = units.reduce((s, u) => s + (u.dead ? 0 : Math.max(0, u.hp)), 0);
+  const uAlive = units.filter(u => !u.dead).length;
+  const winner = !b.dead && uAlive === 0 ? 'building' : b.dead && uAlive > 0 ? 'units' : (b.dead && uAlive === 0 ? 'draw' : 'timeout');
+  return { winner, time: g.time, bPct, uPct: uHp / uMax * 100, uAlive, bRange, uRange, bFirst, uFirst };
+}
+for (const [age, st, nS] of [[2, 'catapult', 3], [3, 'cannon', 2], [4, 'artillery', 2]]) {
+  const r = runBuildingVsUnits({ age, bldType: 'castle', unitType: st, nUnits: nS });
+  console.log(`  Age ${age} Castle vs ${nS} ${st}: range ${r.bRange}/${r.uRange}, winner=${r.winner}, ${r.time.toFixed(1)}s, Castle=${r.bPct.toFixed(1)}% Siege=${r.uPct.toFixed(1)}% (${r.uAlive}/${nS} alive, first C@${r.bFirst?.toFixed(2)}s S@${r.uFirst?.toFixed(2)}s)`);
+  ok(r.bRange === r.uRange && r.bFirst != null, `Age ${age} Castle and ${st} reach the same distance and the castle fires`);
+  ok(r.winner === 'building', `Age ${age} Castle beats ${nS} ${st} (Castle ${r.bPct.toFixed(1)}% HP left)`);
+}
+
+// 4c) Early rush & siege counter checks (tower HP 900 holds vs early melee; siege counters still beat siege)
+console.log('\n-- 4c) Early melee rush vs tower & siege counters');
+{
+  const sw4 = runBuildingVsUnits({ age: 1, bldType: 'tower', unitType: 'swordsman', nUnits: 4 });
+  console.log(`  Age 1 Tower vs 4 swordsmen: winner=${sw4.winner}, ${sw4.time.toFixed(1)}s, Tower=${sw4.bPct.toFixed(1)}% Sw=${sw4.uAlive}/4`);
+  ok(sw4.winner === 'building', `Age 1 tower holds vs 4 swordsmen (Tower ${sw4.bPct.toFixed(1)}% HP)`);
+
+  const sw6 = runBuildingVsUnits({ age: 1, bldType: 'tower', unitType: 'swordsman', nUnits: 6 });
+  console.log(`  Age 1 Tower vs 6 swordsmen: winner=${sw6.winner}, ${sw6.time.toFixed(1)}s, Tower=${sw6.bPct.toFixed(1)}% Sw=${sw6.uAlive}/6`);
+  ok(sw6.winner === 'building' || sw6.uAlive <= 4, `Age 1 tower holds or trades well vs 6 swordsmen (${sw6.winner}, ${sw6.uAlive}/6 left)`);
+
+  const kn5 = runBuildingVsUnits({ age: 2, bldType: 'tower', unitType: 'knight', nUnits: 5 });
+  console.log(`  Age 2 Tower vs 5 knights: winner=${kn5.winner}, ${kn5.time.toFixed(1)}s, Tower=${kn5.bPct.toFixed(1)}% Kn=${kn5.uAlive}/5`);
+  ok(kn5.winner === 'building' || kn5.uAlive <= 3, `Age 2 tower holds or trades well vs 5 knights (${kn5.winner}, ${kn5.uAlive}/5 left)`);
+
+  // No siege leak into unit combat: 4 knights beat 4 catapults, 20 spearmen beat 2 catapults
+  const unitDuel = (age, tA, nA, tB, nB) => {
+    const g = makeArena(age);
+    const a = Array.from({ length: nA }, (_, i) => g._addUnit(tA, 0, CX - 6, CZ + (i - (nA - 1) / 2) * 1.1));
+    const b = Array.from({ length: nB }, (_, i) => g._addUnit(tB, 1, CX + 6, CZ + (i - (nB - 1) / 2) * 1.8));
+    g.cmdAttackMove(a.map(u => u.id), CX + 6, CZ);
+    g.cmdAttackMove(b.map(u => u.id), CX - 6, CZ);
+    for (let i = 0; i < 90 * 30 && a.some(u => !u.dead) && b.some(u => !u.dead); i++) g.update(DT);
+    return { aAlive: a.filter(u => !u.dead).length, bAlive: b.filter(u => !u.dead).length };
+  };
+  const kc = unitDuel(2, 'knight', 4, 'catapult', 4);
+  ok(kc.aAlive >= 2 && kc.bAlive === 0, `4 knights wreck 4 catapults (${kc.aAlive}/4 knights left, ${kc.bAlive}/4 catapults)`);
+  const sc = unitDuel(2, 'spearman', 20, 'catapult', 2);
+  ok(sc.aAlive >= 10 && sc.bAlive === 0, `20 spearmen beat 2 catapults (${sc.aAlive}/20 spearmen left, ${sc.bAlive}/2 catapults)`);
 }
 
 // 5) Determinism check
@@ -202,16 +287,20 @@ console.log('\n-- 6) AI tower budgeting & siege vs towers');
   ok(!Object.keys(ai.errors).length, 'AI siege push without errors ' + JSON.stringify(ai.errors));
 }
 {
-  // 6b) AI starting in Bronze Age affords a 300-stone tower without starving its economy
+  // 6b) AI protects its age-up stone (reaches Age 2 without stalling) and builds 300-stone towers once stone floats
   const g = new Game({ mapSize: 256, mapType: 'plains', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 1, sandbox: false, seed: 7 });
   g.quests = { list: [], update() {}, serialize() { return null; }, load() {} };
   const ai = g.ais[0];
-  let builtTowerAt = null;
-  g.events.on('buildComplete', ({ e }) => { if (e && e.owner === 1 && e.type === 'tower' && builtTowerAt == null) builtTowerAt = g.time / 60; });
-  for (let i = 0; i < 15 * 60 * 30 && !g.over; i++) g.update(DT);
+  let age2At = null;
+  g.events.on('ageUp', ({ owner, age }) => { if (owner === 1 && age === 2 && age2At == null) age2At = g.time / 60; });
+  for (let i = 0; i < 16 * 60 * 30 && !g.over && age2At == null; i++) g.update(DT);
   const vills = g.unitsOf(1).filter(u => u.type === 'villager').length;
+  ok(age2At != null && age2At <= 15.5 && vills >= 25, `normal AI reaches Age 2 without starving economy (Age 2 at ${age2At != null ? age2At.toFixed(1) + 'm' : 'never'}, ${vills} villagers)`);
+  // Once in Age 2 with floating stone (above next age-up and shopping list), AI builds a 300-stone tower sensibly
+  g.players[1].res.stone += 3500; g.players[1].res.wood += 1000;
+  for (let i = 0; i < 120 * 30 && !g.over; i++) g.update(DT);
   const towers = g.buildingsOf(1).filter(b => b.type === 'tower').length;
-  ok(towers >= 1 && vills >= 25, `normal AI built tower(s) (${towers}, first at ${builtTowerAt != null ? builtTowerAt.toFixed(1) + 'm' : 'in-progress'}) while growing economy (${vills} villagers)`);
+  ok(towers >= 1, `normal AI builds 300-stone tower(s) from floating stone (${towers} built)`);
   ok(!Object.keys(ai.errors).length, 'AI economy test without errors ' + JSON.stringify(ai.errors));
 }
 
