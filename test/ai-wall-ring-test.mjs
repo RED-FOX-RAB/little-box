@@ -3,7 +3,7 @@
 // berries and own buildings (and pieces that would shut something in) are closed with gate pieces instead of being
 // left open, so by the end an enemy can no longer walk from outside the ring to the town center.
 import { Game } from '../src/sim/game.js';
-const MIN = +(process.argv[2] || 40);
+const MIN = +(process.argv[2] || 70);   // (2026-11-30: walls cost 50 stone a piece, 10x before; the ring takes longer)
 const fails = []; const ok = (c, m) => { if (!c) fails.push(m); console.log((c ? '  ok   ' : '  FAIL ') + m); };
 const g = new Game({ mapSize: 256, enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, sandbox: false, seed: 3, mp: true });
 g.convertToAI(0, 'hard');
