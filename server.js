@@ -33,6 +33,21 @@
     store: SA_STORE,
     log: (t, e) => logErr(t, e),
   });
+  // weekly top players (srv/weekly.mjs): rolling 7-day TP gained (Turkey time), counted where the server grants TP
+  const WKM = await import(pathToFileURL(path.join(ROOT, 'srv', 'weekly.mjs')).href);
+  let weeklyStore = SA_STORE;
+  if (!weeklyStore && NO_AUTH && process.env.AEVUM_WEEKLY_FAKE) {
+    const wf = process.env.AEVUM_WEEKLY_FAKE;
+    weeklyStore = {
+      async doc() { try { return JSON.parse(fs.readFileSync(wf, 'utf8')); } catch { return null; } },
+      async patch(_p, fields) { fs.writeFileSync(wf, JSON.stringify({ fields }), 'utf8'); },
+    };
+  }
+  const WEEKLY = WKM.createWeekly({
+    store: weeklyStore,
+    log: (t, e) => logErr(t, e),
+  });
+  WEEKLY.load(); setTimeout(() => WEEKLY.load(), 25000).unref();
   if (!SA) console.warn('AEVUM_SA yok: istatistikler yalnizca bellekte tutulur.');
   // the owner's admin page (/admin, /mp/admin/*, srv/admin.mjs): the @claude lines and the decisions on them, live
   // from Firestore. Without a service account only local tests have one (AEVUM_NO_AUTH: an in-memory store, seeded
@@ -45,7 +60,7 @@
     adminStore = ADM.createMemoryAdminStore(seed);
   }
   const ADMIN = adminStore ? ADM.createAdmin({ store: adminStore }) : null;
-  setInterval(() => { STATS.flush().catch(() => {}); }, 3 * 60 * 1000).unref();
+  setInterval(() => { STATS.flush().catch(() => {}); WEEKLY.flush().catch(() => {}); }, 3 * 60 * 1000).unref();
   // ---- update notices (owner 2026-11-20: players are told before an update and continue where they left off) ----
   // How a release goes:
   //   1. The owner clicks "Güncelleme Duyur" in the main menu (owner only) -> POST /mp/announce {inSec: 60}.
@@ -102,7 +117,7 @@
     notice = { id: 'r' + Date.now().toString(36), kind: 'restart', at: Date.now() + DRAIN_MS, msg: (notice && notice.msg) || '' };
     let flushed = false, drained = false;
     const end = () => { if (flushed && drained) process.exit(0); };
-    Promise.all([STATS.flush(), gchatSave()]).then(() => { flushed = true; end(); }, () => { flushed = true; end(); });
+    Promise.all([STATS.flush(), WEEKLY.flush(), gchatSave()]).then(() => { flushed = true; end(); }, () => { flushed = true; end(); });
     setTimeout(() => { drained = true; end(); setTimeout(() => process.exit(0), 4000).unref(); }, DRAIN_MS).unref();
   }
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, onStopSignal);
@@ -757,6 +772,11 @@
       STATS.report(30).then(r => reply(res, 200, J, JSON.stringify(r)), e => { logErr('stats', e); reply(res, 500, J, '{"error":"stats"}'); });
       return;
     }
+    // ---- weekly top players (last 7 days TP gained, srv/weekly.mjs): public top 50 {name, avatar, tp}, cached 1 min ----
+    if (url.pathname === '/mp/weekly' && req.method === 'GET') {
+      reply(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }, JSON.stringify(WEEKLY.top()));
+      return;
+    }
     // ---- the owner's admin page data: owner only, the ticket in the X-Aevum-Ticket header only (never the query or a
     // cookie, so another site cannot make a browser call these) ----
     if (url.pathname.startsWith('/mp/admin/')) { handleAdmin(req, res, url); return; }
@@ -888,6 +908,7 @@
         if (url.pathname === '/mp/auth') {
           ID.auth(body).then((r) => {
             if (isBanned(r.ident.fb, req)) { noteBannedIp(r.ident.fb, req); fail(403, 'Bu hesap oyundan uzaklaştırıldı.'); return; }
+            WEEKLY.touch(r.ident);
             reply(res, 200, J, JSON.stringify(Object.assign(r, OWNERS.has(r.ident.fb) ? { owner: true } : {})));
           }, (e) => {
             if (e instanceof IDM.IdentityError) { fail(e.status, e.message); return; }
@@ -902,7 +923,10 @@
           else if (url.pathname === '/mp/tp/claim') {
             // a credited match: the new TP comes with a new relay ticket (the client needs no /mp/auth, 3-4 reads)
             const r = ID.matchClaim(me, body);
-            if (r && r.ok && r.gained) Object.assign(r, ID.reticket(me, r.tp));
+            if (r && r.ok && r.gained) {
+              WEEKLY.add(me, r.gained);
+              Object.assign(r, ID.reticket(me, r.tp));
+            }
             reply(res, 200, J, JSON.stringify(r));
           }
           else if (url.pathname === '/mp/tp/info') reply(res, 200, J, JSON.stringify(ID.ledgerInfo(me, body.ledger)));

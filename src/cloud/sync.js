@@ -874,6 +874,18 @@ export class CloudSync {
     const r = await this._withTicket((t) => this._relay('/mp/gchat', { text }, t.ticket));
     return r.m || null;
   }
+  // weekly top players (server.js GET /mp/weekly, rolling 7 days, cached 1 min) -> {updated, players: [{name, avatar, tp}]}
+  async weeklyTop() {
+    const now = this.now();
+    if (this._weekly && now - this._weekly.at >= 0 && now - this._weekly.at < 60000) return this._weekly.data;
+    let r;
+    try { r = await this.relayFetch(this.relayBase + '/mp/weekly'); } catch (e) { throw new CloudError('network', 'NETWORK', tr('Oyun sunucusuna ulaşılamadı.')); }
+    if (!r.ok) throw new CloudError('server', 'WEEKLY_' + r.status, tr('Sıralama alınamadı ({0}).', r.status), r.status);
+    const j = await r.json();
+    const data = { updated: Number(j && j.updated) || now, players: Array.isArray(j && j.players) ? j.players : [] };
+    this._weekly = { at: now, data };
+    return data;
+  }
   // a player's public card (name, avatar, games, wins) by account id, or null
   async playerCard(fb) {
     if (!/^[A-Za-z0-9]{1,128}$/.test(String(fb))) return null;

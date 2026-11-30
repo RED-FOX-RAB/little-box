@@ -591,6 +591,12 @@ export default {
   'Biraz yavaş yaz.': 'Slow down a little.',
   'Çok hızlı yazıyorsun; birkaç saniye bekle.': 'You are typing too fast; wait a few seconds.',
   'Aynı mesajı tekrar gönderme.': 'Do not send the same message again.',
+  'Haftanın Oyuncuları': 'Players of the Week',
+  'Sohbete Dön': 'Back to Chat',
+  'Son 7 günde kazanılan TP': 'TP earned in the last 7 days',
+  'Son 7 günde henüz TP kazanan oyuncu yok.': 'No players have earned TP in the last 7 days yet.',
+  'Sıralama alınamadı ({0}).': 'Could not load the leaderboard ({0}).',
+  '{0} TP': '{0} TP',
 
   // move building
   'Taşı': 'Move',
