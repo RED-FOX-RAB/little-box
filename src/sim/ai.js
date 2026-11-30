@@ -104,7 +104,7 @@ function nowMs() { try { return performance.now(); } catch (e) { return Date.now
 function pacedDiff(d, game) {
   const e = game && game.cfg && game.cfg.ecoSpeed;
   if (!(e > 0) || e === 1) return d;
-  return Object.assign({}, d, { ageDelay: d.ageDelay.map(x => x / e), raidGap: d.raidGap / e, pushGap: d.pushGap / e });
+  return Object.assign({}, d, { ageDelay: d.ageDelay.map(x => x / e), raidFrom: d.raidFrom / e, pushFrom: d.pushFrom / e, wallFrom: d.wallFrom / e, raidGap: d.raidGap / e, pushGap: d.pushGap / e });
 }
 export class AIController {
   constructor(game, playerId, difficulty) {
