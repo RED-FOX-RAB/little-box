@@ -2,6 +2,17 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
+    v: '0.9.17', date: '2026-11-30', title: 'Oyun Hızı ve Kule Dengesi',
+    items: [
+      'Yeni oyun ayarı Oyun Hızı: Çok Yavaş, Yavaş, Normal, Hızlı ve Çok Hızlı. Kaynak toplama ve üretim herkes için, bilgisayar dahil, aynı hızda değişir. Normal eskisi gibi.',
+      'Kule artık 300 taş ve 100 odun.',
+      'Mancınık, Top ve Sahra Topu aynı çağda ve aynı teknolojilerle kuleyle aynı uzaklıktan vuruyor; kuleler birbirini görüp vurabiliyor ve kulelere ek hasar veriyorlar.',
+      'Gözcü Kulesi ve Kale Topçusu artık kuşatma silahlarının menzilini de artırıyor; Kuşatma Mühendisliği bunun üstüne bir kare daha ekliyor.',
+      'Kale en az kuleler kadar uzağa vuruyor.',
+      'Sur parçası 50 taş, kapı 75 taş.',
+    ],
+  },
+  {
     v: '0.9.16', date: '2026-11-30', title: 'Haftanın Oyuncuları ve Zafer Kuralı',
     items: [
       'Zafer kuralı eski haline döndü: birim üreten bütün binaları yıkılan oyuncu yenilir, saklanan köylüler maçı artık uzatmıyor.',
