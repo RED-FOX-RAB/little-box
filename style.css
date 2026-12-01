@@ -795,6 +795,23 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .su-bigpic .su-rand { font-size: 90px; }
 .su-wait { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(232,194,106,.25); border-top-color: var(--gold); animation: suspin .8s linear infinite; }
 @keyframes suspin { to { transform: rotate(360deg); } }
+/* a button that is working (src/ui/busy.js): it keeps its look and its size, takes no more clicks and shows a small
+   ring in its own text colour */
+.is-busy { pointer-events: none; }
+.mbtn.is-busy, .saveitem.is-busy, .lb-x.is-busy { position: relative; }
+.btn-spin { position: absolute; right: 12px; top: 50%; width: 14px; height: 14px; margin-top: -7px; box-sizing: border-box; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; opacity: .85; pointer-events: none; animation: suspin .7s linear infinite; }
+.mbtn.small > .btn-spin { right: 3px; width: 10px; height: 10px; margin-top: -5px; }
+.mitem.is-busy .mm { visibility: hidden; }
+.lb-x.is-busy { -webkit-text-fill-color: transparent; }
+.lb-x > .btn-spin { right: 50%; width: 10px; height: 10px; margin: -5px -5px 0 0; }
+.saveitem > .btn-spin { position: static; flex: none; align-self: center; margin: 0 4px 0 12px; color: var(--gold); }
+.saveitem.is-busy > .lb-x { display: none; }
+@media (prefers-reduced-motion: reduce) { .btn-spin { animation-duration: 1.6s; } }
+/* the press itself */
+.mbtn:active:not(:disabled) { transform: translateY(1px); }
+.saveitem:active { background: rgba(232,194,106,.16); }
+.gc-line.gc-pending { opacity: .55; }
+.gc-pending .gc-name { cursor: default; text-decoration: none; }
 .su-right { display: flex; flex-direction: column; gap: 11px; }
 .su-row { display: flex; flex-direction: column; gap: 6px; }
 .su-row > label { color: var(--dim); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }

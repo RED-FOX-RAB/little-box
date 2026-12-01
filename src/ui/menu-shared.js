@@ -2,6 +2,7 @@
 // Neither flag is active on the live menu; without them the existing menu runs unchanged.
 import { gchatPanel } from './gchat-ui.js';
 import { ask } from './ask.js';
+import { busyOn } from './busy.js';
 import { tr } from '../i18n.js';
 
 function hasFlag(name) {
@@ -39,11 +40,12 @@ export function ensureCss(id, href) {
   document.head.appendChild(link);
 }
 
+// (a promise from fn puts the clicked button in the working state: src/ui/busy.js)
 export function clickOf(ui, fn) {
-  return () => {
+  return function (ev) {
     safe(() => ui._click());
     safe(() => ui.app.audio?.resume());
-    fn();
+    busyOn((ev && ev.currentTarget) || this, fn());
   };
 }
 

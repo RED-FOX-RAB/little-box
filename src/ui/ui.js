@@ -18,6 +18,7 @@ import { ask, askOpen, deleteConfirmText } from './ask.js';
 import { interruptedEntry } from './notice-ui.js';
 import { tr, LANG, setLang, loc, pn } from '../i18n.js';
 import { graphPanel } from './graphs-ui.js';
+import { withBusy, busyOn, showBusy, hideBusy, afterPaint } from './busy.js';
 import { playerScore } from '../sim/history.js';
 // main menu drafts (?menu2 / ?menu3; index.html sets window.AEVUM_MENU): their modules are imported only when the URL
 // asks for one, so the normal start never downloads them. main.js waits for menuDraftReady before the first menu.
@@ -454,7 +455,7 @@ export class UI {
   }
   _mbtn(parent, text, fn, cls = '') {
     const b = el('button', 'mbtn ' + cls, text);
-    b.onclick = () => { this._click(); safe(() => this.app.audio?.resume()); fn(); };
+    b.onclick = () => { this._click(); safe(() => this.app.audio?.resume()); busyOn(b, fn()); };   // (a promise from fn: the button shows it is working, src/ui/busy.js)
     parent.append(b); return b;
   }
   // signed in with Google (required to play) and the account's profile is here
@@ -482,7 +483,7 @@ export class UI {
     safe(() => interruptedEntry(this, box, multi));
     item('u-villager', tr('Arkadaşlar'), null, () => import('./friends-ui.js').then((m) => m.menuFriends(this)));
     item('x-build', tr('Sandbox'), tr('serbest kur'), () => this._menuSetup(true));
-    const cont = item('x-explore', tr('Devam Et'), '', () => Promise.resolve(safe(() => this.app.continueLast(), false)).then((ok) => { if (!ok && this.app.lastLoadError && this.mode === 'menu') this._menuSaves(this.app.lastLoadError); }).catch(() => {}));
+    const cont = item('x-explore', tr('Devam Et'), '', () => withBusy(cont, () => Promise.resolve(safe(() => this.app.continueLast(), false)).then((ok) => { if (!ok && this.app.lastLoadError && this.mode === 'menu') this._menuSaves(this.app.lastLoadError); }).catch(() => {}), { paint: true }));
     const saves = item('x-save', tr('Kayıtlı Oyunlar'), '', () => this._menuSaves());
     cont.disabled = true;
     Promise.resolve(safe(() => this.app.listSaves(), [])).then((l) => {
@@ -630,10 +631,11 @@ export class UI {
     else { this.devOn = false; Promise.resolve(safe(() => this.app.cloud.isOwner(), false)).then((own) => { if (own && dev.isConnected) dev.classList.remove('hidden'); }).catch(() => {}); }
     const acts = el('div', 'su-acts'); right.append(acts);
     this._mbtn(acts, tr('Geri'), () => this._menuMain());
-    this._mbtn(acts, tr('Başla'), () => {
+    // (building the match freezes the page: the pressed button and its ring are painted first, src/ui/busy.js)
+    const startBtn = this._mbtn(acts, tr('Başla'), () => withBusy(startBtn, () => {
       const d = !!this.devOn && !dev.classList.contains('hidden');
       this.app.newGame({ ...this.setup, sandbox: !!sandbox || d, dev: d, seed: (Math.random() * 1e9) | 0 });
-    }, 'primary');
+    }, { paint: true }), 'primary');
     redraw();
   }
   // (owner 2026-11-20: "oda kur kısmında da harita görselleri olsun") the seven map cards of the Yeni Oyun screen, no big
@@ -683,13 +685,14 @@ export class UI {
         const d = el('div', 'saveitem', `<span>${esc(saveBadge(s) + (s.name || s.key))}</span><small>${s.time ? new Date(s.time).toLocaleString(loc()) : ''}</small>`);
         if (s.cloud) d.title = saveBadgeTitle(s);
         if (s.cloud === 'only' || s.cloud === 'newer') d.classList.add('cloud-only');
-        d.onclick = async () => {
+        d.onclick = () => {
           if (busy) return; busy = true; this._click();
           err.classList.add('hidden');
-          if (s.cloud === 'only' || s.cloud === 'newer') { d.style.opacity = '0.6'; d.querySelector('small').textContent = tr('☁ İndiriliyor...'); }
-          const ok = await Promise.resolve(safe(() => this.app.loadGame(s.key), false)).catch(() => false);
-          busy = false;
-          if (!ok && this.mode === 'menu') this._menuSaves(this.app.lastLoadError || tr('Kayıt açılamadı.'));
+          if (s.cloud === 'only' || s.cloud === 'newer') d.querySelector('small').textContent = tr('☁ İndiriliyor...');
+          withBusy(d, async () => {
+            const ok = await Promise.resolve(safe(() => this.app.loadGame(s.key), false)).catch(() => false);
+            if (!ok && this.mode === 'menu') this._menuSaves(this.app.lastLoadError || tr('Kayıt açılamadı.'));
+          }, { paint: true }).finally(() => { busy = false; });
         };
         if (cloudOn) {
           // (guests keep the old list without a delete button)
@@ -697,7 +700,7 @@ export class UI {
           del.onclick = async (ev) => {
             ev.stopPropagation();
             const c = await confirmDeleteSave(s); if (!c || this.mode !== 'menu') return;
-            Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).then((r) => this._menuSaves(r && r.ok === false ? r.error : '')).catch(() => this._menuSaves(tr('Kayıt silinemedi.')));
+            withBusy(del, () => Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).then((r) => this._menuSaves(r && r.ok === false ? r.error : '')).catch(() => this._menuSaves(tr('Kayıt silinemedi.'))));
           };
           d.append(del);
         }
@@ -721,7 +724,7 @@ export class UI {
       tr('<b>Diğer:</b> <kbd>Esc</kbd> iptal / duraklat, mini haritaya tıklayarak kamerayı taşı, sağ tıkla birimleri gönder.'),
     ].join('<br>\n') + '</div>', 't3-howto');
     // the tutorial battle (sim/tutorial.js): a story with Bilge Ayaz that teaches the mechanics step by step
-    this._mbtn(box, tr('Öğretici Savaşı Başlat'), () => { try { this.app.newGame({ ...TUT_CFG }); } catch (err) { console.error(err); } }, 'primary');
+    const tutBtn = this._mbtn(box, tr('Öğretici Savaşı Başlat'), () => withBusy(tutBtn, () => { try { this.app.newGame({ ...TUT_CFG }); } catch (err) { console.error(err); } }, { paint: true }), 'primary');
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
   _settingsBody(parent) {
@@ -2287,9 +2290,9 @@ export class UI {
       : `<h1 class="${won ? 'win' : 'lose'}">${won ? tr('ZAFER') : tr('YENİLGİ')}</h1><div style="color:var(--dim)">${wtxt}${won ? (this.game.mp ? tr('Takımın tüm rakipleri alt etti.') : tr('Tüm rakiplerini alt ettin. Uygarlığın çağlara damga vurdu.')) : tr('Uygarlığın tarihe karıştı.')} · ${tr('Süre: {0}', fmtTime(this.game.time || 0))}</div>`;
     const m = el('div', 'modal panel t3-over', `${headHtml}${this._statsTable(true)}`);
     this._graphs(m, true);
-    const btn = (t, fn, cls = '') => { const b = el('button', 'mbtn small ' + cls, t); b.onclick = () => { this._click(); fn(); }; m.append(b); };
+    const btn = (t, fn, cls = '') => { const b = el('button', 'mbtn small ' + cls, t); b.onclick = () => { this._click(); fn(b); }; m.append(b); };
     const cfg = this.game.cfg;
-    if (!this.app.net) btn(tr('Yeniden Oyna'), () => { this._closeModal(true); this.app.newGame({ ...cfg, seed: (Math.random() * 1e9) | 0 }); }, 'primary');
+    if (!this.app.net) btn(tr('Yeniden Oyna'), (b) => withBusy(b, () => { this._closeModal(true); this.app.newGame({ ...cfg, seed: (Math.random() * 1e9) | 0 }); }, { paint: true }), 'primary');
     btn(tr('Haritayı İzle'), () => { this._closeModal(true); if (!this.app.net) { this.game.spectate = true; safe(() => this.app.setPaused?.(false)); } this.toast?.(tr('👁 Tüm harita açıldı — izleme modu'), 'info'); });
     btn(tr('Ana Menü'), () => { this._closeModal(true); if (this.app.net) safe(() => this.app.leaveMultiplayer ? this.app.leaveMultiplayer() : this.app.net.close?.()); safe(() => this.app.toMenu?.()); this.showMenu(); });
     this.modalEl.append(m); this.modalEl.classList.remove('hidden');
@@ -2468,7 +2471,8 @@ export class UI {
     const err = el('div', 'mperr' + (errText ? '' : ' hidden'), esc(errText || '')); box.append(err);
     const fail = (e) => { err.textContent = tr('Bağlantı hatası: ') + (e?.message || e || 'bilinmiyor'); err.classList.remove('hidden'); busy(false); };
     const btns = [];
-    const busy = (b) => btns.forEach((x) => { x.disabled = b; });
+    // (btns.cur: the pressed button, it shows the ring instead of fading; btns.joining: its room, the list is redrawn every 4 s)
+    const busy = (b) => { btns.on = b; if (!b) btns.cur = btns.joining = null; btns.forEach((x) => { x.disabled = b && x !== btns.cur; if (!b) hideBusy(x); }); };
     const go = async (code) => {
       err.classList.add('hidden'); busy(true);
       this._closeLobby();
@@ -2480,12 +2484,10 @@ export class UI {
         this.showLobby(s);
       } catch (e) { if (box.isConnected) fail(e); }
     };
-    btns.push(this._mbtn(box, tr('Oda Kur'), () => go(null), 'primary'));
+    btns.push(this._mbtn(box, tr('Oda Kur'), () => { btns.cur = btns[0]; return go(null); }, 'primary'));
     this._mbtn(box, tr('Arkadaşlar · Davet Et'), () => import('./friends-ui.js').then((m) => m.menuFriends(this)));
     // continue a saved multiplayer match (src/ui/mp-resume.js)
-    btns.push(this._mbtn(box, tr('Kayıtlı Maça Devam Et'), () => {
-      import('./mp-resume.js').then((m) => m.menuResume(this)).catch((e) => fail(e));
-    }));
+    btns.push(this._mbtn(box, tr('Kayıtlı Maça Devam Et'), () => import('./mp-resume.js').then((m) => m.menuResume(this)).catch((e) => fail(e))));
     this._mpRooms(box, go, btns);
     this._mbtn(box, tr('Geri'), () => this._menuMain());
     this._onlinePanel(box);
@@ -2527,9 +2529,9 @@ export class UI {
         sub.textContent = (rm.n | 0) + ' oyuncu · ' + (rm.slots | 0) + '/' + (rm.max | 0) + ' yer' + (rm.map ? ' · ' + (MAP_TYPE_TR[rm.map] || rm.map) : '') + (SIZE_TR[rm.size] ? ' · ' + SIZE_TR[rm.size] : '');
         t.append(nm, sub); r.append(av, t);
         const b = el('button', 'mbtn small op-inv', tr('Katıl')); b.type = 'button';
-        b.disabled = !!btns[0]?.disabled;
+        if (btns.on && btns.joining === rm.code) { btns.cur = b; showBusy(b); } else b.disabled = !!btns.on;
         b.title = rm.code + tr(' odasına katıl');
-        b.onclick = () => { this._click(); go(rm.code); };
+        b.onclick = () => { this._click(); btns.cur = b; btns.joining = rm.code; withBusy(b, () => go(rm.code)); };
         btns.push(b); r.append(b); list.append(r);
       }
     };
@@ -2562,7 +2564,7 @@ export class UI {
     const box = this._menuBox('', null, { keepLobby: true });
     box.classList.add('lobby');
     const myPeer = () => session.transport?.id ?? session.peerId ?? session.id;
-    let state = session.state || session.lobby || null, left = false;
+    let state = session.state || session.lobby || null, left = false, starting = false;
     const chatLog = [];
     const head = el('div', 'lb-head');
     const body = el('div', 'lb-body');
@@ -2628,12 +2630,14 @@ export class UI {
             const isFr = friendFbs.has(s.fb);
             const af = el('button', 'mbtn small lb-addf', isFr ? tr('✔ Arkadaşın') : tr('+ Arkadaş Ekle'));
             af.type = 'button'; af.disabled = isFr;
-            af.onclick = async () => {
-              this._click(); af.disabled = true;
-              const r = await cloud.addFriend({ fb: s.fb, name: s.name, avatar: s.av || null });
-              if (!r || !r.ok) { af.disabled = false; this._lobbyNote((r && r.error) || tr('Hata')); return; }
-              friendFbs.add(s.fb); af.textContent = tr('✔ Arkadaşın');
-              this._lobbyNote(tr('{0} arkadaş listene eklendi.', pn(s.name)));
+            af.onclick = () => {
+              this._click();
+              withBusy(af, async () => {
+                const r = await cloud.addFriend({ fb: s.fb, name: s.name, avatar: s.av || null });
+                if (!r || !r.ok) { this._lobbyNote((r && r.error) || tr('Hata')); return; }
+                friendFbs.add(s.fb); af.textContent = tr('✔ Arkadaşın'); af.disabled = true;
+                this._lobbyNote(tr('{0} arkadaş listene eklendi.', pn(s.name)));
+              });
             };
             row.append(af);
           }
@@ -2693,7 +2697,19 @@ export class UI {
         }
         const sb = el('button', 'mbtn small primary', tr('Başlat')); sb.disabled = !okStart;
         sb.title = okStart ? '' : whyStart;
-        sb.onclick = () => call('start'); foot.append(sb);
+        // (the match is built in the same task as the start: the pressed button and its ring are painted first)
+        if (starting) showBusy(sb);
+        sb.onclick = () => {
+          if (starting) return;
+          this._click(); starting = true; showBusy(sb);
+          afterPaint().then(() => {
+            starting = false;
+            if (left || this.lobbySession !== session) return;
+            call('start');
+            if (this.lobbySession === session && this.mode === 'menu') render();
+          });
+        };
+        foot.append(sb);
         if (okStart) whyStart = '';
       }
       const lv = el('button', 'mbtn small', tr('Ayrıl'));

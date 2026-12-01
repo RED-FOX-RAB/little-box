@@ -14,6 +14,7 @@ import {
   SVG_PLAY, SVG_USER, SVG_USERS, SVG_STATS, SVG_GEAR, SVG_LOGOUT,
   SVG_NEWS, SVG_BULB, SVG_BELL, SVG_HELP, SVG_SCROLL, SVG_GITHUB,
 } from './menu-shared.js';
+import { withBusy } from './busy.js';
 import { ITEM_ARTS, BANNER_SVG, SVG_SWORDS2, SVG_CHEV, SVG_PLANE, SVG_HAMMER, SVG_FLOPPY, laurel } from './menu3-art.js';
 
 export { MENU3 };
@@ -185,9 +186,10 @@ export function menu3Main(ui, note) {
   const multiCard = addItem(SVG_USERS, tr('Çok Oyunculu'), tr('Davet et, birlikte oyna'), () => ui._menuMulti());
   safe(() => interruptedEntry(ui, listEl, multiCard));
   addItem(SVG_HAMMER, tr('Sandbox'), tr('Serbest kur'), () => ui._menuSetup(true));
-  const contCard = addItem(SVG_PLAY, tr('Devam Et'), tr('Kayıt yok'), () => Promise.resolve(safe(() => ui.app.continueLast(), false)).then((ok) => {
+  // (opening the save freezes the page: the card shows its ring first, src/ui/busy.js)
+  const contCard = addItem(SVG_PLAY, tr('Devam Et'), tr('Kayıt yok'), () => withBusy(contCard, () => Promise.resolve(safe(() => ui.app.continueLast(), false)).then((ok) => {
     if (!ok && ui.app.lastLoadError && ui.mode === 'menu') ui._menuSaves(ui.app.lastLoadError);
-  }).catch(() => {}));
+  }).catch(() => {}), { paint: true }));
   const savesCard = addItem(SVG_FLOPPY, tr('Kayıtlı Oyunlar'), '', () => ui._menuSaves());
   contCard.disabled = true;
   Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => {

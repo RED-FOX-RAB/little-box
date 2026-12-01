@@ -4,6 +4,7 @@
 import { avatarEl } from './cloud-ui.js';
 import { levelOf } from '../rank.js';
 import { tr, pn } from '../i18n.js';
+import { withBusy, showBusy } from './busy.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const safe = (fn, fb) => { try { return fn(); } catch (e) { console.warn(e); return fb; } };
@@ -49,6 +50,8 @@ export function onlinePanel(ui) {
   const say = (t, good) => { msg.textContent = t || ''; msg.className = 'op-msg' + (t ? '' : ' hidden') + (good ? ' ok' : ''); };
 
   let players = [];
+  const pending = new Set();   // fb of the invites on their way: the list is redrawn meanwhile, their buttons keep the ring
+  const hasRoom = () => !!(ui.lobbySession && ui.lobbySession.state && ui.lobbySession.state.code);
   const draw = () => {
     const inRoom = seated(ui);
     const code = ui.lobbySession && ui.lobbySession.state && ui.lobbySession.state.code;
@@ -72,37 +75,46 @@ export function onlinePanel(ui) {
         const b = h('button', 'mbtn small op-inv', done ? tr('Gitti ✔') : tr('Davet Et')); b.type = 'button';
         b.disabled = !!done;
         b.title = (p.name ? tr('Oda davetini {0} gönderir', p.name) : tr('Oda davetini oyuncuya gönderir')) + (p.s !== 'menu' ? tr(' (şu an maçta)') : '');
-        b.onclick = async () => {
+        if (pending.has(p.fb)) showBusy(b);
+        b.onclick = () => {
           safe(() => ui._click());
-          b.disabled = true; say('', false);
-          try {
-            const s = await roomFor(ui);
-            const r2 = await cloud.invite(p.fb, s.state.code);
-            sent.set(p.fb, { code: s.state.code, t: Date.now() });
-            b.textContent = r2.online ? tr('Gitti ✔') : tr('Çevrimdışı');
-            safe(() => ui._lobbyNote?.(r2.online ? tr('{0} davet edildi; kabul edince lobiye girer.', p.name || tr('Oyuncu')) : tr('{0} az önce çıktı.', p.name || tr('Oyuncu'))));
-          } catch (e) { b.disabled = false; say(tr('Davet edilemedi: {0}', errText(e)), false); }
+          if (pending.has(p.fb)) return;
+          pending.add(p.fb);
+          say(hasRoom() ? '' : tr('Oda kuruluyor...'), true);   // (without a room, one is opened first)
+          withBusy(b, async () => {
+            try {
+              const s = await roomFor(ui);
+              const r2 = await cloud.invite(p.fb, s.state.code);
+              sent.set(p.fb, { code: s.state.code, t: Date.now() });
+              b.textContent = r2.online ? tr('Gitti ✔') : tr('Çevrimdışı'); b.disabled = true;
+              if (wrap.isConnected) say('', false);
+              safe(() => ui._lobbyNote?.(r2.online ? tr('{0} davet edildi; kabul edince lobiye girer.', p.name || tr('Oyuncu')) : tr('{0} az önce çıktı.', p.name || tr('Oyuncu'))));
+            } catch (e) { say(tr('Davet edilemedi: {0}', errText(e)), false); }
+          }).finally(() => { pending.delete(p.fb); if (!b.isConnected && wrap.isConnected) draw(); });
         };
         r.append(b);
       }
       list.append(r);
     }
   };
-  all.onclick = async () => {
+  all.onclick = () => {
     safe(() => ui._click());
-    all.disabled = true; say('', false);
-    try {
-      const s = await roomFor(ui);
-      const inRoom = seated(ui);
-      const skip = players.filter((p) => inRoom.has(p.uid)).map((p) => p.fb);
-      const r = await cloud.inviteAll(s.state.code, skip);
-      allAt = Date.now(); allCode = s.state.code;
-      for (const p of players) if (p.s === 'menu' && !skip.includes(p.fb)) sent.set(p.fb, { code: allCode, t: allAt });
-      const t = r.sent ? tr('{0} oyuncuya davet gitti; kabul edenler lobiye girer.', r.sent) : tr('Davet edilecek kimse kalmadı.');
-      safe(() => ui.toast('✉ ' + t, r.sent ? 'good' : 'warn'));
-      safe(() => ui._lobbyNote?.(t));
-      if (wrap.isConnected) say(t, true);
-    } catch (e) { if (wrap.isConnected) { say(errText(e), false); all.disabled = false; } else safe(() => ui.toast(errText(e), 'warn')); }
+    say(hasRoom() ? '' : tr('Oda kuruluyor...'), true);
+    withBusy(all, async () => {
+      try {
+        const s = await roomFor(ui);
+        const inRoom = seated(ui);
+        const skip = players.filter((p) => inRoom.has(p.uid)).map((p) => p.fb);
+        const r = await cloud.inviteAll(s.state.code, skip);
+        allAt = Date.now(); allCode = s.state.code;
+        for (const p of players) if (p.s === 'menu' && !skip.includes(p.fb)) sent.set(p.fb, { code: allCode, t: allAt });
+        const t = r.sent ? tr('{0} oyuncuya davet gitti; kabul edenler lobiye girer.', r.sent) : tr('Davet edilecek kimse kalmadı.');
+        safe(() => ui.toast('✉ ' + t, r.sent ? 'good' : 'warn'));
+        safe(() => ui._lobbyNote?.(t));
+        all.disabled = true;
+        if (wrap.isConnected) say(t, true);
+      } catch (e) { if (wrap.isConnected) say(errText(e), false); else safe(() => ui.toast(errText(e), 'warn')); }
+    });
   };
   const load = async () => {
     try { players = (await cloud.onlinePlayers()).players; } catch (e) { if (!players.length) { list.textContent = errText(e); count.textContent = '-'; } return; }

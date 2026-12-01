@@ -8,6 +8,7 @@ import { levelOf } from '../rank.js';
 import { logChat, clipChat, FB_MAX } from '../chatlog.js';
 import { withMention, hasClaude } from './mention.js';
 import { tr, pn } from '../i18n.js';
+import { withBusy } from './busy.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const safe = (fn, fb) => { try { return fn(); } catch (e) { console.warn(e); return fb; } };
@@ -104,22 +105,26 @@ export async function showPlayer(ui, m) {
   const inv = h('button', 'mbtn small primary', tr('Davet Et')); inv.type = 'button';
   acts.append(add, inv);
   safe(() => cloud.friends().then((l) => { if (l.some((f) => f.fb === m.fb)) { add.disabled = true; add.textContent = tr('✔ Arkadaşın'); } }).catch(() => {}));
-  add.onclick = async () => {
-    safe(() => ui._click()); add.disabled = true;
-    const r = await cloud.addFriend(card);
-    if (!r.ok) { add.disabled = false; say(r.error, false); return; }
-    add.textContent = tr('✔ Arkadaşın'); say(tr('{0} arkadaş listene eklendi.', pn(m.name)), true);
+  add.onclick = () => {
+    safe(() => ui._click());
+    withBusy(add, async () => {
+      const r = await cloud.addFriend(card);
+      if (!r.ok) { say(r.error, false); return; }
+      add.textContent = tr('✔ Arkadaşın'); add.disabled = true; say(tr('{0} arkadaş listene eklendi.', pn(m.name)), true);
+    });
   };
-  inv.onclick = async () => {
-    safe(() => ui._click()); inv.disabled = true; say(tr('Oda kuruluyor...'), true);
-    try {
-      let s = ui.lobbySession;
-      if (!(s && s.state && s.state.code)) { s = await ui._mpSession(); await s.host(); }
-      const r = await cloud.invite(m.fb, s.state.code);
-      close();
-      if (ui.lobbySession !== s) ui.showLobby(s);
-      safe(() => ui.toast(r.online ? '✉ ' + tr('{0} davet edildi.', pn(m.name)) : tr('{0} şu an çevrimdışı.', pn(m.name)), r.online ? 'good' : 'warn'));
-    } catch (e) { inv.disabled = false; say(tr('Davet edilemedi: {0}', errText(e)), false); }
+  inv.onclick = () => {
+    safe(() => ui._click()); say(tr('Oda kuruluyor...'), true);
+    withBusy(inv, async () => {
+      try {
+        let s = ui.lobbySession;
+        if (!(s && s.state && s.state.code)) { s = await ui._mpSession(); await s.host(); }
+        const r = await cloud.invite(m.fb, s.state.code);
+        close();
+        if (ui.lobbySession !== s) ui.showLobby(s);
+        safe(() => ui.toast(r.online ? '✉ ' + tr('{0} davet edildi.', pn(m.name)) : tr('{0} şu an çevrimdışı.', pn(m.name)), r.online ? 'good' : 'warn'));
+      } catch (e) { say(tr('Davet edilemedi: {0}', errText(e)), false); }
+    });
   };
 }
 
@@ -245,12 +250,13 @@ export function gchatPanel(ui, opts) {
     }
     return sp;
   };
+  let pending = null;   // {text, t, name, fb}: the line being sent
   const draw = () => {
     if (!wrap.isConnected) { if (wrap._shown) views.delete(draw); return; }   // (not on the page yet: drawn once it is)
     wrap._shown = true;
     const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     list.textContent = '';
-    if (!lines.length) list.append(h('div', 'prof-dim gc-empty', tr('Henüz mesaj yok. İlk merhabayı sen de.')));
+    if (!lines.length && !pending) list.append(h('div', 'prof-dim gc-empty', tr('Henüz mesaj yok. İlk merhabayı sen de.')));
     for (const m of lines) {
       const r = h('div', 'gc-line' + (m.own ? ' own' : ''));
       r.append(h('span', 'gc-time', fmt(m.t)));
@@ -263,6 +269,14 @@ export function gchatPanel(ui, opts) {
       r.append(renderText(m.text));
       list.append(r);
     }
+    if (pending) {
+      // (my line on its way to the server: shown at once, dimmed)
+      const r = h('div', 'gc-line gc-pending');
+      const n = h('span', 'gc-name', pending.name || tr('Oyuncu'));
+      if (colorNames) n.style.color = nameCol(pending.fb || pending.name);
+      r.append(h('span', 'gc-time', fmt(pending.t)), n, renderText(pending.text));
+      list.append(r);
+    }
     if (end) list.scrollTop = list.scrollHeight;
   };
   views.add(draw);
@@ -271,22 +285,28 @@ export function gchatPanel(ui, opts) {
   load();
   // (a line the inbox missed, e.g. during a reconnect) a light check every 20 s while the panel is shown
   const timer = setInterval(() => { if (wrap._shown && !wrap.isConnected) { clearInterval(timer); views.delete(draw); return; } if (!document.hidden) load(); }, 20000);
-  const send = async () => {
+  // (the box is emptied and the line shown at once, dimmed; the server's answer replaces it, an error puts the text back)
+  const setInp = (v) => { inp.value = v; safe(() => inp.dispatchEvent(new Event('input'))); };
+  const send = () => withBusy(go, async () => {
     const text = clipChat(inp.value.replace(/\s+/g, ' ').trim());
     if (!text) return;
     const fb = hasClaude(text);
-    go.disabled = true; say('');
+    say('');
+    const myName = safe(() => ui.app.getProfile()?.name, '') || '';
+    pending = { text, t: Date.now(), name: myName, fb: safe(() => cloud.user.uid, '') };
+    setInp(''); draw(); list.scrollTop = list.scrollHeight;
     try {
       const m = await cloud.gchatSend(text);
-      inp.value = '';
+      pending = null;
       if (m) add([m]);
-      const name = (m && m.name) || safe(() => ui.app.getProfile()?.name, '') || '?';
+      draw();
+      const name = (m && m.name) || myName || '?';
       safe(() => logChat({ room: 'GENEL', name, text, mine: true }));
       if (fb) say(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!'), true);
       list.scrollTop = list.scrollHeight;
-    } catch (e) { say(errText(e)); }
-    go.disabled = false; inp.focus();
-  };
+    } catch (e) { pending = null; draw(); if (!inp.value) setInp(text); say(errText(e)); }
+    inp.focus();
+  });
   form.onsubmit = (ev) => {
     ev.preventDefault();
     if (!inp.value.trim()) return;
