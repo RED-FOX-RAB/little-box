@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { ROOT, BEGIN, END, plan, listLines, importMap, resolveBare } from '../tools/build-preload.mjs';
+import { ROOT, BEGIN, END, plan, listLines, importMap, resolveBare, stripComments } from '../tools/build-preload.mjs';
 
 let bad = 0;
 const ok = (c, t) => { if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + t); };
@@ -25,6 +25,7 @@ if (block.join('\n') !== want.join('\n')) {
   console.log('       missing: ' + ([...need].filter((f) => !got.has(f)).join(' ') || '-') + '   gone: ' + ([...got].filter((f) => !need.has(f)).join(' ') || '-'));
 }
 ok(p.PRE[0] === 'main.js' && p.PRE.every((f) => fs.existsSync(path.join(ROOT, 'src', f))), 'every listed module exists, the entry first');
+ok(p.PRE.includes('cloud/codec.js'), 'imports after // comments containing /* (e.g. src/cloud/sync.js -> codec.js) are found');
 ok(p.PRE_MENU3.includes('ui/menu3.js') && p.PRE_MENU3.includes('ui/theme3.js'), 'the main menu\'s own modules are in the menu list');
 ok(p.PRE_EN.length === 4 && !p.PRE_EN.some((f) => p.main.has('src/' + f)), 'the English dictionaries: four files, none of them in the static graph (Turkish players do not load them)');
 
@@ -62,7 +63,7 @@ ok(w.length === p.PRE.length, '?eskimenu: without the new menu\'s modules');
 ok(run({ sha: '' }).length === 0 && run({ host: 'localhost' }).length === 0, 'no commit / a local server: nothing is preloaded from the CDN');
 
 console.log('nothing waits in a module\'s top level');
-const topAwait = (rel) => /^(?:const|let|var)?[^\n]*\bawait\b/m.test(fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split(/\r?\n/).filter((l) => /^\S/.test(l) && !/^\s*\/\//.test(l) && !/^(async |export async |function |export function )/.test(l)).join('\n'));
+const topAwait = (rel) => /^(?:const|let|var)?[^\n]*\bawait\b/m.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8')).split(/\r?\n/).filter((l) => /^\S/.test(l) && !/^(async |export async |function |export function )/.test(l)).join('\n'));
 const waits = [...p.main.keys()].filter((f) => f.startsWith('src/')).filter(topAwait);
 ok(waits.length === 1 && waits[0] === 'src/i18n.js', 'only src/i18n.js awaits at the top level (the English texts, for English only): ' + waits.join(' '));
 const icons = fs.readFileSync(path.join(ROOT, 'src/icons.js'), 'utf8');

@@ -19,10 +19,11 @@ const I18N = 'src/i18n.js';
 export const BEGIN = '/* PRELOAD-BEGIN', END = '/* PRELOAD-END */';
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+// single pass so /* inside a // comment (e.g. a glob like users/{uid}/**) never swallows code down to a later */
+export const stripComments = (s) => s.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '/' ? '' : m));
 // {st: static imports, dy: import('...') calls} of one module, as paths from the repository root (bare names kept)
 export function importsOf(rel) {
-  const src = code(read(rel)), st = new Set(), dy = new Set();
+  const src = stripComments(read(rel)), st = new Set(), dy = new Set();
   const res = (s) => (s.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(rel), s)) : s);
   for (const m of src.matchAll(/(?:^|[;\n])\s*(?:import|export)\s+(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/g)) st.add(res(m[1]));
   for (const m of src.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)) dy.add(res(m[1]));
