@@ -342,7 +342,7 @@ const app = {
 };
 window.app = app;
 
-let acc = 0, autosaveT = 0;
+let acc = 0, autosaveT = 0, warmDone = null;
 
 // In a multiplayer match the UI/input keep calling game.cmdMove(...) etc.; those calls are queued on the
 // network instead. Calls made from inside the simulation (AI controllers during game.update, nested calls
@@ -511,7 +511,7 @@ function attachGame(game, demo) {
   app.selection = [];
   app.paused = false;
   app.lastAlert = null;
-  acc = 0; autosaveT = 0;
+  acc = 0; autosaveT = 0; warmDone = null;
   app.input?.reset();
   if (!demo) try { app.input?.restoreGroups?.(game); } catch (err) { console.warn('[groups]', err); }   // control groups saved with the game
   app.renderer.setGame(game);
@@ -613,7 +613,6 @@ import('./net/session.js').then(m => { m.NetSession.checkResume = checkResumeSav
 
 // the frames before an autosave: at most 1 ms per frame prepares the resources' save text (Game.saveWarm), so the
 // save itself has little left to write. Reads the game only; a save without it is the same save, just slower.
-let warmDone = null;
 function warmSave(game, due) {
   if (!due) { warmDone = null; return; }
   if (warmDone === game) return;
