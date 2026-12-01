@@ -1992,7 +1992,7 @@ export class EntityView {
     this._bChunks = new Map();   // spatial macro-chunks (64x64) for direct-rendered (unbatched) building roots
     this._sb = new StaticBatches(scene, (v) => { v.sleep = false; this._syncRoot(v); });   // finished, static-looking buildings merged/instanced per chunk (static-batch.js)
     this.batching = true;   // debug A/B switch (false: every building and sheep drawn on its own, as before)
-    this._linksVer = 1; this._linksBuilt = 0; this._bLen = -1; this._blkV = -1; this._terrainVer = 1;
+    this._linksVer = 1; this._linksBuilt = 0; this._bLen = -1; this._bFogV = -1; this._hasEv = false; this._terrainVer = 1;
     this._statRes = [];
     if (game && game.entities) {
       for (const e of game.entities.values()) {
@@ -2004,15 +2004,18 @@ export class EntityView {
     try {
       const ev = game && game.events;
       if (ev && typeof ev.on === 'function') {
+        this._hasEv = true;
         const on = (n, f) => { ev.on(n, f); this._subs.push([n, f]); };
+        const isLinkB = (e) => !!(e && e.kind === 'building' && (LINKS[e.type] || e.type === 'rail' || e.type === 'station'));
         on('ageUp', (d) => { try { this._onAgeUp(d); } catch (err) { /* visual only */ } });
         on('spawn', (d) => {
           const e = d && d.e; if (!e) return;
-          if (e.kind === 'building') this._linksVer++;
+          if (isLinkB(e)) this._linksVer++;
           else if (e.kind === 'resource' && e.type !== 'tree' && e.type !== 'deer' && e.type !== 'wolf' && e.type !== 'bear') this._statRes.push(e);
         });
-        on('remove', (d) => { if (d && d.e && d.e.kind === 'building') this._linksVer++; });
-        on('death', (d) => { if (d && d.e && d.e.kind === 'building') this._linksVer++; });
+        on('remove', (d) => { if (isLinkB(d && d.e)) this._linksVer++; });
+        on('death', (d) => { if (isLinkB(d && d.e)) this._linksVer++; });
+        on('buildingMoved', (d) => { if (isLinkB(d && d.e)) this._linksVer++; });
         on('terrain', () => { this._terrainVer++; });
       }
     } catch (err) { /* no event bus: upgrades are instant */ }
@@ -2803,11 +2806,15 @@ export class EntityView {
         v.root.matrixWorldAutoUpdate = !freeze;
       }
       if (e.kind === 'building') {
+        const N = map.size, fog = this.game.fog;
+        v._tile = Math.min(N - 1, Math.max(0, e.z | 0)) * N + Math.min(N - 1, Math.max(0, e.x | 0));
+        v._fogTile = fog ? fog[v._tile] : 2;
+        v._fogOwn = e.owner === meId || !!(this.game.isAlly && this.game.isAlly(e.owner, meId));
         v._chimOn = !!(U.chim && U.chim.length && (e.type === 'house' || e.type === 'blacksmith' || e.type === 'factory' || e.type === 'temple' || v.age >= 4));
         v._liveOn = !!(U.live && U.sheepSlots && batchOn);
         v._fogd = fogd; v._fogVer = fogVer; v._rev = rev; v._spec = spec; v._meId = meId;
         v._sv = e.sv; v._revT = e.revT; v._eRot = e.rot | 0; v._hp = e.hp; v._maxHp = e.maxHp; v._batching = batchOn;
-        v._masked = !!MASKED[e.type]; v._hasGlb = !!U.glb;
+        v._masked = !!(MASKED[e.type] && e.type !== 'dock'); v._hasGlb = !!U.glb;
         v.sleep = !!(
           e.done && !e.dead &&
           (built || !vis || !batchOn) &&
@@ -2820,6 +2827,9 @@ export class EntityView {
           (fogd || v.age === this._age(e.owner))
         );
       } else if (e.type !== 'fish') {
+        const N = map.size, fog = this.game.fog;
+        v._tile = Math.min(N - 1, Math.max(0, e.z | 0)) * N + Math.min(N - 1, Math.max(0, e.x | 0));
+        v._fogTile = fog ? fog[v._tile] : 2;
         v._fogVer = fogVer; v._rev = rev; v._spec = spec; v._meId = meId; v._batching = batchOn;
         v.sleep = !!(
           !e.dead && (built || !vis) &&
@@ -2852,8 +2862,11 @@ export class EntityView {
     const fogVer = game.fogVersion | 0, rev = !!game.reveal, players = game.players;
     const spec = !!(players && players[meId] && players[meId].spectator);
     const hasSel = this.selected.size > 0, batchOn = !!this.batching, curGlbV = glbVersion();
-    const bs = game.buildings, bl = bs ? bs.length : 0, bv = game._blkV || 0;
-    if (bl !== this._bLen || bv !== this._blkV) { this._bLen = bl; this._blkV = bv; this._linksVer++; }
+    const bs = game.buildings, fog = game.fog;
+    if (!this._hasEv) {
+      const bl = bs ? bs.length : 0, bfv = game._bFogVer || 0;
+      if (bl !== this._bLen || bfv !== this._bFogV) { this._bLen = bl; this._bFogV = bfv; this._linksVer++; }
+    }
     if (this._linksBuilt !== this._linksVer) { this._buildLinks(); this._linksBuilt = this._linksVer; }
     const tVer = this._terrainVer, linksVer = this._linksVer;
     if (game.buildings || game.units) {
@@ -2869,13 +2882,15 @@ export class EntityView {
               e.x === v.x && e.z === v.z && (e.rot | 0) === v._eRot &&
               v._tVer === tVer &&
               (!v._masked || v._maskVer === linksVer) &&
-              v._fogVer === fogVer && v._rev === rev && v._spec === spec && v._meId === meId &&
+              (v._fogOwn || v._fogVer === fogVer || !fog || fog[v._tile] === v._fogTile) &&
+              v._rev === rev && v._spec === spec && v._meId === meId &&
               e.sv === v._sv && e.revT === v._revT && !(e.revT !== undefined && gt - e.revT < 4.5) &&
               (v._fogd || age === v.age) &&
               (v._hasGlb || v.glbv === curGlbV) &&
               (!hasSel || !this.selected.has(e.id)) &&
               v._batching === batchOn
             ) {
+              v._fogVer = fogVer;
               v.seen = f;
               if (v._liveOn) {
                 try { seaAnimBuilding(this, v, e, dt, tm, v.root.userData); } catch (err) { /* visual only */ }
@@ -2902,9 +2917,10 @@ export class EntityView {
         if (v && v.sleep) {
           if (
             e.amount === v.lastAmt && v._tVer === tVer &&
-            v._fogVer === fogVer && v._rev === rev && v._spec === spec && v._meId === meId &&
+            (v._fogVer === fogVer || !fog || fog[v._tile] === v._fogTile) &&
+            v._rev === rev && v._spec === spec && v._meId === meId &&
             (!hasSel || !this.selected.has(e.id)) && v._batching === batchOn
-          ) { v.seen = f; continue; }
+          ) { v._fogVer = fogVer; v.seen = f; continue; }
           v.sleep = false;
         }
         this._stepEnt(e, dt, f, tm, gt, map, fr, shFr, meId, tVer, fogVer, rev, spec, batchOn);
