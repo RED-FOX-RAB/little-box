@@ -17,7 +17,7 @@ import * as P from '../profile.js';
 import { Auth, authMessage } from './auth.js';
 import { googleMessage, googleCode } from './google.js';
 import { firestoreApi, CloudError } from './rest.js';
-import { packSave, unpackSave } from './codec.js';
+import { packSave, unpackSave, isSaveText } from './codec.js';
 import { isAvatar, defaultAvatar, avatarOf } from '../avatars.js';
 import { tr, srvTr } from '../i18n.js';
 import { clipChat } from '../chatlog.js';
@@ -27,6 +27,7 @@ export const SHOT_MAX = 300000;
 export const MAX_CLOUD_SAVES = 30;
 export const MAX_CLOUD_AUTOS = 10;                   // autosaves kept in the cloud (every match makes one; the oldest go first)
 export const AUTO_UPLOAD_MS = 5 * 60 * 1000;        // autosaves: at most one upload per game every 5 minutes
+const hasSaveData = (rec) => !!(rec && typeof rec === 'object' && (typeof rec.data === 'string' ? isSaveText(rec.data) : rec.data && typeof rec.data === 'object'));
 const SAVED_MEM_MS = 15 * 1000;                     // a just-written save record is used from memory for an upload that starts within this time
 export const HIST_PAGE = 200;
 export const HIST_BATCH = 100;                       // records per commit
@@ -1211,7 +1212,7 @@ export class CloudSync {
       if (last != null && this.now() - last < AUTO_UPLOAD_MS) { this._pendingAuto.set(g, key); return; }
       this._autoAt.set(g, this.now());
     }
-    if (info.rec && typeof info.rec === 'object' && info.rec.data) { this._savedMem.clear(); this._savedMem.set(key, { rec: info.rec, at: this.now() }); }
+    if (hasSaveData(info.rec)) { this._savedMem.clear(); this._savedMem.set(key, { rec: info.rec, at: this.now() }); }
     this._pendingAuto.delete(g);
     this._queue('s', [key]);
     this.kick();
@@ -1229,7 +1230,7 @@ export class CloudSync {
     // nothing of the slot waits for the cloud: no need to read the old save at all
     if (!this._st().queue.s.includes('auto')) { let w = false; for (const v of this._pendingAuto.values()) if (v === 'auto') { w = true; break; } if (!w) return null; }
     const old = await this._rawSave('auto');
-    if (!old || !old.data || !MATCH_RE.test(old.matchId || '') || old.matchId === newMatchId) return null;
+    if (!hasSaveData(old) || !MATCH_RE.test(old.matchId || '') || old.matchId === newMatchId) return null;
     const st = this._st();
     if (!st.queue.s.includes('auto') && this._pendingAuto.get(old.matchId) !== 'auto') return null;
     const k = 'auto-' + old.matchId;
@@ -1261,7 +1262,7 @@ export class CloudSync {
       const fresh = mem && this.now() - mem.at >= 0 && this.now() - mem.at < SAVED_MEM_MS;
       const rec = fresh ? mem.rec : await this._rawSave(key);
       this._alive(sid);
-      if (rec && rec.data) {
+      if (hasSaveData(rec)) {
         try {
           await this._upload(key, rec, sid);
           // a kept autosave slot (keepAutoSlot) is in the cloud now: the local copy is not needed any more
@@ -1369,7 +1370,7 @@ export class CloudSync {
       return c.data.d;
     });
     const rec = await unpackSave(parts, meta);
-    if (!rec || typeof rec !== 'object' || !rec.data) throw new Error(tr('Buluttaki kayıt okunamadı.'));
+    if (!rec || typeof rec !== 'object' || !rec.data || typeof rec.data !== 'object') throw new Error(tr('Buluttaki kayıt okunamadı.'));
     const key = localKey || ck;
     if (!(await this.o.saves.put(key, rec))) throw new Error(tr('Kayıt bu bilgisayara yazılamadı.'));
     this._savedMem.delete(key);

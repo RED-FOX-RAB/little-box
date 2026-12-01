@@ -473,6 +473,11 @@ const bigData = (n) => ({ players: [{ name: 'Kerem', team: 1 }, { name: 'YZ', te
     A.saves.get = get0;
     const got2 = await A2.cloud.downloadSave('manual-2', 'manual-2');
     ok(eq(got2, objRec), 'the other PC downloads it with the state as an object (as every save before)');
+    // malformed or non-object save text never emits invalid JSON or overwrites a valid cloud copy
+    ok(JSON.parse(saveJson({ name: 'bad', data: '' })).data === '' && JSON.parse(saveJson({ name: 'bad', data: '{"v":1,' })).data === '{"v":1,', 'saveJson: empty or truncated data string still yields valid JSON');
+    await A.saves.put('manual-2', Object.assign({}, objRec, { data: '{"v":1,' }));
+    A.cloud.onSaved('manual-2', { game: mid }); await A.cloud.flush();
+    ok(ff.data(`users/${aFb}/saves/manual-2`).sha === pa.sha, 'truncated local save text is skipped instead of overwriting the cloud copy');
     await A.cloud.deleteCloudSave('manual-2'); await A.saves.del('manual-2'); await A2.saves.del('manual-2');
   }
   // integrity: a corrupted chunk / a chunk of another upload
