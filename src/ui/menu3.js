@@ -202,7 +202,7 @@ export function menu3Main(ui, note) {
     const ss = savesCard.querySelector('.m3-item-sub'); if (ss) ss.textContent = n ? n + tr(' kayıt') : last ? tr('Kayıt yok') : '';
   };
   if (ui.app.watchSaves) safe(() => ui.app.watchSaves(fillSaves));
-  else Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => fillSaves(l, true)).catch(() => {});
+  else Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => fillSaves(l, true), () => fillSaves([], true));
   leftInner.append(listEl);
   if (newsEl) leftInner.append(newsEl);
   leftCol.append(leftInner);

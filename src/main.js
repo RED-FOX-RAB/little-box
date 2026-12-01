@@ -262,10 +262,10 @@ const app = {
   // has (the cards said "Kayıt yok" for up to 3 s while the cloud's list was on its way), then fn(list, true) with
   // the cloud's saves merged in. Signed out, or no cloud: one call, fn(list, true).
   watchSaves(fn) {
-    let full = false;
+    let full = false, local = null;
     const call = (l, last) => { try { fn(l || [], last); } catch (err) { console.warn('[saves]', err); } };
-    if (cloudOn()) mergedSaves(false, { local: true }).then((l) => { if (!full) call(l, false); }).catch(() => {});
-    mergedSaves(false).then((l) => { full = true; call(l, true); }).catch(() => {});
+    if (cloudOn()) mergedSaves(false, { local: true }).then((l) => { local = l || []; if (!full) call(local, false); }).catch(() => {});
+    mergedSaves(false).then((l) => { full = true; call(l, true); }, () => { full = true; call(local || [], true); });
   },
   // a save record; a cloud-only (or newer cloud) copy is downloaded, verified and cached locally first
   async getSave(key) {

@@ -494,7 +494,7 @@ export class UI {
       const v = saves.querySelector('.mm'); if (v) v.textContent = n ? n + tr(' kayıt') : '';
     };
     if (this.app.watchSaves) safe(() => this.app.watchSaves(fillSaves));
-    else Promise.resolve(safe(() => this.app.listSaves(), [])).then((l) => fillSaves(l, true)).catch(() => {});
+    else Promise.resolve(safe(() => this.app.listSaves(), [])).then((l) => fillSaves(l, true), () => fillSaves([], true));
     // three small ones in a row
     const row = el('div', 'mrow'); box.append(row);
     const small = (icon, text, fn, badge) => this._mbtn(row, `${badge ? '<span class="up-badge">' + badge + '</span>' : ''}${ico(icon)}<span>${text}</span>`, fn, 'small msq');
