@@ -1376,13 +1376,22 @@ export class NetSession {
   }
 
   // called every frame instead of game.update
-  advance(game, dt) {
+  // budgetMs (the visible frame loop passes main.js CATCHUP_MS; the hidden-tab ticker has its own budget and passes none):
+  // after a hitch the backlog used to run 6 ticks in every following frame, which on a slow PC makes those frames
+  // long too. With a budget, a frame always runs the ticks its own time added plus one (so the backlog shrinks on
+  // every frame, and a PC that keeps up without the budget keeps up with it), and further catch-up ticks only while
+  // the sim has used less than budgetMs of this frame. Only HOW MANY ticks a frame runs changes (as the cap of 6
+  // already did): which ticks run, their order and everything inside a tick are the same.
+  advance(game, dt, budgetMs = 0) {
     if (this.phase !== 'game') return 0;
     this._game = game;
     // pacing: smooth proportional rate so a client ahead slows down slightly instead of stalling (see _onPing)
-    this._acc += Math.max(0, Math.min(dt, 1)) * (this._pace || 1);
+    const add = Math.max(0, Math.min(dt, 1)) * (this._pace || 1);
+    this._acc += add;
+    const must = budgetMs > 0 ? Math.ceil(add / STEP - 1e-9) + 1 : 6, t0 = budgetMs > 0 ? this.clock.now() : 0;
     let steps = 0;
     while (this._acc >= STEP - 1e-9 && steps < 6) {
+      if (steps >= must && this.clock.now() - t0 >= budgetMs) break;
       if (this.tick % TURN_TICKS === 0) {
         const turn = this.tick / TURN_TICKS;
         // state hash at the start of every HASH_EVERY-th turn (sent with our next turn packet)

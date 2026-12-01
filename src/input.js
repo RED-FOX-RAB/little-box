@@ -82,6 +82,7 @@ export class Input {
     this.placing = null;
     this.movingId = null; this.wallStart = null; this.placeDown = false; this.groups = {}; this.keys.clear(); this.placeRot = 0; this.tcIdx = 0;
     this.endDrag(); this.rot = null; this.mpan = null; this.setLineLabel(null);
+    this._lineKey = null; this._linePlan = null; this._lineGame = null;
     try { this.app.renderer.setGhost(null); } catch (err) { /* ignore */ }
   }
 
@@ -140,6 +141,7 @@ export class Input {
     if (!this.placing) return;
     this.placing = null;
     this.movingId = null; this.wallStart = null; this.placeDown = false;
+    this._lineKey = null; this._linePlan = null;
     try { this.app.renderer.setGhost(null); } catch (err) { /* ignore */ }
     try { this.app.ui.setPlacement(null); } catch (err) { /* ignore */ }
     this.setLineLabel(null);
@@ -188,14 +190,19 @@ export class Input {
     const d = BUILDINGS[this.placing], n = plan.filter(p => p.valid).length, want = plan.length;
     const cost = Object.keys(d.cost).map(k => (RES_ICONS[k] || k) + ' ' + d.cost[k] * want).join(' ');
     const l = this.lineLbl, ok = n === want && want > 0;
-    l.innerHTML = tr('{0} parça · {1}', want, cost) + (ok ? '' : ' ' + tr('({0} yerleşir)', n));   // (numbers and our icons only)
+    const html = tr('{0} parça · {1}', want, cost) + (ok ? '' : ' ' + tr('({0} yerleşir)', n));   // (numbers and our icons only)
+    if (l._html !== html) { l._html = html; l.innerHTML = html; }   // (written every frame before: only when it changes)
     l.style.color = ok ? '#bfffb0' : '#ff7a6a';
     l.style.left = (this.mouse.x + 16) + 'px'; l.style.top = (this.mouse.y + 18) + 'px'; l.style.display = 'block';
   }
-  updateGhost() {
+  // lazy (the per-frame call from update()): a wall / rail line whose tiles, drag start and game tick are the ones of
+  // the last call is not planned again (up to 120 tiles, each a canPlace and a ghost update); only its label follows
+  // the mouse. Every other caller (a click, a new tool, a turn) computes it.
+  updateGhost(lazy = false) {
     if (!this.placing) return;
     const g = this.app.renderer.screenToGround(this.mouse.x, this.mouse.y);
-    if (!g) { this.app.renderer.setGhost(null); this.setLineLabel(null); return; }
+    if (!g) { this._lineKey = null; this.app.renderer.setGhost(null); this.setLineLabel(null); return; }
+    if (!this.isLineTool(this.placing) || this.movingId != null) this._lineKey = null;
     if (this.movingId != null) {
       const mv = this.ent(this.movingId);
       if (!mv || !this.game.canMoveBuilding?.(this.me(), this.movingId)) { this.cancelPlacement(); return; }
@@ -206,8 +213,12 @@ export class Input {
     }
     const { tx, tz } = this.tileFor(this.placing, g);
     if (this.isLineTool(this.placing)) {
-      const plan = this.linePlan({ tx, tz });
-      this.app.renderer.setGhost(plan.length ? plan : null);
+      const ws = this.wallStart, key = this.placing + '|' + tx + '|' + tz + '|' + (this.placeDown ? 1 : 0) + '|' + (ws ? ws.tx + ',' + ws.tz : '') + '|' + this.game.tick + '|' + this.me();
+      // (a paused game has no ticks, but a command still changes it: no shortcut then)
+      const same = lazy && !this.app.paused && key === this._lineKey && this._linePlan && this._lineGame === this.game;
+      const plan = same ? this._linePlan : this.linePlan({ tx, tz });
+      this._lineKey = key; this._linePlan = plan; this._lineGame = this.game;
+      if (!same) this.app.renderer.setGhost(plan.length ? plan : null);
       this.setLineLabel(plan.length && (this.placeDown || plan.length !== 1) ? plan : null);
       return;
     }
@@ -369,7 +380,7 @@ export class Input {
   onMove(e) {
     this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
     this.shift = e.shiftKey;
-    if (this.placing && this.active && !this.rot && !this.mpan) this.updateGhost();
+    // (the placement ghost follows in update(), once per frame: it was computed here and there again, twice a frame)
     if (this.targeting && this.tgtLbl) { this.tgtLbl.style.left = (e.clientX + 16) + 'px'; this.tgtLbl.style.top = (e.clientY + 18) + 'px'; }
     if (this.mpan) {
       if (this.active) {
@@ -895,7 +906,7 @@ export class Input {
     }
     // Shift held: pan PAN_FAST times faster (keys and screen edge); a diagonal is no faster than a straight pan
     if (mx || mz) this.pan(mx, mz, Math.max(10, cam.dist * 0.9) * (this.shift ? PAN_FAST : 1) * dt / Math.max(1, Math.hypot(mx, mz)));
-    if (this.placing) this.updateGhost();
+    if (this.placing) this.updateGhost(true);
   }
   // ---------- touch (phones / tablets; owner 2026-11-23: players want to play on the phone) ----------
   // One finger drags the map, two fingers pinch-zoom (and pan), a tap selects, a tap with own units selected gives the

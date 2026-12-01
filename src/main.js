@@ -23,6 +23,8 @@ const MENU_DRAFT = !!menuDraftReady;   // a main menu draft (?menu2 / ?menu3) is
 const STEP = 1 / 30;
 const AUTOSAVE_EVERY = 90;
 const MP_AUTOSAVE_TICKS = 5 * 60 * 30;
+const CATCHUP_MS = 12;   // multiplayer: sim time per frame after which no further catch-up tick starts (NetSession.advance)
+const SAVE_WARM_TICKS = 4 * 30;   // the save text of the resources is prepared during the last 4 s before an autosave
 const ABANDON_MIN_S = 30;                 // a game left before the end is recorded as 'abandoned' only after 30 game seconds
 // update notices from the server (GET /mp/notice every 20 s, src/net/notice.js): started at once, so the first build id
 // it sees (this tab's baseline) is the one these files came from
@@ -64,7 +66,8 @@ const app = {
   net: null, me: 0,
   notice,
 
-  select(ids, silent = false) {
+  // pruned: the same selection without its dead units (frame): the HUD updates its panels in place
+  select(ids, silent = false, pruned = false) {
     const g = app.game;
     const seen = new Set();
     app.selection = (ids || []).filter(id => {
@@ -74,7 +77,7 @@ const app = {
       return e && !e.dead;
     });
     try { app.renderer.setSelection(app.selection); } catch (err) { console.warn(err); }
-    try { app.ui.onSelectionChanged(app.selection); } catch (err) { console.warn(err); }
+    try { app.ui.onSelectionChanged(app.selection, pruned); } catch (err) { console.warn(err); }
     if (!silent && app.selection.length) { app.audio?.ui('select'); app.audio?.voice?.(app.selection, 'select'); }
   },
 
@@ -130,6 +133,7 @@ const app = {
       mt: meP && meP.spectator ? null : tpStart('mp', session.match || session.code || null, meP ? meP.team : null),
     });
     app._mpAutoAt = game.tick + MP_AUTOSAVE_TICKS;
+    app._mpWarmAt = app._mpAutoAt - SAVE_WARM_TICKS;
     // the match cut by an update runs again: the main menu's "Kesilen maça devam et" is done
     if (full.resume) clearInterrupted(session.match || null);
     game.events.on('gameOver', () => clearInterrupted(session.match || session.code || null));
@@ -228,8 +232,10 @@ const app = {
       const hc = histCtx.get(app.game);
       // the autosave slot still holds another match that has not reached the cloud yet: keep it (see keepAutoSlot)
       if (auto && cloudOn()) { try { await cloud.keepAutoSlot(hc && hc.matchId); } catch (err) { console.warn('[save]', err); } }
-      ok = await storage.put(k, { name: (auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp, time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serialize() });
-      if (ok) cloudSafe(c => c.onSaved(k, { auto, game: hc && hc.matchId }));
+      // (the state as JSON text: see Game.serializeText and storage.get; the cloud upload gets this record, not a re-read)
+      const rec = { name: (auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp, time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serializeText() };
+      ok = await storage.put(k, rec);
+      if (ok) cloudSafe(c => c.onSaved(k, { auto, game: hc && hc.matchId, rec }));
     } catch (err) { console.warn('[save]', err); }
     if (!auto || !ok) {
       app.game.events.emit('notify', ok
@@ -286,6 +292,7 @@ const app = {
       try { await cloud.deleteCloudSave(it.ck); } catch (err) { return { ok: false, error: tr('Buluttan silinemedi ({0}).', err && err.kind === 'network' ? tr('çevrimdışı') : (err && err.message) || err) }; }
     }
     if (!it || it.cloud !== 'only') await storage.del(key);
+    cloudSafe(c => c.forgetSaved(key));
     saveIndex.delete(key);
     return { ok: true, error: '' };
   },
@@ -346,7 +353,7 @@ const app = {
 };
 window.app = app;
 
-let acc = 0, autosaveT = 0;
+let acc = 0, autosaveT = 0, warmDone = null;
 
 // In a multiplayer match the UI/input keep calling game.cmdMove(...) etc.; those calls are queued on the
 // network instead. Calls made from inside the simulation (AI controllers during game.update, nested calls
@@ -378,14 +385,15 @@ function saveMpRecord(session, game, ev) {
       time, mp: true, code: match, tick: game.tick, me: game.me, hash: ev.hash, by: ev.by, owner: ownerUid(),
       // uid: profile identity of the human in that slot (save metadata only; matched first when the match is continued)
       players: game.players.map((p, i) => ({ name: p.name, uid: p.isAI ? null : profile.cleanUid(session.start0 && session.start0.slots && session.start0.slots[i] && session.start0.slots[i].uid), team: p.team, kind: p.isAI ? 'ai' : 'human', difficulty: p.difficulty || null, color: p.color, left: !!p.left, defeated: !!p.defeated, spectator: !!p.spectator })),
-      data: game.serialize(),
+      data: game.serializeText(),
     };
     key = storage.MP_PREFIX + match + '-' + (ev.auto ? 'auto' : game.tick);
+    if (ev.auto) app._mpWarmAt = game.tick + MP_AUTOSAVE_TICKS - SAVE_WARM_TICKS;
   } catch (err) { console.warn('[mp save]', err); game.events.emit('notify', { text: tr('Oyun kaydedilemedi!'), type: 'warn' }); return; }
   storage.put(key, rec).then(ok => {
     if (!ok) game.events.emit('notify', { text: tr('Oyun kaydedilemedi!'), type: 'warn' });
     else if (!ev.auto) game.events.emit('notify', { text: tr('Oyun kaydedildi (çok oyunculu)') + (ev.by && ev.byPid !== game.me ? tr(' — {0} kaydetti', ev.by) : ''), type: 'good' });
-    if (ok) cloudSafe(c => c.onSaved(key, { auto: !!ev.auto, game: 'mp-' + rec.code }));
+    if (ok) cloudSafe(c => c.onSaved(key, { auto: !!ev.auto, game: 'mp-' + rec.code, rec }));
   }).catch(err => console.warn('[mp save]', err));
 }
 
@@ -460,7 +468,7 @@ async function mergedSaves(mp, opts = {}) {
   if (opts && opts.local) return mergeSaveLists(all.filter(s => s.owner === me || (!s.owner && !!me)), []);
   for (const s of all) {
     if (s.owner || !me) continue;
-    try { const rec = await storage.get(s.key); if (rec && !rec.owner) { rec.owner = me; await storage.put(s.key, rec); } s.owner = me; } catch (err) { console.warn('[saves]', err); }
+    try { const rec = await storage.getRaw(s.key); if (rec && !rec.owner) { rec.owner = me; await storage.put(s.key, rec); } s.owner = me; } catch (err) { console.warn('[saves]', err); }
   }
   const local = all.filter(s => s.owner === me);
   let remote = [];
@@ -479,7 +487,7 @@ function initCloud() {
       google: new GoogleSignIn({ config: FIREBASE, ss: (() => { try { return window.sessionStorage; } catch (err) { return null; } })() }),
       profile: { get: () => app.getProfile(), set: p => app.replaceProfile(p), create: n => app.createProfile(n), clear: () => app.clearProfile() },
       history: { list: () => storage.historyList(), get: id => storage.historyGet(id), put: r => storage.historyPut(r), del: ids => storage.historyDelete(ids) },
-      saves: { list: () => storage.list(), get: k => storage.get(k), put: (k, v) => storage.put(k, Object.assign(v, { owner: ownerUid() })), del: k => storage.del(k) },
+      saves: { list: () => storage.list(), get: k => storage.get(k), getRaw: k => storage.getRaw(k), put: (k, v) => storage.put(k, Object.assign(v, { owner: ownerUid() })), del: k => storage.del(k) },
     });
     setChatSink(e => cloud && cloud.loggedIn ? cloud.logChat(e) : null);   // the chat lines this player sends -> Firestore
     // in a game: a short toast when the cloud stops working (playing goes on; the queue is retried later)
@@ -517,7 +525,7 @@ function attachGame(game, demo) {
   app.selection = [];
   app.paused = false;
   app.lastAlert = null;
-  acc = 0; autosaveT = 0;
+  acc = 0; autosaveT = 0; warmDone = null;
   app.input?.reset();
   if (!demo) try { app.input?.restoreGroups?.(game); } catch (err) { console.warn('[groups]', err); }   // control groups saved with the game
   app.renderer.setGame(game);
@@ -617,7 +625,15 @@ async function checkResumeSave(data, at) {
 // (prefetch: the transport modules too, so the first Oda Kur / Katıl does not wait for them)
 import('./net/session.js').then(m => { m.NetSession.checkResume = checkResumeSave; m.NetSession.prefetch(); }).catch(err => console.warn('[resume check]', err));
 
+// the frames before an autosave: at most 1 ms per frame prepares the resources' save text (Game.saveWarm), so the
+// save itself has little left to write. Reads the game only; a save without it is the same save, just slower.
+function warmSave(game, due) {
+  if (!due) { warmDone = null; return; }
+  if (warmDone === game) return;
+  try { if (game.saveWarm(1)) warmDone = game; } catch (err) { warmDone = game; console.warn('[save]', err); }
+}
 function mpAutosave(game) {
+  if (app.game === game && !game.over) warmSave(game, app._mpWarmAt != null && game.tick >= app._mpWarmAt);
   const s = app.net;
   if (!s || !s.isHost || s.phase !== 'game' || game.over || app.game !== game) return;
   if (app._mpAutoAt == null) app._mpAutoAt = game.tick + MP_AUTOSAVE_TICKS;
@@ -709,7 +725,7 @@ function frame(now) {
     if (game) {
       if (app.net && game.mp) {
         // lockstep: the session runs the due ticks (and catches up up to 6 ticks per frame)
-        app.net.advance(game, rawDt);
+        app.net.advance(game, rawDt, CATCHUP_MS);
         mpAutosave(game);
       } else if (!app.paused && !game.over) {
         acc += dt;
@@ -719,12 +735,13 @@ function frame(now) {
         if (!app.demo) {
           autosaveT += dt;
           if (autosaveT >= AUTOSAVE_EVERY) { autosaveT = 0; app.saveGame('auto'); }
+          warmSave(game, autosaveT >= AUTOSAVE_EVERY - SAVE_WARM_TICKS / 30 && !game.cfg.tutorial);
         }
       }
       // drop dead / removed ids from the selection
       if (app.selection.length) {
         const alive = app.selection.filter(id => { const e = game.getEntity(id); return e && !e.dead; });
-        if (alive.length !== app.selection.length) app.select(alive, true);
+        if (alive.length !== app.selection.length) app.select(alive, true, true);
       }
       if (app.demo) app.renderer.cam.yaw += dt * 0.04;
     }

@@ -146,6 +146,7 @@ function ghostMat(hex, emi) {
   return m;
 }
 const GHM = [ghostMat(0x7dff95, 0x0f4a1e), ghostMat(0xff6a5a, 0x4a1010)];
+const GHOST_SPARE = 120;   // hidden line ghosts kept for the next frame (setGhost); a line is at most 120 tiles
 // big farm (sim FARM_CELLS ring order) and its crop colours (instance colours on one white material)
 const FARM_CELLS_R = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]];
 const CROP_MAT = mat(0xffffff, .9);
@@ -3002,22 +3003,30 @@ export class EntityView {
     if (this.ghosts) for (const g of this.ghosts) if (g && g.root.visible) g.root.rotation.y = bYaw(g.type, this._ghostRot);
   }
   // spec {type,tx,tz,valid[,size][,rot]} or an ARRAY of specs (wall line preview); null hides all
+  // (speed, 2026-12-01) A wall / rail line is one ghost model per tile, and a tile's model depends on which
+  // neighbours it links to (mask). The ghosts were kept by their place in the line, so moving the cursor one tile
+  // shifted the staircase and most of them were thrown away and built again (makeBuilding) in that one event. Now a
+  // ghost is looked up by what it shows (type, age, mask): the ones already built are moved to where they are needed,
+  // and only a shape the line did not have yet is built. Two ghosts of the same type, age and mask are the same model.
   setGhost(spec) {
-    const pool = this.ghosts || (this.ghosts = []);
+    const old = this.ghosts || (this.ghosts = []);
     const specs = !spec ? [] : Array.isArray(spec) ? spec : [spec];
+    const free = new Map();   // 'type|age|mask' -> the ghosts of the last call
+    for (const g of old) { if (!g) continue; const k = g.type + '|' + g.age + '|' + g.mask, l = free.get(k); if (l) l.push(g); else free.set(k, [g]); }
+    const pool = this.ghosts = [];
     let extra = null;
     if (specs.length > 1 || (specs[0] && MASKED[specs[0].type])) {
-      if (!this._links) this._buildLinks();
+      if (!this._links || this._linksBuilt !== this._linksVer) { this._buildLinks(); this._linksBuilt = this._linksVer; }
       const N = this.game.map.size; extra = new Set();
       for (const s of specs) if (s && MASKED[s.type]) extra.add(s.tz * N + s.tx);
     }
     const meId = this._me(), age = this._age(meId);
-    for (let i = 0; i < specs.length; i++) {
+    try { for (let i = 0; i < specs.length; i++) {
       const sp = specs[i]; if (!sp) continue;
       const mask = extra ? this._maskOf({ type: sp.type, tx: sp.tx, tz: sp.tz, owner: meId }, extra) : 0;
-      let g = pool[i];
-      if (!g || g.type !== sp.type || g.age !== age || g.mask !== mask) {
-        if (g) { this.scene.remove(g.root); disposeBaked(g.root); }
+      const fl = free.get(sp.type + '|' + age + '|' + mask);
+      let g = pool[i] = fl && fl.length ? fl.pop() : null;
+      if (!g) {
         const cur = this._sizes || (this._sizes = { towncenter: 4, house: 2, farm: 3, barracks: 3, archery: 3, stable: 3, blacksmith: 3, market: 3, storage: 2, tower: 1, wall: 1, gate: 1, university: 3, castle: 4, siege: 3, factory: 4 });
         const def = BUILDINGS && BUILDINGS[sp.type];
         Object.assign(cur, { mill: 3, lumbercamp: 2, minecamp: 2, temple: 3, academy: 3, bank: 3, dock: 3, pasture: 3, station: 3, rail: 1 });
@@ -3040,10 +3049,19 @@ export class EntityView {
       g.root.visible = true;
       g.root.position.set(x, sp.type === 'dock' ? dockY(this.game.map, x, z, sp.tx, sp.tz, s) + .03 : this.game.map.heightAt(x, z) + .03, z);
       g.root.rotation.y = bYaw(sp.type, sp.rot != null ? sp.rot : this._ghostRot);
-    }
-    for (let i = specs.length; i < pool.length; i++) if (pool[i]) pool[i].root.visible = false;
+    } } finally { this._ghostRest(pool, specs.length, free, age); }
     // keep the old single-ghost fields meaningful
     this.ghost = pool[0] ? pool[0].root : null; this.ghostType = pool[0] ? pool[0].type : null; this.ghostValid = pool[0] ? pool[0].valid : null; this.ghostAge = age;
+  }
+  _ghostRest(pool, used, free, age) {
+    // the ghosts this call did not need. Line pieces (and everything when the ghost is only hidden) stay, hidden, for
+    // the next call, up to GHOST_SPARE; the ghost of another building or of an earlier age is let go, as before.
+    pool.length = used;
+    let spare = 0;
+    for (const l of free.values()) for (const g of l) {
+      if ((!used || (MASKED[g.type] && g.age === age)) && spare < GHOST_SPARE) { spare++; g.root.visible = false; pool.push(g); }
+      else { this.scene.remove(g.root); disposeBaked(g.root); }
+    }
   }
 
   // debug / bench: instanced batches and the shared unit geometry cache

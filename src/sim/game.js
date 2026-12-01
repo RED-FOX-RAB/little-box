@@ -187,6 +187,21 @@ function plainTreeKeys(e) { let i = 0; for (const k in e) { if (k === '_rm') con
 const jsonVal = (v) => (typeof v === 'number' ? (Number.isFinite(v) ? (v === 0 ? 0 : v) : null) : v === undefined || typeof v === 'function' || typeof v === 'symbol' ? null : v);
 const packTree = (e) => [e.id, e.x, e.z, e.rot, e.hp, e.maxHp, e.dead ? 1 : 0, e.amount, e.maxAmount, e.variant, e.scale];
 const unpackTree = (a) => ({ id: a[0], kind: 'resource', type: 'tree', owner: -1, x: a[1], z: a[2], rot: a[3], hp: a[4], maxHp: a[5], dead: !!a[6], amount: a[7], maxAmount: a[8], variant: a[9], scale: a[10] });
+// serializeText: the JSON text of a resource entity, kept per entity and reused while every key and value is the
+// same (a 256 map has ~7000 trees; writing their numbers was most of a save). Plain trees: the packed array.
+// -> the text, or null when the entity has a non-primitive value (the caller writes it the normal way)
+const _resTxt = new WeakMap(), _warmIt = new WeakMap();
+function resText(e) {
+  const c = _resTxt.get(e);
+  if (c) { const K = c.k, V = c.v; let i = 0, same = true; for (const k in e) { if (k === '_rm') continue; if (K[i] !== k || V[i] !== e[k]) { same = false; break; } i++; } if (same && i === K.length) return c.s; }
+  const K = [], V = [];
+  for (const k in e) { if (k === '_rm') continue; const v = e[k]; if (v !== null && (typeof v === 'object' || typeof v === 'function')) return null; K.push(k); V.push(v); }
+  let s;
+  if (e.type === 'tree' && plainTreeKeys(e)) s = JSON.stringify(packTree(e));
+  else { const o = {}; for (let i = 0; i < K.length; i++) o[K[i]] = V[i]; s = JSON.stringify(o); }
+  _resTxt.set(e, { k: K, v: V, s });
+  return s;
+}
 // calls f(start, end) for every row span (flat indices, end exclusive) of the tiles whose centres lie within r of (x, z)
 export function forDisc(N, x, z, r, f) {
   const r2 = r * r, z0 = Math.max(0, Math.ceil(z - 0.5 - r)), z1 = Math.min(N - 1, Math.floor(z - 0.5 + r));
@@ -3805,16 +3820,7 @@ export class Game {
     // it). JSON copies it per unit, so each copy gets the group's number (gid) and _restore joins them again.
     const gids = new Map(), gidOf = g => { if (!g || typeof g !== 'object') return null; if (!gids.has(g)) gids.set(g, gids.size + 1); return gids.get(g); };
     const grpIds = ents.map(e => (e && e.kind === 'unit' ? [gidOf(e.order && e.order.grp), (e.queue || []).map(q => gidOf(q && q.grp))] : null));
-    const out = JSON.parse(JSON.stringify({
-      v: 1, cfg: this.cfg, time: this.time, tick: this.tick, nextId: this.nextId, rs: this.rs, over: this.over,
-      players: this.players.map(p => ({ ...p, techs: [...p.techs], mods: undefined })),
-      entities: ents.filter(e => e).map(e => (isPlainTree(e) ? packTree(e) : e)), projectiles: this.projectiles, fogR: rleEncode(this.fog),
-      map: { size: this.map.size, h16: packHeights(this.map.heights), tilesR: rleEncode(this.map.tiles), blockedR: rleEncode(this.map.blocked) },
-      quests, ais, hist: this.history || [],
-      // sim-side timers / state that is not on an entity (needed for an exact multiplayer continue)
-      sim: { blkV: this._blkV || 0, fogT: this._fogT, winT: this._winT, expT: this._expT, bankT: this._bankT, lineId: this._lineId, railT: this._railT, railDirty: this._railDirty, railP: this._railP || null, navT: this._navT, healT: this._healT },
-      tv: this._tv ? [...this._tv].map(([team, g]) => [team, rleEncode(g)]) : null,
-    }));
+    const out = JSON.parse(JSON.stringify(this._saveBody(ents.filter(e => e).map(e => (isPlainTree(e) ? packTree(e) : e)), quests, ais)));
     { const rt = out.entities; let j = 0; out.entities = packed.map(p => p || rt[j++]); }   // (the packed trees back in their places)
     out.entities.forEach((e, i) => {
       const g = grpIds[i]; if (!g) return;
@@ -3822,6 +3828,59 @@ export class Game {
       if (Array.isArray(e.queue)) e.queue.forEach((q, j) => { if (g[1][j] && q && q.grp) q.grp.gid = g[1][j]; });
     });
     return out;
+  }
+  // the save object before JSON (entities: the list as it is written; the key order is the save format)
+  _saveBody(entities, quests, ais) {
+    return {
+      v: 1, cfg: this.cfg, time: this.time, tick: this.tick, nextId: this.nextId, rs: this.rs, over: this.over,
+      players: this.players.map(p => ({ ...p, techs: [...p.techs], mods: undefined })),
+      entities, projectiles: this.projectiles, fogR: rleEncode(this.fog),
+      map: { size: this.map.size, h16: packHeights(this.map.heights), tilesR: rleEncode(this.map.tiles), blockedR: rleEncode(this.map.blocked) },
+      quests, ais, hist: this.history || [],
+      // sim-side timers / state that is not on an entity (needed for an exact multiplayer continue)
+      sim: { blkV: this._blkV || 0, fogT: this._fogT, winT: this._winT, expT: this._expT, bankT: this._bankT, lineId: this._lineId, railT: this._railT, railDirty: this._railDirty, railP: this._railP || null, navT: this._navT, healT: this._healT },
+      tv: this._tv ? [...this._tv].map(([team, g]) => [team, rleEncode(g)]) : null,
+    };
+  }
+  // (speed, 2026-12-01: an autosave froze the game for 65-80 ms on a 256 map; most of it was the JSON round trip of
+  // serialize() and the copy IndexedDB makes of the resulting object tree.) The same save as JSON text, written
+  // once: serializeText() === JSON.stringify(serialize()), byte for byte (test/save-text-test.mjs), and
+  // Game.deserialize takes the text as it takes the object. Reads the state only: nothing on the game changes.
+  serializeText() {
+    // a shared group move order gets its number on a COPY of the order (serialize sets it on the JSON copy)
+    const gids = new Map(), gidOf = g => { if (!g || typeof g !== 'object') return null; if (!gids.has(g)) gids.set(g, gids.size + 1); return gids.get(g); };
+    const tag = o => { const id = o ? gidOf(o.grp) : null; return id ? { ...o, grp: { ...o.grp, gid: id } } : o; };
+    const parts = [];
+    for (const e of this.entities.values()) {
+      // (resources are ~90% of a save and almost never change: their text is kept, see resText)
+      if (e.kind === 'resource') { const t = resText(e); if (t !== null) { parts.push(t); continue; } }
+      const c = {}; for (const k in e) if (k !== '_rm') c[k] = e[k];
+      if (c.kind === 'unit') {
+        if (c.order && c.order.grp) c.order = tag(c.order);
+        const q = c.queue;
+        if (Array.isArray(q)) { let nq = null; for (let j = 0; j < q.length; j++) { const t = tag(q[j]); if (t !== q[j]) { if (!nq) nq = q.slice(); nq[j] = t; } } if (nq) c.queue = nq; }
+      }
+      parts.push(JSON.stringify(c));
+    }
+    let quests = null; try { quests = this.quests.serialize(); } catch (err) { /* ignore */ }
+    const ais = this.ais.map(a => { try { return a.serialize(); } catch (err) { return null; } });
+    const body = this._saveBody(null, quests, ais), out = [];
+    for (const k in body) {
+      const v = k === 'entities' ? '[' + parts.join(',') + ']' : JSON.stringify(body[k]);
+      if (v !== undefined) out.push(JSON.stringify(k) + ':' + v);
+    }
+    return '{' + out.join(',') + '}';
+  }
+  // autosave: prepare the texts of the resources during the frames before a save, at most `ms` per call, so the
+  // save itself only checks them. Reads the state only. -> true when one pass over the entities is complete
+  saveWarm(ms = 1) {
+    let it = _warmIt.get(this);
+    if (!it) { it = this.entities.values(); _warmIt.set(this, it); }
+    const end = performance.now() + ms;
+    for (;;) {
+      for (let i = 0; i < 64; i++) { const n = it.next(); if (n.done) { _warmIt.delete(this); return true; } if (n.value.kind === 'resource') resText(n.value); }
+      if (performance.now() >= end) return false;
+    }
   }
   _restore(s) {
     const N = s.map.size, V = N + 1;

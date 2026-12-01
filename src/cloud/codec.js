@@ -82,8 +82,21 @@ export async function sha256Hex(bytes) {
 
 // ---------- whole payload ----------
 // obj -> {sha, size, enc: 'gzip'|'none', parts: [base64 string]}
+// the JSON text of a save record. A record that holds its game state as JSON text already (rec.data: a string, see
+// storage.js) gives exactly the text of the same record with the state as an object: the text goes in as it is,
+// not as a quoted string, so the cloud copy (and its sha) does not depend on how this PC stored the save.
+export const isSaveText = (s) => typeof s === 'string' && s.length >= 2 && s.charCodeAt(0) === 123 && s.charCodeAt(s.length - 1) === 125;
+export function saveJson(rec) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec) || !isSaveText(rec.data) || typeof rec.toJSON === 'function') return JSON.stringify(rec);
+  const out = [];
+  for (const k of Object.keys(rec)) {
+    const v = k === 'data' ? rec.data : JSON.stringify(rec[k]);
+    if (v !== undefined) out.push(JSON.stringify(k) + ':' + v);
+  }
+  return '{' + out.join(',') + '}';
+}
 export async function packSave(obj, { chunkChars = CHUNK_CHARS, noGzip = false } = {}) {
-  const json = JSON.stringify(obj);
+  const json = saveJson(obj);
   const raw = utf8(json);
   const sha = await sha256Hex(raw);
   let body = raw, encName = 'none';
