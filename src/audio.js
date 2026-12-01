@@ -83,6 +83,16 @@ const SOUNDS = {
   ui_chat:   { files: ['dclick7'], vol: 0.8, minGap: 0.25, range: 0, cat: 'ui', rate: 1.12 },   // incoming chat line
 };
 
+// What is loaded when (2026-12-01: the page fetched and decoded all 99 effect files and then 123 voice lines at boot,
+// 222 requests next to the modules and models the menu was waiting for):
+// - at boot only MENU_SOUNDS, the few sounds the menu itself plays;
+// - the rest (every other effect, the ambient beds, then the voice lines) a few at a time once the menu has been up
+//   for a moment (loadRest), or at once when a match starts before that (attach);
+// - a sound that is asked for before its file is there starts that file's download and is skipped that one time.
+const MENU_SOUNDS = ['ui_click', 'ui_select', 'ui_command', 'ui_error', 'ui_chat', 'invite', 'notify'];
+const REST_AFTER_MS = 3000;          // the menu's head start before the background loading begins
+const REST_PAR = 3, REST_PAR_NOW = 12;   // files at a time: in the background / when a match needs them
+
 // (wind removed 2026-11-13: the owner did not want the constant wind bed - its crackle was the "gırç" too)
 // (owner 2026-11-23: "oyunu daha canlı hissettir", very quiet, like soft white noise) the world's beds: they follow what
 // the camera looks at: woods, your own village, open grass, water. AMB_MAX: each bed's top level under the ambient volume.
@@ -127,6 +137,8 @@ export class AudioManager {
     this._ambStarted = false;
     this._ambTimer = null;
     this._ready = false;
+    this._req = new Map();   // file -> the promise of its one load (kept: a file is never asked for twice)
+    this._restQ = null; this._restRun = 0; this._restPar = 0;
     this.background = false;
     try {
       const raw = (typeof localStorage !== 'undefined') && localStorage.getItem(LS_KEY);
@@ -160,19 +172,63 @@ export class AudioManager {
       }
       for (const c of CATS) this.gains[c].gain.value = this.volumes[c];
 
+      // only the menu's own sounds now; everything else after the menu had its head start (see MENU_SOUNDS)
       const names = new Set();
-      for (const k in SOUNDS) for (const f of SOUNDS[k].files) names.add(f);
-      for (const k in AMBIENT) names.add(AMBIENT[k]);
+      for (const k of MENU_SOUNDS) for (const f of SOUNDS[k].files) names.add(f);
+      if (typeof setTimeout === 'function') setTimeout(() => this._idle(() => this.loadRest(false)), REST_AFTER_MS);
       await Promise.all([...names].map((n) => this._load(n)));
-      this._ready = true;
-      this._voPreload();
-      if (this._wantAmbient) this._startAmbient();
     } catch (e) {
       // never throw
     }
   }
 
-  async _load(name) {
+  _idle(fn) {
+    try {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(() => fn(), { timeout: 4000 }); else setTimeout(fn, 1);
+    } catch (e) { /* ignore */ }
+  }
+
+  // load every sound that is not here yet: the effects in SOUNDS' order, the ambient beds, then the voice lines.
+  // now: a match is starting (many at a time); else in the background (a few at a time, the menu stays fluid)
+  loadRest(now) {
+    try {
+      if (!this.ctx || this._ready) return;
+      this._restPar = Math.max(this._restPar, now ? REST_PAR_NOW : REST_PAR);
+      if (!this._restQ) {
+        const q = [], seen = new Set();
+        const add = (f) => { if (!seen.has(f)) { seen.add(f); q.push(f); } };
+        for (const k in SOUNDS) for (const f of SOUNDS[k].files) add(f);
+        for (const k in AMBIENT) add(AMBIENT[k]);
+        this._restQ = q;
+      }
+      this._restPump();
+    } catch (e) { /* never throw */ }
+  }
+  _restPump() {
+    const q = this._restQ;
+    while (this._restRun < this._restPar && q.length) {
+      const n = q.shift();
+      if (this.buffers.has(n)) continue;
+      this._restRun++;
+      const done = () => { this._restRun--; this._restPump(); };
+      this._load(n).then(done, done);
+    }
+    if (!q.length && !this._restRun && !this._ready) {
+      this._ready = true;
+      this._voPreload();
+      if (this._wantAmbient) this._startAmbient();
+    }
+  }
+  // a sound was asked for and its file is not here: fetch it (once), for the next time
+  _want(name) { if (this.ctx && !this._req.has(name)) this._load(name); }
+
+  // one file, once: the same promise for everyone who asks (never rejects)
+  _load(name) {
+    let p = this._req.get(name);
+    if (!p) { p = this._fetch(name); this._req.set(name, p); }
+    return p;
+  }
+  async _fetch(name) {
     try {
       const res = await fetchAsset(BASE + name + '.mp3');
       if (!res.ok) return;
@@ -332,13 +388,14 @@ export class AudioManager {
       } else {
         // random pick among the loaded variants (combat: never the same variant twice in a row)
         let avail = def.files.filter((f) => this.buffers.has(f));
+        if (avail.length < def.files.length) for (const f of def.files) this._want(f);   // (not loaded yet: for the next time)
         if (!avail.length) return false;
         if (def.combat && avail.length > 1) avail = avail.filter((f) => f !== this.lastFile[name]);
         file = avail[(Math.random() * avail.length) | 0];
         this.lastFile[name] = file;
       }
       const buf = this.buffers.get(file);
-      if (!buf) return false;
+      if (!buf) { this._want(file); return false; }
 
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -406,6 +463,7 @@ export class AudioManager {
       const n = VO_COUNTS[set];
       if (!n) return;
       const h = v.hist[set] || (v.hist[set] = []);
+      for (let i = 1; i <= n; i++) this._want('vo/' + set + i);   // (a set that is not loaded yet: for the next order)
       let pool = [];
       for (let i = 1; i <= n; i++) if (!h.includes(i) && this.buffers.has('vo/' + set + i)) pool.push(i);
       if (!pool.length) { h.length = 0; for (let i = 1; i <= n; i++) if (this.buffers.has('vo/' + set + i)) pool.push(i); }
@@ -591,6 +649,7 @@ export class AudioManager {
       this._subs = [];
       if (this._mus && this._mus.on) this._musicStop(true);
       this.game = game;
+      if (game && !this.demo) this.loadRest(true);   // a match: its sounds now, if the background loading has not got to them
       if (!game || !game.events || !game.events.on) return;
       const on = (name, fn) => {
         const safe = (p) => { try { fn(p || {}); } catch (e) { /* never break the sim */ } };
