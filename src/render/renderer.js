@@ -56,6 +56,11 @@ const SUN_BASE = 3.0;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const TREE_CHUNK = 24;   // tiles per side of one tree draw chunk (see _buildTrees)
 const WORLD_MACRO = 96;  // tiles per side of a spatial group of tree / decor chunks (frustum + shadow culled)
+// The ground of a map bigger than TERRAIN_WHOLE tiles is drawn in chunks of TERRAIN_CHUNK x TERRAIN_CHUNK tiles
+// that share the one set of vertices (position, normal, uv, colour) and only split the triangle list, so the
+// camera skips what it does not see; the same vertices and triangles, so the same picture and no seams.
+// (TERRAIN_WHOLE = Infinity: one never-culled mesh of the whole map, as before)
+const TERRAIN_CHUNK = 64, TERRAIN_WHOLE = 128;
 
 function hash2(x, z) {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
@@ -421,7 +426,7 @@ export class Renderer {
     this.treeMeshes = null;
     this._worldMacro = null;
     this.decor = null; this._decorIdx = null; this._decorMeshes = null; this._decorMeta = null;
-    this.terrain = null;
+    this.terrain = null; this._terrChunks = null;
     this.water = null;
   }
 
@@ -567,10 +572,40 @@ export class Renderer {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: makeDetailTexture(), roughness: 0.95, metalness: 0 });
     this.patchMaterial(mat);
     this._seat = new Uint8Array(N * N);   // per tile: decor (1) / trees (2) to seat again on the next terrain patch there
-    const mesh = (this.terrain = new THREE.Mesh(geo, mat));
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    this.world.add(mesh);
+    this._terrChunks = null;
+    if (N <= TERRAIN_WHOLE) {
+      const mesh = (this.terrain = new THREE.Mesh(geo, mat));
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.world.add(mesh);
+    } else {
+      // (the whole-map geometry stays as the holder of the shared attributes: _patchTerrain and the border hills read it)
+      this.terrain = { geometry: geo };
+      const TC = TERRAIN_CHUNK, nC = Math.ceil(N / TC), chunks = [];
+      for (let cz = 0; cz < nC; cz++) for (let cx = 0; cx < nC; cx++) {
+        const x0 = cx * TC, z0 = cz * TC, x1 = Math.min(N, x0 + TC), z1 = Math.min(N, z0 + TC);
+        const ci = new Uint32Array((x1 - x0) * (z1 - z0) * 6);
+        let q = 0;
+        for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+          const a = z * W + x, b = a + 1, c = a + W, d = c + 1;
+          ci[q++] = a; ci[q++] = c; ci[q++] = b; ci[q++] = b; ci[q++] = c; ci[q++] = d;
+        }
+        const g = new THREE.BufferGeometry();
+        for (const name of ['position', 'normal', 'uv', 'color']) g.setAttribute(name, geo.attributes[name]);
+        g.setIndex(new THREE.BufferAttribute(ci, 1));
+        const m = new THREE.Mesh(g, mat);
+        m.receiveShadow = true; m.frustumCulled = true;
+        m.userData.tb = [x0, z0, x1, z1];
+        m.boundingSphere = g.boundingSphere = new THREE.Sphere();
+        this._terrBound(m);
+        // (straight under the world group, not in a tree / decor macro group: their group spheres stay as tight as they are)
+        m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.updateMatrix(); m.matrixWorld.copy(m.matrix); m.matrixWorldNeedsUpdate = false;
+        this.world.add(m);
+        chunks.push(m);
+      }
+      geo.setIndex(null);   // (the chunks hold the triangles)
+      this._terrChunks = chunks; this._terrNC = nC;
+    }
 
     // dark skirt under the map so edges do not show sky
     const skirt = new THREE.Mesh(new THREE.PlaneGeometry(N + 600, N + 600).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1b3a4a }));
@@ -692,6 +727,15 @@ export class Renderer {
     leaf.castShadow = false; leaf.receiveShadow = false; leaf.frustumCulled = false; this.world.add(leaf);
   }
 
+  // a ground chunk's bounding sphere from the heights of its own vertices (around its box, a hair wider)
+  _terrBound(m) {
+    const tb = m.userData.tb, x0 = tb[0], z0 = tb[1], x1 = tb[2], z1 = tb[3], W = this.N + 1, H = this._heights;
+    let lo = Infinity, hi = -Infinity;
+    for (let z = z0; z <= z1; z++) for (let x = x0, i = z * W + x0; x <= x1; x++, i++) { const h = H[i]; if (h < lo) lo = h; if (h > hi) hi = h; }
+    const s = m.geometry.boundingSphere;
+    s.center.set((x0 + x1) / 2, (lo + hi) / 2, (z0 + z1) / 2);
+    s.radius = Math.hypot((x1 - x0) / 2, (hi - lo) / 2, (z1 - z0) / 2) + 0.05;
+  }
   // the sim changed heights in a rectangle of vertices (a levelled foundation): move those terrain vertices and
   // recompute their normals (the heights array is shared with the sim, units and buildings follow by themselves)
   _patchTerrain(r) {
@@ -717,6 +761,11 @@ export class Renderer {
       if (Q[j] !== a || Q[j + 1] !== b || Q[j + 2] !== c) { if (i < nLo) nLo = i; nHi = i; }
     }
     this._terrRange(pos, pLo, pHi); this._terrRange(nrm, nLo, nHi);
+    if (pHi >= pLo && this._terrChunks) {   // (heights moved: the chunks that hold these vertices get their bounds again)
+      const TC = TERRAIN_CHUNK, nC = this._terrNC;
+      for (let cz = Math.max(0, Math.floor((z0 - 1) / TC)), czE = Math.min(nC - 1, Math.floor(z1 / TC)); cz <= czE; cz++)
+        for (let cx = Math.max(0, Math.floor((x0 - 1) / TC)), cxE = Math.min(nC - 1, Math.floor(x1 / TC)); cx <= cxE; cx++) this._terrBound(this._terrChunks[cz * nC + cx]);
+    }
     // re-seat decor (grass, flowers, rocks) and standing trees inside the levelled area so they never float above a lowered bank
     // (only on tiles whose ground moved since they were last seated: what stands on the others is where it would be put again)
     const idx = this._decorMeshes ? this._decorIdx : null, ms = this._decorMeshes, metas = this._decorMeta, tIdx = this.trees ? this._treeIdx : null;
