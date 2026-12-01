@@ -2,6 +2,21 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
+    v: '0.9.18', date: '2026-12-01', title: 'Akıcılık ve Hız',
+    items: [
+      'Çok binalı ve surlu maçlarda oyun daha akıcı: binalar ve surlar her karede yeniden hazırlanmıyor, sis yalnızca gerçekten değişince güncelleniyor.',
+      'Kapalı bir sur halkasının içindeki hedefe giden askerler artık oyunu kasmıyor.',
+      'Otomatik kayıt artık maçı bir anlığına dondurmuyor.',
+      'Sur ve ray çekerken önizleme daha akıcı; seçili birimler ölünce seçim paneli takılmıyor.',
+      'Ana menü çok daha hızlı açılıyor: önce yalnızca menünün ihtiyacı olan dosyalar iniyor, sesler ve modeller arkada yükleniyor. Açılışta küçük bir yükleniyor işareti var.',
+      'Oda kurmak ve odaya katılmak çok daha hızlı.',
+      'Menü düğmeleri basılınca hemen tepki veriyor; bekleyen işlerde düğmede küçük bir dönen işaret çıkıyor.',
+      'Genel Sohbet yüklenirken boş görünmüyor, küçük bir yükleniyor işareti çıkıyor.',
+      'Maç sırasında sayfadan çıkmadan önce soruluyor; farenin geri tuşu maçta sayfayı kapatmıyor.',
+      'Çok oyunculu maçta geride kalan yavaş bilgisayarlar oyunu dondurmadan yetişiyor.',
+    ],
+  },
+  {
     v: '0.9.17', date: '2026-11-30', title: 'Oyun Hızı ve Kule Dengesi',
     items: [
       'Yeni oyun ayarı Oyun Hızı: Çok Yavaş, Yavaş, Normal, Hızlı ve Çok Hızlı. Kaynak toplama ve üretim herkes için, bilgisayar dahil, aynı hızda değişir. Normal eskisi gibi.',
