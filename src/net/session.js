@@ -237,7 +237,13 @@ export class NetSession {
   // The multiplayer menu is on screen: find out in the background which transport reaches the relay, so the click on
   // Oda Kur / Katıl does not wait for the probes. Never throws; asks again only when the answer is old.
   static prewarm() {
+    NetSession.prefetch();
     try { if (!_auto || Date.now() - _auto.at > AUTO_AGE_MS) askAuto().catch(() => {}); } catch { /* ignore */ }
+  }
+  // Fetch the transport modules ahead of the first room click (main.js, at startup): transport-ws.js and the
+  // transport-poll.js it imports used to come from the CDN one after the other only after the click.
+  static prefetch() {
+    try { import('./transport-ws.js').catch(() => {}); } catch { /* ignore */ }
   }
   static _autoReset() { _auto = null; }   // (tests)
   // open the transport's connection to the room; the outcome also confirms / drops the remembered transport pick
