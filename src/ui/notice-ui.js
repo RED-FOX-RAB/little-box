@@ -72,6 +72,7 @@ async function reloadNow(ui) {
       });
     } else if (!game.mp) { try { await app.saveGame('auto'); } catch (e) { /* reload anyway */ } }
   }
+  window.__aevumLeaving = true;   // (main.js) no second "leave page?" question
   location.reload();
 }
 

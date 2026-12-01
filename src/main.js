@@ -789,5 +789,12 @@ function boot() {
   requestAnimationFrame(frame);
 }
 
+// (players f522664864 + f0637f05ba, 2026-11-30: the mouse's back button left a one hour online match) during a real
+// match the page asks before it is left, and the mouse's back/forward buttons do nothing. The game's own reloads
+// (update notice, language) set window.__aevumLeaving first: they ask in their own way.
+const inMatch = () => !!(app.game && !app.demo && !app.game.over && !TEST_MODE && !window.__aevumLeaving);
+addEventListener('beforeunload', (e) => { if (inMatch()) { e.preventDefault(); e.returnValue = ''; } });
+for (const ev of ['mouseup', 'pointerup']) addEventListener(ev, (e) => { if ((e.button === 3 || e.button === 4) && inMatch()) e.preventDefault(); }, true);
+
 const start = () => { try { boot(); } catch (err) { showError(err); } };
 if (menuDraftReady) menuDraftReady.then(start); else start();   // (a menu draft: its module is here before the first menu)

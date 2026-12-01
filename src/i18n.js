@@ -30,7 +30,7 @@ export function tr(s, ...a) {
 export function setLang(l) {
   if (l !== 'tr' && l !== 'en') return;
   try { localStorage.setItem(KEY, l); } catch (e) { /* */ }
-  if (l !== LANG && typeof location !== 'undefined') location.reload();
+  if (l !== LANG && typeof location !== 'undefined') { if (typeof window !== 'undefined') window.__aevumLeaving = true; location.reload(); }
 }
 if (typeof document !== 'undefined') { try { document.documentElement.lang = LANG; } catch (e) { /* */ } }
 
