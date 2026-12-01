@@ -2292,9 +2292,15 @@ export class EntityView {
     const plots = e.farm.plots, U = v.root.userData, cr = U.crops, P = U.plotSize || 4;
     const cg = cropGeo();   // the generated wheat clump once loaded (glb-models.js)
     if (cg && cr.geometry !== cg) { cr.geometry = cg; cr.material = CROP_MAT_VC; v.farmKey = -1; }
-    const key = plots.map((q) => q.s * 10 + Math.floor((q.g || 0) * 10)).join(',');
-    if (key === v.farmKey) return;
-    v.farmKey = key;
+    // what the plots show, kept as numbers per plot (was a joined string built every frame); 'p' = fk is what is drawn
+    let fk = v._fk, same = v.farmKey === 'p';
+    if (!fk || fk.length !== plots.length) { fk = v._fk = new Float64Array(plots.length); same = false; }
+    for (let i = 0; i < plots.length; i++) {
+      const q = plots[i], val = q.s * 10 + Math.floor((q.g || 0) * 10);
+      if (fk[i] !== val && (val === val || fk[i] === fk[i])) { fk[i] = val; same = false; }
+    }
+    if (same) return;
+    v.farmKey = 'p';
     // the ridges of every tilled plot drawn as one merged mesh (was a mesh per plot: 8 draws, twice with shadows),
     // remade only when a plot is tilled or left fallow
     const fm = plots.reduce((m, q, i) => m | ((q.s | 0) >= 1 ? 1 << i : 0), 0);
@@ -2331,6 +2337,22 @@ export class EntityView {
       }
     });
     cr.count = n; cr.instanceMatrix.needsUpdate = true; if (cr.instanceColor) cr.instanceColor.needsUpdate = true;
+  }
+
+  // a finished farm shows exactly what _farm would draw again (same plot stages, same crop model): it can stay asleep
+  _farmSame(v, e) {
+    const f = e.farm, U = v.root.userData;
+    if (f && Array.isArray(f.plots) && U.plotted) {
+      const plots = f.plots, fk = v._fk, cg = cropGeo();
+      if (v.farmKey !== 'p' || !fk || fk.length !== plots.length || (cg && U.crops.geometry !== cg)) return false;
+      for (let i = 0; i < plots.length; i++) {
+        const q = plots[i], val = q.s * 10 + Math.floor((q.g || 0) * 10);
+        if (fk[i] !== val && (val === val || fk[i] === fk[i])) return false;
+      }
+      return true;
+    }
+    const g = f || { stage: 0, growth: 0 };
+    return g.stage * 100 + Math.floor((g.growth || 0) * 20) === v.farmKey;
   }
 
   _farm(v, e) {
@@ -2814,14 +2836,14 @@ export class EntityView {
         v._liveOn = !!(U.live && U.sheepSlots && batchOn);
         v._fogd = fogd; v._fogVer = fogVer; v._rev = rev; v._spec = spec; v._meId = meId;
         v._sv = e.sv; v._revT = e.revT; v._eRot = e.rot | 0; v._hp = e.hp; v._maxHp = e.maxHp; v._batching = batchOn;
-        v._masked = !!(MASKED[e.type] && e.type !== 'dock'); v._hasGlb = !!U.glb;
+        v._masked = !!(MASKED[e.type] && e.type !== 'dock'); v._hasGlb = !!U.glb; v._isFarm = e.type === 'farm';
         v.sleep = !!(
           e.done && !e.dead &&
           (built || !vis || !batchOn) &&
           !sel && !(v.ring && v.ring.visible) &&
           !v.cons && !(v.repRig && v.repRig.visible) && !(v.repT > 0) && !(v.pop > 0) &&
           !v.damaged && e.hp === e.maxHp &&
-          e.type !== 'farm' && !U.spin && (!U.live || v._liveOn) &&
+          (e.type !== 'farm' || this._farmSame(v, e)) && !U.spin && (!U.live || v._liveOn) &&
           (fogd || v.ry === bYaw(e.type, e.rot)) &&
           !this._waves.has(e.owner) &&
           (fogd || v.age === this._age(e.owner))
@@ -2887,6 +2909,7 @@ export class EntityView {
               e.sv === v._sv && e.revT === v._revT && !(e.revT !== undefined && gt - e.revT < 4.5) &&
               (v._fogd || age === v.age) &&
               (v._hasGlb || v.glbv === curGlbV) &&
+              (!v._isFarm || this._farmSame(v, e)) &&   // (a plot grew, was sown or cut, or the crop model arrived: redraw)
               (!hasSel || !this.selected.has(e.id)) &&
               v._batching === batchOn
             ) {
