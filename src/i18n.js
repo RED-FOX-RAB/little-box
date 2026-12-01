@@ -5,10 +5,10 @@
 // Texts with values in them: tr('{0} odun eksik', n) -> the key keeps {0}, {1}... placeholders in both languages.
 // The language: the player's choice (Settings, localStorage 'aevum.lang'), else the browser's language
 // (Turkish browsers get Turkish, every other one English). Changing it reloads the page.
-import EN_UI from './i18n/en-ui.js';
-import EN_DATA from './i18n/en-data.js';
-import EN_SIM from './i18n/en-sim.js';
-import EN_MISC from './i18n/en-misc.js';
+// The four English files (171 KB) are fetched only when the language is English: a Turkish player never downloads
+// them. This module waits for them (top-level await), so every module that imports tr() still starts with the texts
+// in place; index.html asks for the four files early for an English browser (its modulepreload list), so the wait is
+// not one more round trip. A file the CDN cannot give is taken from this host.
 
 const KEY = 'aevum.lang';
 function detect() {
@@ -19,7 +19,12 @@ function detect() {
   } catch (e) { return 'tr'; }
 }
 export const LANG = typeof window === 'undefined' ? 'tr' : detect();
-const EN = Object.assign({}, EN_UI, EN_DATA, EN_SIM, EN_MISC);
+const hostCopy = (n) => import(new URL('src/i18n/' + n + '.js', document.baseURI).href);
+const dict = (p, n) => p.catch(() => hostCopy(n)).then((m) => m.default, (err) => { console.warn('[i18n]', n, err); return {}; });
+const EN = LANG === 'en' ? Object.assign({}, ...(await Promise.all([
+  dict(import('./i18n/en-ui.js'), 'en-ui'), dict(import('./i18n/en-data.js'), 'en-data'),
+  dict(import('./i18n/en-sim.js'), 'en-sim'), dict(import('./i18n/en-misc.js'), 'en-misc'),
+]))) : {};
 const fill = (s, a) => (a.length ? String(s).replace(/\{(\d+)\}/g, (m, i) => (a[i] !== undefined ? a[i] : m)) : s);
 
 // tr('Türkçe', ...values) -> the text in the current language
