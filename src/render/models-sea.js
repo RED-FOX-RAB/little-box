@@ -320,8 +320,8 @@ export function seaAnimFish(v, t) {
   v.root.position.y = .02;
   const rings = U.rings;
   for (let i = 0; i < rings.length; i++) { const k = ((t * .35 + i / rings.length) % 1); const s = .8 + k * 2; rings[i].scale.set(s, 1, s); }
-  const backs = U.backs || [];
-  for (let i = 0; i < backs.length; i++) { const b = backs[i], a = t * (.5 + (i % 3) * .12) * (i & 1 ? 1 : -1) + b.userData.ph; b.position.set(Math.cos(a) * b.userData.r, .035, Math.sin(a) * b.userData.r); b.rotation.y = -a + (i & 1 ? 0 : PI); }
+  const backs = U.backs;
+  if (backs) for (let i = 0; i < backs.length; i++) { const b = backs[i], a = t * (.5 + (i % 3) * .12) * (i & 1 ? 1 : -1) + b.userData.ph; b.position.set(Math.cos(a) * b.userData.r, .035, Math.sin(a) * b.userData.r); b.rotation.y = -a + (i & 1 ? 0 : PI); }
   const fish = U.fish;
   for (let i = 0; i < fish.length; i++) {
     const f = fish[i], per = 2.2 + (i % 3) * .6, q = ((t + f.userData.ph) % per) / .7;
@@ -554,6 +554,7 @@ function targetOf(view, e) {
     return tg && tg.x != null ? tg : null;
   } catch (err) { return null; }
 }
+const TRAIN_LAGS = [1.55, 2.9];
 function animTrain(view, v, e, dt, t, y, moved, mx, mz) {
   const P = v.P, root = v.root, fx = view.fx;
   if (moved > 1e-4) { const a = Math.atan2(mx, mz); v.rot = a; root.rotation.y = a; }
@@ -569,22 +570,21 @@ function animTrain(view, v, e, dt, t, y, moved, mx, mz) {
   for (let i = 0; i < P.rods.length; i++) { const r = P.rods[i]; r.position.y = .2 + Math.cos(ang) * .06; r.position.z = .1 + Math.sin(ang) * .06; }
   // wagons at a lag behind along the locomotive's past positions
   root.updateMatrixWorld(true);
-  const lags = [1.55, 2.9];
   for (let wi = 0; wi < P.wagons.length; wi++) {
-    const wg = P.wagons[wi], lag = lags[wi];
-    let acc = 0, px = v.x, pz = v.z, found = null, prev = null;
+    const wg = P.wagons[wi], lag = TRAIN_LAGS[wi];
+    let acc = 0, px = v.x, pz = v.z, fx_ = 0, fz_ = 0, prx = 0, prz = 0, found = false;
     for (let i = 0; i < H.length; i++) {
       const q = H[i], d = Math.hypot(q[0] - px, q[1] - pz);
-      if (acc + d >= lag) { const f = (lag - acc) / (d || 1); found = [px + (q[0] - px) * f, pz + (q[1] - pz) * f]; prev = [px, pz]; break; }
+      if (acc + d >= lag) { const f = (lag - acc) / (d || 1); fx_ = px + (q[0] - px) * f; fz_ = pz + (q[1] - pz) * f; prx = px; prz = pz; found = true; break; }
       acc += d; px = q[0]; pz = q[1];
     }
     if (!found) { // not enough history: straight behind
       const bx_ = Math.sin(root.rotation.y), bz_ = Math.cos(root.rotation.y);
-      found = [v.x - bx_ * lag, v.z - bz_ * lag]; prev = [found[0] + bx_, found[1] + bz_];
+      fx_ = v.x - bx_ * lag; fz_ = v.z - bz_ * lag; prx = fx_ + bx_; prz = fz_ + bz_;
     }
-    _iv.set(found[0], y, found[1]); root.worldToLocal(_iv);
+    _iv.set(fx_, y, fz_); root.worldToLocal(_iv);
     wg.position.copy(_iv);
-    wg.rotation.y = Math.atan2(prev[0] - found[0], prev[1] - found[1]) - root.rotation.y;
+    wg.rotation.y = Math.atan2(prx - fx_, prz - fz_) - root.rotation.y;
     wg.visible = true;
     for (const w of wg.userData.wheels) w.rotation.x = -P.dist / .13;
   }

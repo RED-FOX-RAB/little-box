@@ -1964,6 +1964,7 @@ const HPQ = new THREE.PlaneGeometry(1, 1).translate(.5, 0, 0);
 const HPQM = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true });
 const HPC = { bg: HPM.bg.color, g: HPM.g.color, y: HPM.y.color, r: HPM.r.color };
 const _hq = new THREE.Quaternion(), _hpos = new THREE.Vector3(), _hsc = new THREE.Vector3(), _hm = new THREE.Matrix4();
+const EMPTY_FARM = { stage: 0, growth: 0 };
 
 export class EntityView {
   constructor(scene, game, ctx) {
@@ -1985,6 +1986,8 @@ export class EntityView {
     this._cb = new Map();   // carried load material -> instanced batch (villagers' bundles)
     this._pb = new Map();   // projectile type -> instanced batch
     this._fb = new Map();   // fish shoal parts: one instanced batch per (geometry, material, shadow)
+    this._batchMaps = [this._ib, this._rb, this._shb, this._cb, this._pb, this._fb];
+    this._consCtx = { fx: null, color: 0, time: 0 };
     this._hpB = new IBatch(scene, HPQ, HPQM, 20, false, false, true);
     this._hpF = new IBatch(scene, HPQ, HPQM, 21, false, false, true);
     this._hpB.keep = this._hpF.keep = true;   // fixed batches: never idle-dispose (nothing would recreate them)
@@ -2148,7 +2151,7 @@ export class EntityView {
     if (!p) return 0x888888;
     if (p.color != null) return p.color;
     // no color for this slot (e.g. a palette shorter than the player count): derive a stable hue from the id
-    return new THREE.Color().setHSL(((owner | 0) * 0.137 + 0.58) % 1, 0.7, 0.5).getHex();
+    return _cc.setHSL(((owner | 0) * 0.137 + 0.58) % 1, 0.7, 0.5).getHex();
   }
   _age(owner) { const p = this.game.players[owner]; return p ? (p.age | 0) : 0; }
   // local player id (multiplayer: game.me, single-player: 0), read fresh every call
@@ -2211,7 +2214,7 @@ export class EntityView {
     // (owner 2026-11-25: the dock was hard to select) the dock model is drawn ~3x its plot and pushed out over the water:
     // its click box is the model's own box, riding on the model
     if (U.dockM && U.dockM.geometry) { try { const gm = U.dockM.geometry; if (!gm.boundingBox) gm.computeBoundingBox(); const bb = gm.boundingBox, p = v.proxy; v.root.remove(p); U.dockM.add(p); p.scale.set(bb.max.x - bb.min.x, Math.max(.3, bb.max.y - bb.min.y), bb.max.z - bb.min.z); p.position.set((bb.max.x + bb.min.x) / 2, bb.min.y, (bb.max.z + bb.min.z) / 2); p.updateMatrix(); } catch (err) { /* keep the plot box */ } }   // (G.box stands on y = 0)   // (child of the k-scaled root; owner 2026-11-25: lower and narrower than the model, so a building standing behind another one can be clicked)
-    v.damaged = false; v.farmKey = -1; v.prog = -1;
+    v.damaged = false; v.farmKey = -1; v._farmK = null; v.prog = -1;
     v.root.visible = v.vis !== false;
     this._attachBChunk(v);
   }
@@ -2291,27 +2294,38 @@ export class EntityView {
   _farmPlots(v, e) {
     const plots = e.farm.plots, U = v.root.userData, cr = U.crops, P = U.plotSize || 4;
     const cg = cropGeo();   // the generated wheat clump once loaded (glb-models.js)
-    if (cg && cr.geometry !== cg) { cr.geometry = cg; cr.material = CROP_MAT_VC; v.farmKey = -1; }
-    const key = plots.map((q) => q.s * 10 + Math.floor((q.g || 0) * 10)).join(',');
-    if (key === v.farmKey) return;
-    v.farmKey = key;
+    if (cg && cr.geometry !== cg) { cr.geometry = cg; cr.material = CROP_MAT_VC; v.farmKey = -1; if (v._farmK && v._farmK.length) v._farmK[0] = -1; }
+    const pn = plots.length;
+    let fk = v._farmK;
+    if (!fk || fk.length !== pn) { fk = v._farmK = new Int16Array(pn); if (pn > 0) fk[0] = -1; }
+    let same = true;
+    for (let i = 0; i < pn; i++) {
+      const q = plots[i], kv = q.s * 10 + Math.floor((q.g || 0) * 10);
+      if (fk[i] !== kv) { fk[i] = kv; same = false; }
+    }
+    if (same) return;
     // the ridges of every tilled plot drawn as one merged mesh (was a mesh per plot: 8 draws, twice with shadows),
     // remade only when a plot is tilled or left fallow
-    const fm = plots.reduce((m, q, i) => m | ((q.s | 0) >= 1 ? 1 << i : 0), 0);
+    let fm = 0;
+    for (let i = 0; i < pn; i++) if ((plots[i].s | 0) >= 1) fm |= 1 << i;
     if (U.furMask !== fm) {
       U.furMask = fm;
       if (U.furM) { U.fur.remove(U.furM); U.furM.geometry.dispose(); U.furM = null; }
       const geos = []; let mt = null;
-      U.furs.forEach((g, i) => { g.visible = false; if (fm & (1 << i)) for (const o of g.children) if (o.isMesh) { geos.push(o.geometry); mt = o.material; } });
+      const furs = U.furs;
+      for (let i = 0; i < furs.length; i++) {
+        const g = furs[i]; g.visible = false;
+        if (fm & (1 << i)) for (let j = 0; j < g.children.length; j++) { const o = g.children[j]; if (o.isMesh) { geos.push(o.geometry); mt = o.material; } }
+      }
       const mg = geos.length ? mergeGeometries(geos, false) : null;
       if (mg) { const m = new THREE.Mesh(mg, mt); m.castShadow = m.receiveShadow = true; m.userData.own = true; U.fur.add(m); U.furM = m; }
-      else U.furs.forEach((g, i) => { g.visible = !!(fm & (1 << i)); });   // (merge failed: the plots on their own)
+      else for (let i = 0; i < furs.length; i++) furs[i].visible = !!(fm & (1 << i));   // (merge failed: the plots on their own)
     }
     let n = 0;
-    plots.forEach((q, i) => {
-      const st = q.s | 0, gr = q.g || 0;
-      if (st < 2) return;
-      const [cx, cz] = FARM_CELLS_R[i], ox = (cx - 1) * P, oz = (cz - 1) * P;
+    for (let i = 0; i < pn; i++) {
+      const q = plots[i], st = q.s | 0, gr = q.g || 0;
+      if (st < 2) continue;
+      const cell = FARM_CELLS_R[i], ox = (cell[0] - 1) * P, oz = (cell[1] - 1) * P;
       // rows of single plants on the ridges: every plant has its own height, lean, turn and shade (no block grid);
       // a ripe plot is cut row by row from one end, leaving short stubble
       const w = P * PLOT_W, cut = st === 5 ? Math.max(0, (gr - .7) / .3) : 0;
@@ -2329,13 +2343,13 @@ export class EntityView {
         _cc.copy(harvested ? CROP_COL.stubble : c0).offsetHSL((hsh - .5) * .03, (h2s - .5) * .12, (hsh - .5) * .1);
         cr.setMatrixAt(n, _m4); cr.setColorAt(n, _cc); n++;
       }
-    });
+    }
     cr.count = n; cr.instanceMatrix.needsUpdate = true; if (cr.instanceColor) cr.instanceColor.needsUpdate = true;
   }
 
   _farm(v, e) {
     if (e.farm && Array.isArray(e.farm.plots) && v.root.userData.plotted) return this._farmPlots(v, e);
-    const f = e.farm || { stage: 0, growth: 0 };
+    const f = e.farm || EMPTY_FARM;
     const key = f.stage * 100 + Math.floor((f.growth || 0) * 20);
     if (key === v.farmKey) return;
     v.farmKey = key;
@@ -2418,15 +2432,18 @@ export class EntityView {
       const done = !!e.done, pr = done ? 1 : Math.max(0, Math.min(1, e.progress || 0));
       if (U.plotted && v._granP !== pr) {
         v._granP = pr;
-        for (const grp of [U.body, U.roof]) if (grp) { grp.visible = pr > 0.02; grp.scale.set(1, Math.max(0.02, pr), 1); }
+        const sy = Math.max(0.02, pr), show = pr > 0.02;
+        if (U.body) { U.body.visible = show; U.body.scale.set(1, sy, 1); }
+        if (U.roof) { U.roof.visible = show; U.roof.scale.set(1, sy, 1); }
       }
-      if (done) this._farm(v, e); else { U.fur.visible = false; U.crops.count = 0; v.farmKey = -1; }
+      if (done) this._farm(v, e); else { U.fur.visible = false; U.crops.count = 0; v.farmKey = -1; if (v._farmK && v._farmK.length) v._farmK[0] = -1; }
       return;
     }
     const p = e.done ? 1 : Math.max(0, Math.min(1, e.progress || 0));
     let consOn = false;
     if (!e.done || v.cons) {
-      try { consOn = updateConstruction(v, e, p, dt, y, vis, { fx: this.fx, color: this._color(e.owner), time: this.t }); }
+      const cc = this._consCtx; cc.fx = this.fx; cc.color = this._color(e.owner); cc.time = this.t;
+      try { consOn = updateConstruction(v, e, p, dt, y, vis, cc); }
       catch (err) { if (!v.consErr) { v.consErr = 1; console.warn('[entities] construction rig failed:', e.type, err); } try { disposeConstruction(v); } catch (e2) { v.cons = null; } v.prog = -1; }
     }
     if (!consOn && e.done && !fogd && (e.hp !== v.lastHp || v.repT > 0 || v.repRig)) { try { updateRepair(v, e, dt); } catch (err) { /* visual only */ } }
@@ -2483,7 +2500,7 @@ export class EntityView {
       let b = s.b;
       if (!b || b.disposed) {
         b = this._shb.get(s.k);
-        if (!b) { b = new IBatch(this.scene, s.o.geometry, s.o.material, 0, s.o.castShadow, s.o.receiveShadow); this._shb.set(s.k, b); }
+        if (!b) { b = new IBatch(this.scene, s.o.geometry, s.o.material, 0, s.o.castShadow, s.o.receiveShadow); b._k = s.k; this._shb.set(s.k, b); }
         s.b = b;
       }
       b.push(s.o.matrixWorld.elements);
@@ -2513,7 +2530,7 @@ export class EntityView {
       let b = s.b;
       if (!b || b.disposed) {
         b = this._fb.get(s.k);
-        if (!b) { b = new IBatch(this.scene, s.o.geometry, s.o.material, s.o.renderOrder || 0, s.o.castShadow, s.o.receiveShadow); this._fb.set(s.k, b); }
+        if (!b) { b = new IBatch(this.scene, s.o.geometry, s.o.material, s.o.renderOrder || 0, s.o.castShadow, s.o.receiveShadow); b._k = s.k; this._fb.set(s.k, b); }
         s.b = b;
       }
       b.push(s.o.matrixWorld.elements);
@@ -2659,7 +2676,7 @@ export class EntityView {
       let b = s.b;
       if (!b || b.disposed) {
         b = this._ib.get(s.g);
-        if (!b) { b = new IBatch(this.scene, s.g, UMAT, 0, s.g.userData.cast !== false, s.g.userData.recv !== false); this._ib.set(s.g, b); }
+        if (!b) { b = new IBatch(this.scene, s.g, UMAT, 0, s.g.userData.cast !== false, s.g.userData.recv !== false); b._k = s.g; this._ib.set(s.g, b); }
         s.b = b;
       }
       b.push(s.p.matrixWorld.elements);
@@ -2671,7 +2688,7 @@ export class EntityView {
         let b = v.carryB;
         if (!b || b.disposed || b.mat !== v.carryM) {
           b = this._cb.get(v.carryM);
-          if (!b) { b = new IBatch(this.scene, bu.geometry, v.carryM, 0, bu.castShadow, bu.receiveShadow); this._cb.set(v.carryM, b); }
+          if (!b) { b = new IBatch(this.scene, bu.geometry, v.carryM, 0, bu.castShadow, bu.receiveShadow); b._k = v.carryM; this._cb.set(v.carryM, b); }
           v.carryB = b;
         }
         b.push(bu.matrixWorld.elements);
@@ -2682,14 +2699,18 @@ export class EntityView {
       let b = v.ringB;
       if (!b || b.disposed || b.mat !== r.material) {
         b = this._rb.get(r.material);
-        if (!b) { b = new IBatch(this.scene, G.ring, r.material, 5, false, false); this._rb.set(r.material, b); }
+        if (!b) { b = new IBatch(this.scene, G.ring, r.material, 5, false, false); b._k = r.material; this._rb.set(r.material, b); }
         v.ringB = b;
       }
       b.push(r.matrixWorld.elements);
     }
   }
   _flushBatches() {
-    for (const M of [this._ib, this._rb, this._shb, this._cb, this._pb, this._fb]) for (const [k, b] of M) if (b.flush()) M.delete(k);
+    const maps = this._batchMaps;
+    for (let i = 0; i < maps.length; i++) {
+      const M = maps[i];
+      for (const b of M.values()) if (b.flush()) M.delete(b._k);
+    }
     this._hpB.flush(); this._hpF.flush();
   }
 
@@ -2706,7 +2727,7 @@ export class EntityView {
       if (!r) {
         const type = p.type === 'arrow' && p.bolt ? 'bolt' : PROJ[p.type] ? p.type : 'arrow';
         const hs = Math.imul(p.id ^ 0x9e3779b9, 0x85ebca6b) >>> 0, h1 = (hs & 1023) / 1023, h2 = ((hs >>> 10) & 1023) / 1023;
-        r = { type, px: p.x, py: p.y, pz: p.z, qx: 0, qy: 0, qz: 0, qw: 1, seen: f, pt: p.t, off: 0, k: 1 + 0.2 * h1, w: (h2 - 0.5) * (type === 'bolt' ? 0.12 : 0.36) };
+        r = { id: p.id, type, px: p.x, py: p.y, pz: p.z, qx: 0, qy: 0, qz: 0, qw: 1, seen: f, pt: p.t, off: 0, k: 1 + 0.2 * h1, w: (h2 - 0.5) * (type === 'bolt' ? 0.12 : 0.36) };
         this.projs.set(p.id, r);
       }
       r.seen = f;
@@ -2730,13 +2751,13 @@ export class EntityView {
       if (!fog || tx < 0 || tz < 0 || tx >= N || tz >= N || fog[tz * N + tx] === 2) {
         const d = PROJ[r.type];
         let b = this._pb.get(r.type);
-        if (!b) { b = new IBatch(this.scene, d[0], d[1], 0, true, false); this._pb.set(r.type, b); }
+        if (!b) { b = new IBatch(this.scene, d[0], d[1], 0, true, false); b._k = r.type; this._pb.set(r.type, b); }
         _m4.compose(_v.set(x, y, z), _q, _s.set(d[2], d[3], d[4]));
         b.push(_m4.elements);
       }
     }
-    for (const [id, r] of this.projs) {
-      if (r.seen !== f) this.projs.delete(id);
+    for (const r of this.projs.values()) {
+      if (r.seen !== f) this.projs.delete(r.id);
     }
   }
 
