@@ -61,6 +61,7 @@ const WALL_TRY = 4;   // out-of-range targets a shooter tests for a wall in the 
 const CELL = 4;
 const FF_GAP = 15;   // ticks between two rebuilds of one group's stale flow field (see _flowField)
 const FF_WALK = 1500;   // flow-field route cells walked per tick (300 units starting a long trip spread over a few ticks)
+const FP_KEEP = 1500;   // _findPath searches above this many nodes are kept for an identical repeat (see _fpc)
 const FF_MARGIN = 32;   // a group's field reaches this many steps beyond its furthest unit (see _ffSweep)
 const FF_SEG = 64;   // cells of one flow-field route; a unit asks for the next stretch at its end (cheap: the field stays)
 const TRADE_VAL = { food: 1, wood: 1, stone: 1.3, gold: 2 };
@@ -1810,6 +1811,20 @@ export class Game {
       const ex = Math.min(N - 1, Math.max(0, esc.x | 0)), ez = Math.min(N - 1, Math.max(0, esc.z | 0));
       if ((ex !== s0x || ez !== s0z) && this._pass(ex, ez, owner)) { s0x = ex; s0z = ez; escPt = [ex + 0.5, ez + 0.5]; }
     }
+    // Route cache (2026-12-01, lag with walls): a unit that cannot reach its target (a town centre inside a closed
+    // wall ring) asks again every 0.6 s from the same tile and each ask ran a capped A* plus a whole-map sweep (20-50 ms).
+    // The route is a pure function of the walkable map (unchanged while _blkV is), owner, start tile and goal, so a
+    // repeated big search returns a copy of the stored route and charges the same node count to the tick budget (_pn):
+    // the sim does exactly what it did before. Not saved; a fresh cache recomputes the same routes. Land routes only.
+    let ck = null;
+    if (!this._navMode) {
+      const V = this._blkV || 0, pc = this._fpc || (this._fpc = new Map());
+      if (this._fpcV !== V || pc.size > 512) { this._fpcV = V; pc.clear(); }
+      ck = owner + ',' + s0x + ',' + s0z + ',' + (escPt ? 1 : 0) + ',' + gx + ',' + gz + ',' + half;
+      const hit = pc.get(ck);
+      if (hit) { this._pn = (this._pn || 0) + hit.n; return hit.p.slice(); }
+    }
+    const keep = (path, n) => { if (ck !== null && n > FP_KEEP) this._fpc.set(ck, { p: path.slice(), n }); return path; };
     const gtx = gx | 0, gtz = gz | 0, reach = half + 0.75;
     const isGoal = half < 0 ? ((x, z) => x === gtx && z === gtz) : ((x, z) => Math.abs(x + 0.5 - gx) <= reach && Math.abs(z + 0.5 - gz) <= reach);
     const hh = (x, z) => { const dx = Math.abs(x + 0.5 - gx), dz = Math.abs(z + 0.5 - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
@@ -1871,7 +1886,7 @@ export class Game {
         for (let i = 0; i < rev.length; i += 2) path.push(rev[i], rev[i + 1]);
         if (goalK >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
         this._pn = (this._pn || 0) + count;
-        return path;
+        return keep(path, count);
       }
     }
     let n = found >= 0 ? found : best; const out = [];
@@ -1881,7 +1896,7 @@ export class Game {
     for (let i = 0; i < out.length; i += 2) path.push(out[i], out[i + 1]);
     if (found >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
     this._pn = (this._pn || 0) + count;
-    return path;
+    return keep(path, count);
   }
   // straight-line walkability (centre + two side samples so corners are not clipped; ships keep wider clearance matching 3x hulls)
   _los(x0, z0, x1, z1, owner) {
