@@ -351,13 +351,20 @@ export class NetSession {
     return new Promise((resolve, reject) => {
       const t0 = this.clock.now();
       const hello = () => this._send('lobby', this._hello());
+      // settled the moment the host's answer arrives (_onLobby calls _joinCheck), not on the next 400 ms tick;
+      // the interval only repeats the hello and keeps the 12 s limit
+      let h = null;
+      const check = () => {
+        if (this._joinCheck !== check) return true;
+        const fin = () => { this._joinCheck = null; if (h != null) this.clock.clearInterval(h); };
+        if (this._inLobby()) { fin(); this._joined = true; resolve(this.state.code); return true; }
+        if (this._rejected) { fin(); const why = this._rejected; this.close('rejected'); reject(new Error(why)); return true; }
+        if (this.clock.now() - t0 > 12000) { fin(); reject(new Error(tr('Odaya bağlanılamadı: kurucu bulunamadı (kod doğru mu?).'))); return true; }
+        return false;
+      };
+      this._joinCheck = check;
       hello();
-      const h = this.clock.setInterval(() => {
-        if (this._inLobby()) { this.clock.clearInterval(h); this._joined = true; resolve(this.state.code); return; }
-        if (this._rejected) { this.clock.clearInterval(h); const why = this._rejected; this.close('rejected'); reject(new Error(why)); return; }
-        if (this.clock.now() - t0 > 12000) { this.clock.clearInterval(h); reject(new Error(tr('Odaya bağlanılamadı: kurucu bulunamadı (kod doğru mu?).'))); return; }
-        hello();
-      }, 400);
+      h = this.clock.setInterval(() => { if (!check()) hello(); }, 400);
       this._timers.push(h);
     });
   }
@@ -426,12 +433,14 @@ export class NetSession {
       if (!cleanLobby(d.state) || d.state.hostPeer !== from) return;
       this._verifySlots(d.state.slots);
       this.state = d.state; this.emit('lobby', this.state);
+      if (this._joinCheck) this._joinCheck();
     } else if (d.k === 'kick' && d.to === this.t.id && this.phase === 'lobby') {
-      if (!this._joined) this._rejected = tr('Oda kurucusu seni odadan çıkardı.');
+      if (!this._joined) { this._rejected = tr('Oda kurucusu seni odadan çıkardı.'); if (this._joinCheck) this._joinCheck(); }
       else this.close('kicked');
     } else if (d.k === 'full' && d.to === this.t.id) {
       // (a joiner checked its own build against the server before joining: a different host build means the host is behind)
       this._rejected = d.why === 'ver' ? (this.ver && d.ver && cleanVer(d.ver) !== this.ver ? HOST_OLD_TEXT : VER_TEXT) : tr('Oda dolu (en fazla 8 oyuncu).');
+      if (this._joinCheck) this._joinCheck();
     } else if (d.k === 'start' && cleanLobby(d.start)) {
       if (d.start.resume && !(isObj(d.start.blob) && typeof d.start.blob.id === 'string')) return;
       this._verifySlots(d.start.slots);
