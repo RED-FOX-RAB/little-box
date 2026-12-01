@@ -58,10 +58,21 @@ export async function put(key, value) {
   catch (err) { console.warn('[storage] put failed', err); return false; }
 }
 
-export async function get(key) {
+// (speed, 2026-12-01) a save record keeps its game state (rec.data) as JSON text (Game.serializeText()): IndexedDB
+// copies a string in under 1 ms, the object tree of a late game took ~27 ms of every autosave. Older records hold
+// the object. get() returns the object for both, so every reader sees the record as before; getRaw() returns
+// the record as stored (data: text or object) for callers that only need its other fields or the text itself.
+function withData(rec) {
+  if (!rec || typeof rec.data !== 'string') return rec;
+  let data = null;
+  try { data = JSON.parse(rec.data); } catch (err) { console.warn('[storage] save text unreadable', err); }
+  return Object.assign({}, rec, { data });
+}
+export async function getRaw(key) {
   try { return (await run('readonly', s => s.get(key))) || null; }
   catch (err) { console.warn('[storage] get failed', err); return null; }
 }
+export async function get(key) { return withData(await getRaw(key)); }
 
 export async function del(key) {
   try { await run('readwrite', s => s.delete(key)); return true; }
@@ -149,4 +160,4 @@ export async function historyClear() {
   catch (err) { console.warn('[storage] history clear failed', err); return false; }
 }
 
-export default { onBlocked, put, get, delete: del, del, list, MP_PREFIX, isMpKey, historyList, historyGet, historyPut, historyDelete, historyClear, HISTORY_CAP };
+export default { onBlocked, put, get, getRaw, delete: del, del, list, MP_PREFIX, isMpKey, historyList, historyGet, historyPut, historyDelete, historyClear, HISTORY_CAP };

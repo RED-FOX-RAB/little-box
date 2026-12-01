@@ -22,6 +22,7 @@ const MENU_DRAFT = !!menuDraftReady;   // a main menu draft (?menu2 / ?menu3) is
 const STEP = 1 / 30;
 const AUTOSAVE_EVERY = 90;
 const MP_AUTOSAVE_TICKS = 5 * 60 * 30;
+const SAVE_WARM_TICKS = 4 * 30;   // the save text of the resources is prepared during the last 4 s before an autosave
 const ABANDON_MIN_S = 30;                 // a game left before the end is recorded as 'abandoned' only after 30 game seconds
 // update notices from the server (GET /mp/notice every 20 s, src/net/notice.js): started at once, so the first build id
 // it sees (this tab's baseline) is the one these files came from
@@ -128,6 +129,7 @@ const app = {
       mt: meP && meP.spectator ? null : tpStart('mp', session.match || session.code || null, meP ? meP.team : null),
     });
     app._mpAutoAt = game.tick + MP_AUTOSAVE_TICKS;
+    app._mpWarmAt = app._mpAutoAt - SAVE_WARM_TICKS;
     // the match cut by an update runs again: the main menu's "Kesilen maça devam et" is done
     if (full.resume) clearInterrupted(session.match || null);
     game.events.on('gameOver', () => clearInterrupted(session.match || session.code || null));
@@ -226,7 +228,9 @@ const app = {
       const hc = histCtx.get(app.game);
       // the autosave slot still holds another match that has not reached the cloud yet: keep it (see keepAutoSlot)
       if (auto && cloudOn()) { try { await cloud.keepAutoSlot(hc && hc.matchId); } catch (err) { console.warn('[save]', err); } }
-      ok = await storage.put(k, { name: (auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp, time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serialize() });
+      // (the state as JSON text: see Game.serializeText and storage.get)
+      const rec = { name: (auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp, time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serializeText() };
+      ok = await storage.put(k, rec);
       if (ok) cloudSafe(c => c.onSaved(k, { auto, game: hc && hc.matchId }));
     } catch (err) { console.warn('[save]', err); }
     if (!auto || !ok) {
@@ -367,9 +371,10 @@ function saveMpRecord(session, game, ev) {
       time, mp: true, code: match, tick: game.tick, me: game.me, hash: ev.hash, by: ev.by, owner: ownerUid(),
       // uid: profile identity of the human in that slot (save metadata only; matched first when the match is continued)
       players: game.players.map((p, i) => ({ name: p.name, uid: p.isAI ? null : profile.cleanUid(session.start0 && session.start0.slots && session.start0.slots[i] && session.start0.slots[i].uid), team: p.team, kind: p.isAI ? 'ai' : 'human', difficulty: p.difficulty || null, color: p.color, left: !!p.left, defeated: !!p.defeated, spectator: !!p.spectator })),
-      data: game.serialize(),
+      data: game.serializeText(),
     };
     key = storage.MP_PREFIX + match + '-' + (ev.auto ? 'auto' : game.tick);
+    if (ev.auto) app._mpWarmAt = game.tick + MP_AUTOSAVE_TICKS - SAVE_WARM_TICKS;
   } catch (err) { console.warn('[mp save]', err); game.events.emit('notify', { text: tr('Oyun kaydedilemedi!'), type: 'warn' }); return; }
   storage.put(key, rec).then(ok => {
     if (!ok) game.events.emit('notify', { text: tr('Oyun kaydedilemedi!'), type: 'warn' });
@@ -446,7 +451,7 @@ async function mergedSaves(mp, opts = {}) {
   const all = (await storage.list()).filter(pick);
   for (const s of all) {
     if (s.owner || !me) continue;
-    try { const rec = await storage.get(s.key); if (rec && !rec.owner) { rec.owner = me; await storage.put(s.key, rec); } s.owner = me; } catch (err) { console.warn('[saves]', err); }
+    try { const rec = await storage.getRaw(s.key); if (rec && !rec.owner) { rec.owner = me; await storage.put(s.key, rec); } s.owner = me; } catch (err) { console.warn('[saves]', err); }
   }
   const local = all.filter(s => s.owner === me);
   let remote = [];
@@ -603,7 +608,16 @@ async function checkResumeSave(data, at) {
 // (prefetch: the transport modules too, so the first Oda Kur / Katıl does not wait for them)
 import('./net/session.js').then(m => { m.NetSession.checkResume = checkResumeSave; m.NetSession.prefetch(); }).catch(err => console.warn('[resume check]', err));
 
+// the frames before an autosave: at most 1 ms per frame prepares the resources' save text (Game.saveWarm), so the
+// save itself has little left to write. Reads the game only; a save without it is the same save, just slower.
+let warmDone = null;
+function warmSave(game, due) {
+  if (!due) { warmDone = null; return; }
+  if (warmDone === game) return;
+  try { if (game.saveWarm(1)) warmDone = game; } catch (err) { warmDone = game; console.warn('[save]', err); }
+}
 function mpAutosave(game) {
+  if (app.game === game && !game.over) warmSave(game, app._mpWarmAt != null && game.tick >= app._mpWarmAt);
   const s = app.net;
   if (!s || !s.isHost || s.phase !== 'game' || game.over || app.game !== game) return;
   if (app._mpAutoAt == null) app._mpAutoAt = game.tick + MP_AUTOSAVE_TICKS;
@@ -705,6 +719,7 @@ function frame(now) {
         if (!app.demo) {
           autosaveT += dt;
           if (autosaveT >= AUTOSAVE_EVERY) { autosaveT = 0; app.saveGame('auto'); }
+          warmSave(game, autosaveT >= AUTOSAVE_EVERY - SAVE_WARM_TICKS / 30 && !game.cfg.tutorial);
         }
       }
       // drop dead / removed ids from the selection
