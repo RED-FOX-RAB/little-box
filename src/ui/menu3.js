@@ -10,7 +10,7 @@ import { interruptedEntry } from './notice-ui.js';
 import { ico } from '../icons.js';
 import { tr } from '../i18n.js';
 import {
-  MENU3, safe, h, htmlEl, ensureCss, clickOf, frameDemoCamera, confirmLogout, buildMenuChat,
+  MENU3, safe, h, htmlEl, ensureCss, clickOf, frameDemoCamera, confirmLogout, buildMenuChat, warmMenuModules,
   SVG_PLAY, SVG_USER, SVG_USERS, SVG_STATS, SVG_GEAR, SVG_LOGOUT,
   SVG_NEWS, SVG_BULB, SVG_BELL, SVG_HELP, SVG_SCROLL, SVG_GITHUB,
 } from './menu-shared.js';
@@ -240,6 +240,7 @@ export function menu3Main(ui, note) {
   body.append(leftCol, stage, chatCol);
   root.append(topbar, body);
   ui.menuEl.append(root);
+  warmMenuModules(ui);   // (once, in idle time: the modules behind the first clicks)
 }
 
 export default { MENU3, menu3Main };

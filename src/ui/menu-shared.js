@@ -49,6 +49,25 @@ export function clickOf(ui, fn) {
   };
 }
 
+// (owner 2026-12-01: the first click on Arkadaşlar / Profil / Kayıtlı Maça Devam Et waited for its module with nothing
+// on screen) a few seconds after the main menu is shown, when the browser is idle, the small screen modules behind
+// those clicks are fetched, so the first click opens at once. Only light UI modules: no renderer, no models.
+let warmed = false;
+export function warmMenuModules(ui) {
+  if (warmed || typeof window === 'undefined') return;
+  warmed = true;
+  const idle = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 0));
+  const get = (p) => p.catch(() => {});   // (a failed fetch: the click imports it again and reports as before)
+  setTimeout(() => idle(() => {
+    get(import('./friends-ui.js'));
+    get(import('./profile-ui.js'));
+    get(import('./online-ui.js'));
+    get(import('./mp-resume.js'));
+    // İstatistikler is the owner's tab only
+    Promise.resolve(safe(() => ui.app.cloud && ui.app.cloud.isOwner(), false)).then((own) => { if (own) get(import('./stats-ui.js')); }).catch(() => {});
+  }), 2500);
+}
+
 // Frame the live demo camera on player 0's Town Center (closer, higher pitch, 3/4 angle, slow yaw kept).
 export function frameDemoCamera(ui, opts) {
   if (!ui.app.demo || !ui.app.renderer || !ui.app.renderer.cam) return;

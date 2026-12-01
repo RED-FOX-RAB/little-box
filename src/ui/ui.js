@@ -472,6 +472,7 @@ export class UI {
     box.classList.add('main');
     this.menuEl.classList.add('m-left');
     if (note) this._menuNote(note);
+    import('./menu-shared.js').then((m) => m.warmMenuModules(this)).catch(() => {});   // (the old look too: the modules behind the first clicks, in idle time)
     const item = (icon, text, meta, fn, cls = '') => {
       const btn = this._mbtn(box, `<span class="mi">${ico(icon)}</span><span class="mt">${text}</span>${meta != null ? `<span class="mm">${meta}</span>` : ''}`, fn, 'mitem ' + cls);
       return btn;
