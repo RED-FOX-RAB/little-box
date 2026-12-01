@@ -15,10 +15,33 @@ const MACRO = 64;            // tiles per spatial macro-chunk Group for merged m
 const SETTLE = .3;           // seconds a chunk's membership must stay unchanged before it is (re)merged
 const BUDGET_MS = 2;         // rebuild more than one chunk in a frame only while under this budget
 const INST_MIN = 3000;       // vertices: a mesh this big (a generated building) is instanced, not copied into the merge
+const SH_TOL = 1.0;          // world-unit shift tolerance before slow sun drift triggers shadow re-culling
+const SH_PAD = 1.2;          // conservative shadow-frustum sphere padding (> SH_TOL so no caster is missed)
 
 const _nm = new THREE.Matrix3();
 const _box = new THREE.Box3(), _sv = new THREE.Vector3(), _sp = new THREE.Sphere();
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
+
+// 0 = completely outside frustum, 1 = straddling a plane, 2 = completely inside all 6 planes
+function sphereFrustum(fr, sp, pad) {
+  const planes = fr.planes, c = sp.center, x = c.x, y = c.y, z = c.z, r = sp.radius + pad;
+  let inside = 2;
+  for (let i = 0; i < 6; i++) {
+    const p = planes[i], n = p.normal;
+    const d = n.x * x + n.y * y + n.z * z + p.constant;
+    if (d < -r) return 0;
+    if (d < r) inside = 1;
+  }
+  return inside;
+}
+function sphereHitsFrustum(fr, sp, pad) {
+  const planes = fr.planes, c = sp.center, x = c.x, y = c.y, z = c.z, r = sp.radius + pad;
+  for (let i = 0; i < 6; i++) {
+    const p = planes[i], n = p.normal;
+    if (n.x * x + n.y * y + n.z * z + p.constant < -r) return false;
+  }
+  return true;
+}
 
 // the meshes of a building model that are drawn as-is and can be merged: slab, body and roof groups only
 // (spinning sails, sheep, crops, scaffolds, rigs, rings and the pick proxy are other children of the root)
@@ -91,8 +114,13 @@ export class StaticBatches {
   constructor(scene, onChange = null) {
     this.scene = scene; this.onChange = onChange;
     this.mChunks = new Map(); this.iChunks = new Map(); this.macros = new Map();
-    this.instBatches = new Map();   // key -> { geo, mat, cast, recv, cap, n, mesh, arr } (visible GLB instances)
+    this.instBatches = new Map();   // key -> { geo, mat, cast, recv, cap, n, nCam, mesh, arr, dirty } (visible GLB instances)
     this._instDirty = false;
+    this._instCheck = false;
+    this._visChunks = [];
+    this._dirtyBatches = [];
+    this._frLast = null;
+    this._shMeta = null;
     this._dirty = new Set(); this.rebuilds = 0; this._now = 0;
   }
   _macroFor(x, z) {
@@ -117,7 +145,7 @@ export class StaticBatches {
   _getInstBatch(k, geo, mat, cast, recv) {
     let b = this.instBatches.get(k);
     if (!b) {
-      b = { k, geo, mat, cast, recv, cap: 0, n: 0, nCam: 0, mesh: null, arr: null };
+      b = { k, geo, mat, cast, recv, cap: 0, n: 0, nCam: 0, mesh: null, arr: null, dirty: false };
       this._growInstBatch(b, 8);
       this.instBatches.set(k, b);
     }
@@ -176,7 +204,7 @@ export class StaticBatches {
     if (iMeshes.length) {
       const key = Math.floor(p.x / INST_CHUNK) + ',' + Math.floor(p.z / INST_CHUNK);
       ic = this.iChunks.get(key);
-      if (!ic) this.iChunks.set(key, ic = { kind: 'inst', key, x: p.x, z: p.z, members: new Set(), entries: [], sphere: new THREE.Sphere(), built: false, vis: false, dirty: true, t: now });
+      if (!ic) this.iChunks.set(key, ic = { kind: 'inst', key, x: p.x, z: p.z, members: new Set(), entries: [], sphere: new THREE.Sphere(), built: false, vis: 0, dirtyC: false, dirty: true, t: now });
       ic.members.add(v); ic.t = now; ic.dirty = true; this._dirty.add(ic);
     }
     v.sb = { mc, ic, mcBuilt: false, icBuilt: false, root, mMeshes, iMeshes, x: p.x, y: p.y, z: p.z, ry: root.rotation.y };
@@ -201,22 +229,28 @@ export class StaticBatches {
       // drop only this view's instances without unbuilding the other static buildings in the cell
       if (m.icBuilt) {
         const ent = c.entries;
-        for (let i = ent.length - 1; i >= 0; i--) if (ent[i].v === v) { ent[i] = ent[ent.length - 1]; ent.pop(); }
-        if (c.vis) this._instDirty = true;
+        for (let i = ent.length - 1; i >= 0; i--) if (ent[i].v === v) {
+          if (ent[i].c) { if (ent[i].b) ent[i].b.dirty = true; this._instDirty = true; }
+          ent[i] = ent[ent.length - 1]; ent.pop();
+        }
       }
       if (!c.members.size) {
-        c.entries.length = 0; c.built = false; c.vis = false;
+        c.entries.length = 0; c.built = false; c.vis = 0; c.dirtyC = false;
         this._dirty.delete(c); this.iChunks.delete(c.key);
+        this._instCheck = true;
       }
     }
     if (this.onChange) this.onChange(v);
   }
   _unbuild(c) {
     if (c.kind === 'inst') {
-      c.entries.length = 0;
+      const ent = c.entries;
+      for (let i = 0; i < ent.length; i++) if (ent[i].c && ent[i].b) { ent[i].b.dirty = true; this._instDirty = true; }
+      ent.length = 0;
       if (!c.built) return;
       c.built = false;
-      if (c.vis) this._instDirty = true;
+      if (c.vis) { c.vis = 0; this._instDirty = true; }
+      c.dirtyC = false; this._instCheck = true;
       for (const v of c.members) {
         if (v.sb) { v.sb.icBuilt = false; for (let i = 0; i < v.sb.iMeshes.length; i++) v.sb.iMeshes[i].visible = true; }
         if (v.root) v.root.matrixWorldAutoUpdate = true;
@@ -242,7 +276,9 @@ export class StaticBatches {
   _build(c) {
     if (!c.members.size) { c.dirty = false; this._dirty.delete(c); return; }
     if (c.kind === 'inst') {
-      const ent = c.entries; ent.length = 0;
+      const ent = c.entries;
+      for (let i = 0; i < ent.length; i++) if (ent[i].c && ent[i].b) { ent[i].b.dirty = true; this._instDirty = true; }
+      ent.length = 0;
       _box.makeEmpty();
       for (const v of c.members) {
         v.root.updateWorldMatrix(true, true);
@@ -254,15 +290,15 @@ export class StaticBatches {
           const r = _sp.radius + 1;
           _sv.set(_sp.center.x - r, _sp.center.y - r, _sp.center.z - r); _box.expandByPoint(_sv);
           _sv.set(_sp.center.x + r, _sp.center.y + r, _sp.center.z + r); _box.expandByPoint(_sv);
-          ent.push({ v, k: g.id + '|' + sig(o), geo: g, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, el: new Float32Array(o.matrixWorld.elements), s: new THREE.Sphere().copy(_sp), c: 0 });
+          ent.push({ v, k: g.id + '|' + sig(o), b: null, geo: g, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, el: new Float32Array(o.matrixWorld.elements), s: new THREE.Sphere().copy(_sp), c: 0 });
           o.visible = false;
         }
         v.sb.icBuilt = true;
       }
       if (_box.isEmpty()) c.sphere.set(_sv.set(0, 0, 0), 0);
       else _box.getBoundingSphere(c.sphere);
-      c.built = true; c.dirty = false; this._dirty.delete(c); this.rebuilds++;
-      this._instDirty = true;
+      c.built = true; c.dirty = false; c.dirtyC = true; this._dirty.delete(c); this.rebuilds++;
+      this._instCheck = true;
       if (this.onChange) for (const v of c.members) this.onChange(v);
       return;
     }
@@ -325,39 +361,112 @@ export class StaticBatches {
       if (!camFr) { mc.group.visible = true; continue; }
       mc.group.visible = mc.sphere.radius > 0 && (camFr.intersectsSphere(mc.sphere) || (shFr ? shFr.intersectsSphere(mc.sphere) : false));
     }
+    const camMoved = this._camMoved(camFr);
+    const shMoved = this._shMoved(shFr);
+    if (!this._instDirty && !this._instCheck && !camMoved && !shMoved) return;
+    let needRepack = this._instDirty;
+    this._instDirty = false; this._instCheck = false;
+    const visChunks = this._visChunks; visChunks.length = 0;
+    // 4 = fully inside cam, 3 = straddling cam, 2 = outside cam & fully inside shadow, 1 = straddling shadow, 0 = outside both
     for (const ic of this.iChunks.values()) {
-      if (!ic.built) { if (ic.vis) { ic.vis = 0; this._instDirty = true; } continue; }
-      // 2 = in the camera's view, 1 = only casts a shadow into it, 0 = neither
-      const vis = !camFr ? 2 : ic.sphere.radius <= 0 ? 0 : camFr.intersectsSphere(ic.sphere) ? 2 : shFr && shFr.intersectsSphere(ic.sphere) ? 1 : 0;
-      if (vis !== ic.vis) { ic.vis = vis; this._instDirty = true; }
-    }
-    if (camFr && (this._frMoved(camFr, 0) | this._frMoved(shFr, 24))) this._instDirty = true;
-    if (!this._instDirty) return;
-    this._instDirty = false;
-    for (const b of this.instBatches.values()) b.n = 0;
-    // each instance on its own (as three.js culls a mesh): 2 = in the camera's view, 1 = only casts a shadow into it
-    for (const ic of this.iChunks.values()) {
-      if (!ic.vis) continue;
+      if (!ic.built) {
+        if (ic.vis) { ic.vis = 0; needRepack = true; }
+        continue;
+      }
+      let vis;
+      if (!camFr) vis = 4;
+      else if (ic.sphere.radius <= 0) vis = 0;
+      else {
+        const cv = sphereFrustum(camFr, ic.sphere, 0);
+        if (cv === 2) vis = 4;
+        else if (cv === 1) vis = 3;
+        else if (shFr) vis = sphereFrustum(shFr, ic.sphere, SH_PAD);
+        else vis = 0;
+      }
+      const prevVis = ic.vis, dirtyC = ic.dirtyC;
+      ic.vis = vis; ic.dirtyC = false;
       const ent = ic.entries;
-      for (let i = 0; i < ent.length; i++) { const e = ent[i]; e.c = !camFr ? 2 : ic.vis === 2 && camFr.intersectsSphere(e.s) ? 2 : shFr && shFr.intersectsSphere(e.s) ? 1 : 0; }
+      if (vis === 0) {
+        if (prevVis !== 0) {
+          for (let i = 0; i < ent.length; i++) {
+            const e = ent[i];
+            if (e.c !== 0) { e.c = 0; if (e.b) e.b.dirty = true; needRepack = true; }
+          }
+        }
+        continue;
+      }
+      visChunks.push(ic);
+      if (vis === 4) {
+        if (prevVis !== 4 || dirtyC) {
+          for (let i = 0; i < ent.length; i++) {
+            const e = ent[i];
+            if (e.c !== 2) {
+              e.c = 2;
+              const b = e.b || (e.b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv));
+              b.dirty = true; needRepack = true;
+            }
+          }
+        }
+      } else if (vis === 2) {
+        if (prevVis !== 2 || dirtyC) {
+          for (let i = 0; i < ent.length; i++) {
+            const e = ent[i];
+            if (e.c !== 1) {
+              e.c = 1;
+              const b = e.b || (e.b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv));
+              b.dirty = true; needRepack = true;
+            }
+          }
+        }
+      } else if (vis === 3) {
+        if (camMoved || shMoved || prevVis !== 3 || dirtyC) {
+          for (let i = 0; i < ent.length; i++) {
+            const e = ent[i];
+            const nc = sphereHitsFrustum(camFr, e.s, 0) ? 2 : shFr && sphereHitsFrustum(shFr, e.s, SH_PAD) ? 1 : 0;
+            if (nc !== e.c) {
+              e.c = nc;
+              const b = e.b || (e.b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv));
+              b.dirty = true; needRepack = true;
+            }
+          }
+        }
+      } else {
+        // vis === 1: outside camera, straddling shadow frustum
+        if (shMoved || prevVis !== 1 || dirtyC) {
+          for (let i = 0; i < ent.length; i++) {
+            const e = ent[i];
+            const nc = shFr && sphereHitsFrustum(shFr, e.s, SH_PAD) ? 1 : 0;
+            if (nc !== e.c) {
+              e.c = nc;
+              const b = e.b || (e.b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv));
+              b.dirty = true; needRepack = true;
+            }
+          }
+        }
+      }
     }
+    if (!needRepack) return;
+    const dirtyBatches = this._dirtyBatches; dirtyBatches.length = 0;
+    for (const b of this.instBatches.values()) if (b.dirty) { b.n = 0; dirtyBatches.push(b); }
+    if (!dirtyBatches.length) return;
     for (let pass = 2; pass >= 1; pass--) {
-      for (const ic of this.iChunks.values()) {
-        if (!ic.vis) continue;
-        const ent = ic.entries;
+      for (let ci = 0; ci < visChunks.length; ci++) {
+        const ent = visChunks[ci].entries;
         for (let i = 0; i < ent.length; i++) {
           const e = ent[i];
           if (e.c !== pass) continue;
-          const b = this._getInstBatch(e.k, e.geo, e.mat, e.cast, e.recv);
+          const b = e.b;
+          if (!b || !b.dirty) continue;
           if (b.n >= b.cap) this._growInstBatch(b, b.n + 1);
           b.arr.set(e.el, b.n * 16);
           b.n++;
         }
       }
-      if (pass === 2) for (const b of this.instBatches.values()) b.nCam = b.n;
+      if (pass === 2) for (let i = 0; i < dirtyBatches.length; i++) dirtyBatches[i].nCam = dirtyBatches[i].n;
     }
-    for (const b of this.instBatches.values()) {
-      const m = b.mesh;
+    for (let i = 0; i < dirtyBatches.length; i++) {
+      const b = dirtyBatches[i], m = b.mesh;
+      b.dirty = false;
       m.count = b.nCam;
       m.visible = b.n > 0;
       if (b.n > 0) {
@@ -366,16 +475,73 @@ export class StaticBatches {
       }
     }
   }
-  // true when the frustum differs from the one the instances were last sorted for (slot 0: camera, 24: shadow)
-  _frMoved(fr, o) {
-    const L = this._frLast || (this._frLast = new Float64Array(48));
-    if (!fr) { if (L[o + 3] === 1e300) return false; L[o + 3] = 1e300; return true; }
-    let moved = false;
-    for (let i = 0; i < 6; i++) {
-      const p = fr.planes[i], k = o + i * 4;
-      if (L[k] !== p.normal.x || L[k + 1] !== p.normal.y || L[k + 2] !== p.normal.z || L[k + 3] !== p.constant) { moved = true; L[k] = p.normal.x; L[k + 1] = p.normal.y; L[k + 2] = p.normal.z; L[k + 3] = p.constant; }
+  _initFrLast() {
+    const L = new Float64Array(48);
+    L[0] = 1e300; L[24] = 1e300; // impossible unit-normal value = uninitialized / null frustum
+    this._shMeta = new Float64Array(4);
+    this._shMeta[3] = -1;
+    return (this._frLast = L);
+  }
+  // true when the camera frustum moved beyond float noise (slot 0..23; only overwrites snapshot when triggered)
+  _camMoved(fr) {
+    const L = this._frLast || this._initFrLast();
+    if (!fr) { if (L[0] === 1e300) return false; L[0] = 1e300; return true; }
+    let moved = L[0] === 1e300;
+    if (!moved) {
+      for (let i = 0; i < 6; i++) {
+        const p = fr.planes[i], n = p.normal, k = i * 4;
+        if (Math.abs(L[k] - n.x) > 1e-7 || Math.abs(L[k + 1] - n.y) > 1e-7 || Math.abs(L[k + 2] - n.z) > 1e-7 || Math.abs(L[k + 3] - p.constant) > 1e-5) { moved = true; break; }
+      }
     }
-    return moved;
+    if (!moved) return false;
+    for (let i = 0; i < 6; i++) {
+      const p = fr.planes[i], n = p.normal, k = i * 4;
+      L[k] = n.x; L[k + 1] = n.y; L[k + 2] = n.z; L[k + 3] = p.constant;
+    }
+    return true;
+  }
+  // true when the shadow frustum shifted by more than SH_TOL world units anywhere in its volume (slot 24..47)
+  _shMoved(fr) {
+    const L = this._frLast || this._initFrLast();
+    const M = this._shMeta;
+    if (!fr) { if (L[24] === 1e300) return false; L[24] = 1e300; M[3] = -1; return true; }
+    let moved = L[24] === 1e300;
+    if (!moved) {
+      const cx = M[0], cy = M[1], cz = M[2], R = M[3];
+      for (let i = 0; i < 6; i++) {
+        const p = fr.planes[i], n = p.normal, k = 24 + i * 4;
+        const dx = n.x - L[k], dy = n.y - L[k + 1], dz = n.z - L[k + 2];
+        const dn = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (R > 0) {
+          const dOld = L[k] * cx + L[k + 1] * cy + L[k + 2] * cz + L[k + 3];
+          const dNew = n.x * cx + n.y * cy + n.z * cz + p.constant;
+          if (Math.abs(dNew - dOld) + dn * R > SH_TOL) { moved = true; break; }
+        } else if (dn > 5e-4 || Math.abs(p.constant - L[k + 3]) > 0.25) {
+          moved = true; break;
+        }
+      }
+    }
+    if (!moved) return false;
+    for (let i = 0; i < 6; i++) {
+      const p = fr.planes[i], n = p.normal, k = 24 + i * 4;
+      L[k] = n.x; L[k + 1] = n.y; L[k + 2] = n.z; L[k + 3] = p.constant;
+    }
+    // compute center and bounding radius for orthographic shadow frustums (3 opposite parallel plane pairs)
+    const pl = fr.planes, n0 = pl[0].normal, n1 = pl[1].normal, n2 = pl[2].normal, n3 = pl[3].normal, n4 = pl[4].normal, n5 = pl[5].normal;
+    if (n0.x * n1.x + n0.y * n1.y + n0.z * n1.z < -0.99 &&
+        n2.x * n3.x + n2.y * n3.y + n2.z * n3.z < -0.99 &&
+        n4.x * n5.x + n4.y * n5.y + n4.z * n5.z < -0.99) {
+      const s0 = (pl[1].constant - pl[0].constant) * 0.5, h0 = (pl[0].constant + pl[1].constant) * 0.5;
+      const s2 = (pl[3].constant - pl[2].constant) * 0.5, h2 = (pl[2].constant + pl[3].constant) * 0.5;
+      const s4 = (pl[5].constant - pl[4].constant) * 0.5, h4 = (pl[4].constant + pl[5].constant) * 0.5;
+      M[0] = s0 * n0.x + s2 * n2.x + s4 * n4.x;
+      M[1] = s0 * n0.y + s2 * n2.y + s4 * n4.y;
+      M[2] = s0 * n0.z + s2 * n2.z + s4 * n4.z;
+      M[3] = Math.sqrt(h0 * h0 + h2 * h2 + h4 * h4) + 20;
+    } else {
+      M[3] = -1;
+    }
+    return true;
   }
   stats() {
     let built = 0, meshes = 0;
@@ -412,6 +578,7 @@ export class StaticBatches {
     for (const b of this.instBatches.values()) { if (b.mesh) { this.scene.remove(b.mesh); b.mesh.dispose(); } }
     this.instBatches.clear();
     for (const mc of this.macros.values()) this.scene.remove(mc.group);
-    this.macros.clear(); this._dirty.clear(); this._instDirty = false;
+    this.macros.clear(); this._dirty.clear(); this._instDirty = false; this._instCheck = false;
+    this._visChunks.length = 0; this._dirtyBatches.length = 0; this._frLast = null; this._shMeta = null;
   }
 }
