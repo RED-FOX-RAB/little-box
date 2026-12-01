@@ -116,11 +116,12 @@ function mergeWorld(list) {
 
 // position-only, indexed twin of a non-indexed geometry for the shadow pass: vertices with the very same position
 // bits are shared, triangles keep their order and winding (those with two identical corners cover nothing and are
-// left out). Cached on the geometry; null when the geometry is not a plain float triangle soup.
+// left out). Cached per geometry; null when the geometry is not a plain float triangle soup.
+const SHADOW_GEO = new WeakMap();
 export function shadowGeo(geo) {
-  const U = geo.userData;
-  if (U.shadowGeo !== undefined) return U.shadowGeo;
-  U.shadowGeo = null;
+  const have = SHADOW_GEO.get(geo);
+  if (have !== undefined) return have;
+  SHADOW_GEO.set(geo, null);
   const P = geo.attributes.position;
   if (geo.index || !P || P.isInterleavedBufferAttribute || P.itemSize !== 3 || !(P.array instanceof Float32Array) || P.count % 3 || geo.morphAttributes.position) return null;
   const f = P.array, n = P.count, u = new Uint32Array(f.buffer, f.byteOffset, n * 3);
@@ -145,7 +146,8 @@ export function shadowGeo(geo) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ou.buffer, 0, nv * 3).slice(), 3));
   g.setIndex(new THREE.BufferAttribute(idx.slice(0, k), 1));
-  return (U.shadowGeo = g);
+  SHADOW_GEO.set(geo, g);
+  return g;
 }
 
 export class StaticBatches {
