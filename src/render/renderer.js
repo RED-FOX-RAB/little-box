@@ -421,12 +421,12 @@ export class Renderer {
     this._fowPrev = null; this._fowPrev32 = null; this._fowAct = null; this._fowInAct = null; this._fowActN = 0; this._fowFogRef = null; this._fowFog32 = null;
     if (this.depthTex) { this.depthTex.dispose(); this.depthTex = null; }
     this.shared.uFow.value = this._blankFow;
-    this.trees = new Map();
+    this.trees = new Map(); this._treeIdx = new Map();
     this._falling = [];
     this.treeMeshes = null;
     this._worldMacro = null;
     this.decor = null; this._decorIdx = null; this._decorMeshes = null; this._decorMeta = null;
-    this.terrain = null; this._terrChunks = null;
+    this.terrain = null; this._terrChunks = null; this._terrNC = 0; this._seat = null;
     this.water = null;
   }
 
