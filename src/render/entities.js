@@ -2312,6 +2312,7 @@ export class EntityView {
       const mg = geos.length ? mergeGeometries(geos, false) : null;
       if (mg) { const m = new THREE.Mesh(mg, mt); m.castShadow = m.receiveShadow = true; m.userData.own = true; U.fur.add(m); U.furM = m; }
       else U.furs.forEach((g, i) => { g.visible = !!(fm & (1 << i)); });   // (merge failed: the plots on their own)
+      if (!v.root.matrixWorldAutoUpdate) U.fur.updateWorldMatrix(true, true);   // (frozen farm: place new furrow mesh in world space)
     }
     let n = 0;
     plots.forEach((q, i) => {
