@@ -5,6 +5,7 @@ import { ico } from '../icons.js';
 import { getInterrupted, markInterrupted, clearInterrupted } from '../net/notice.js';
 import { MP_PREFIX } from '../storage.js';
 import { tr } from '../i18n.js';
+import { withBusy } from './busy.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const safe = (fn, fb) => { try { return fn(); } catch (e) { console.warn(e); return fb; } };
@@ -98,7 +99,7 @@ export function interruptedEntry(ui, box, after) {
     b.querySelector('.mt').textContent = tr('Kesilen maça devam et');
     b.querySelector('.mm').textContent = (save.tick ? Math.floor(save.tick / 1800) + '. dk · ' : '') + (it.host ? tr('sen kurarsın, diğerlerini davet et') : tr('kurucu yeniden açacak'));
     b.title = tr('Güncelleme yüzünden yarıda kalan çok oyunculu maç');
-    b.onclick = () => { safe(() => ui._click()); resumeInterrupted(ui, it, save); };
+    b.onclick = () => { safe(() => ui._click()); withBusy(b, () => resumeInterrupted(ui, it, save)); };   // (the ring, and no second session from a second click)
     after.after(b);
   }).catch(() => {});
 }

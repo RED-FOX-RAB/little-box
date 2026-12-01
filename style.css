@@ -795,6 +795,29 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .su-bigpic .su-rand { font-size: 90px; }
 .su-wait { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(232,194,106,.25); border-top-color: var(--gold); animation: suspin .8s linear infinite; }
 @keyframes suspin { to { transform: rotate(360deg); } }
+/* a button that is working (src/ui/busy.js): it keeps its look and its size, takes no more clicks and shows a small
+   ring in its own text colour */
+.is-busy { pointer-events: none; }
+.mbtn.is-busy, .saveitem.is-busy, .lb-x.is-busy { position: relative; }
+.btn-spin { position: absolute; right: 12px; top: 50%; width: 14px; height: 14px; margin-top: -7px; box-sizing: border-box; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; opacity: .85; pointer-events: none; animation: suspin .7s linear infinite; }
+.mbtn.small > .btn-spin { right: 3px; width: 10px; height: 10px; margin-top: -5px; }
+.mitem.is-busy .mm { visibility: hidden; }
+.lb-x.is-busy { -webkit-text-fill-color: transparent; }
+.lb-x > .btn-spin { right: 50%; width: 10px; height: 10px; margin: -5px -5px 0 0; }
+.saveitem > .btn-spin { position: static; flex: none; align-self: center; margin: 0 4px 0 12px; color: var(--gold); }
+.saveitem.is-busy > .lb-x { display: none; }
+@media (prefers-reduced-motion: reduce) { .btn-spin { animation-duration: 1.6s; } }
+/* the press itself */
+.mbtn:active:not(:disabled) { transform: translateY(1px); }
+.saveitem:active { background: rgba(232,194,106,.16); }
+/* the general chat while its first lines are on the way (src/ui/gchat-ui.js): three small dots in the dim text colour */
+.gc-wait { display: flex; gap: 5px; padding: 14px 6px; }
+.gc-wait i { width: 5px; height: 5px; border-radius: 50%; background: var(--dim); opacity: .3; animation: gcwait 1.1s ease-in-out infinite; }
+.gc-wait i:nth-child(2) { animation-delay: .18s; }
+.gc-wait i:nth-child(3) { animation-delay: .36s; }
+@keyframes gcwait { 0%, 70%, 100% { opacity: .3; } 35% { opacity: 1; } }
+.gc-line.gc-pending { opacity: .55; }
+.gc-pending .gc-name { cursor: default; text-decoration: none; }
 .su-right { display: flex; flex-direction: column; gap: 11px; }
 .su-row { display: flex; flex-direction: column; gap: 6px; }
 .su-row > label { color: var(--dim); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }

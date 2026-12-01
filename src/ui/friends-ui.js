@@ -5,10 +5,12 @@ import { avatarEl, tpText } from './cloud-ui.js';
 import { levelOf } from '../rank.js';
 import { ask } from './ask.js';
 import { tr } from '../i18n.js';
+import { withBusy, busyOn } from './busy.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const safe = (fn, fb) => { try { return fn(); } catch (e) { console.warn(e); return fb; } };
-const btn = (cls, text, fn) => { const b = h('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
+// (a handler that returns a promise puts its button in the working state: src/ui/busy.js)
+const btn = (cls, text, fn) => { const b = h('button', cls, text); b.type = 'button'; b.onclick = (ev) => busyOn(b, fn(ev)); return b; };
 const errText = (e) => (e && e.message) || String(e || tr('Hata'));
 
 // one player row: avatar, name (+ stats), online dot, actions
@@ -60,11 +62,15 @@ export function menuFriends(ui, note) {
       const inv = btn('mbtn small primary', tr('Davet Et'), () => inviteFromMenu(ui, f, say, inv));
       inv.disabled = !onl.has(f.fb);
       inv.title = onl.has(f.fb) ? tr('Bir oda kurar ve {0} oyuncusunu davet eder', f.name) : tr('Şu an çevrimdışı');
-      const rm = btn('lb-x', '✕', async () => {
-        if (!(await ask({ title: tr('Arkadaşı Çıkar'), text: tr('{0} arkadaş listenden çıkarılsın mı?', f.name), ok: tr('Çıkar'), danger: true }))) return;
-        const r = await cloud.removeFriend(f.fb);
-        if (!r.ok) { say(r.error, false); return; }
-        friends = friends.filter((x) => x.fb !== f.fb); friendSet.delete(f.fb); drawMine(); drawAll();
+      const rm = btn('lb-x', '✕', () => {
+        Promise.resolve(ask({ title: tr('Arkadaşı Çıkar'), text: tr('{0} arkadaş listenden çıkarılsın mı?', f.name), ok: tr('Çıkar'), danger: true })).then((yes) => {
+          if (!yes) return;
+          withBusy(rm, async () => {
+            const r = await cloud.removeFriend(f.fb);
+            if (!r.ok) { say(r.error, false); return; }
+            friends = friends.filter((x) => x.fb !== f.fb); friendSet.delete(f.fb); drawMine(); drawAll();
+          });
+        });
       });
       rm.title = tr('Listeden çıkar');
       mine.append(row(f, { online: onl.has(f.fb), actions: [inv, rm] }));
@@ -73,9 +79,8 @@ export function menuFriends(ui, note) {
   const addBtn = (c) => {
     if (friendSet.has(c.fb)) return h('span', 'fr-tag', tr('✔ Arkadaşın'));
     const b = btn('mbtn small', tr('+ Ekle'), async () => {
-      b.disabled = true;
       const r = await cloud.addFriend(c);
-      if (!r.ok) { b.disabled = false; say(r.error, false); return; }
+      if (!r.ok) { say(r.error, false); return; }
       friends.push(c); friendSet.add(c.fb);
       say(tr('{0} arkadaş listene eklendi.', c.name), true);
       refreshOnline(); drawMine(); drawAll(); drawFound();
@@ -89,18 +94,18 @@ export function menuFriends(ui, note) {
     for (const c of players) all.append(row(c, { online: onl.has(c.fb), actions: [addBtn(c)] }));
   };
   const drawFound = () => { found.textContent = ''; if (foundCard) found.append(row(foundCard, { online: onl.has(foundCard.fb), actions: [addBtn(foundCard)] })); };
-  form.onsubmit = async (ev) => {
+  form.onsubmit = (ev) => {
     ev.preventDefault(); safe(() => ui._click());
     const q = inp.value.trim(); if (!q) return;
-    go.disabled = true;
-    try {
-      foundCard = await cloud.findPlayer(q);
-      if (!foundCard) say(tr('"{0}" adında bir oyuncu yok.', q), false);
-      else if (foundCard.fb === cloud.user.uid) { foundCard = null; say(tr('Bu sensin.'), true); }
-      else { say('', true); msg.className = 'mperr hidden'; }
-      drawFound();
-    } catch (e) { say(tr('Aranamadı: {0}', errText(e)), false); }
-    go.disabled = false;
+    withBusy(go, async () => {
+      try {
+        foundCard = await cloud.findPlayer(q);
+        if (!foundCard) say(tr('"{0}" adında bir oyuncu yok.', q), false);
+        else if (foundCard.fb === cloud.user.uid) { foundCard = null; say(tr('Bu sensin.'), true); }
+        else { say('', true); msg.className = 'mperr hidden'; }
+        drawFound();
+      } catch (e) { say(tr('Aranamadı: {0}', errText(e)), false); }
+    });
   };
   const refreshOnline = async () => {
     try { onl = await cloud.online([...new Set([...friends, ...players].map((c) => c.fb))]); } catch (e) { onl = new Set(); }
@@ -123,7 +128,7 @@ export function menuFriends(ui, note) {
 // "Davet Et" on the friends screen: open a room, invite the friend, show the lobby
 async function inviteFromMenu(ui, f, say, b) {
   safe(() => ui._click());
-  b.disabled = true; say(tr('Oda kuruluyor...'), true);
+  say(tr('Oda kuruluyor...'), true);   // (the button shows its ring meanwhile: the btn factory)
   try {
     const s = await ui._mpSession();
     await s.host();
@@ -131,7 +136,7 @@ async function inviteFromMenu(ui, f, say, b) {
     const r = await ui.app.cloud.invite(f.fb, s.state.code);
     safe(() => ui.toast(r.online ? '✉ ' + tr('{0} davet edildi.', f.name) : tr('{0} şu an çevrimdışı.', f.name), r.online ? 'good' : 'warn'));
     safe(() => ui._lobbyNote?.(r.online ? tr('{0} davet edildi; kabul edince lobiye girer.', f.name) : tr('{0} şu an çevrimdışı.', f.name)));
-  } catch (e) { say(tr('Davet edilemedi: {0}', errText(e)), false); b.disabled = false; }
+  } catch (e) { say(tr('Davet edilemedi: {0}', errText(e)), false); }
 }
 
 // ---------- the lobby's invite panel ----------
@@ -171,8 +176,7 @@ export function lobbyInvites(ui, session) {
         safe(() => ui._click());
         const code = session.state && session.state.code;
         if (!code) return;
-        b.disabled = true;
-        try { const r = await cloud.invite(f.fb, code); sent.set(f.fb, Date.now()); b.textContent = r.online ? tr('Davet gitti ✔') : tr('Çevrimdışı'); } catch (e) { b.textContent = tr('Gönderilemedi'); b.disabled = false; }
+        try { const r = await cloud.invite(f.fb, code); sent.set(f.fb, Date.now()); b.textContent = r.online ? tr('Davet gitti ✔') : tr('Çevrimdışı'); b.disabled = true; } catch (e) { b.textContent = tr('Gönderilemedi'); }
       });
       if (sent.has(f.fb) && Date.now() - sent.get(f.fb) < 15000) b.disabled = true;
       chip.append(b);
@@ -221,13 +225,13 @@ export function showInvite(ui, m) {
       safe(() => app.toMenu());
     }
     if (ui.lobbySession) { safe(() => ui.lobbySession.close()); ui.lobbySession = null; }
-    yes.disabled = true; yes.textContent = tr('Katılınıyor...');
+    yes.textContent = tr('Katılınıyor...');
     try {
       const s = await ui._mpSession();
       await s.join(m.code);
       close();
       ui.showLobby(s);
-    } catch (e) { yes.disabled = false; yes.textContent = tr('Katıl'); t.append(h('small', 'mperr', tr('Katılınamadı: {0}', errText(e)))); }
+    } catch (e) { yes.textContent = tr('Katıl'); t.append(h('small', 'mperr', tr('Katılınamadı: {0}', errText(e)))); }
   });
   const no = btn('mbtn small', tr('Reddet'), () => { safe(() => ui._click()); close(); });
   acts.append(yes, no);

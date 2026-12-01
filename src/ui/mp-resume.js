@@ -5,6 +5,7 @@ import { withMention } from './mention.js';
 import { saveBadge, saveBadgeTitle, confirmDeleteSave } from './cloud-ui.js';
 import { ask } from './ask.js';
 import { tr, loc, pn } from '../i18n.js';
+import { withBusy, showBusy, isBusy } from './busy.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -36,21 +37,22 @@ export function menuResume(ui, errText) {
       del.onclick = async (ev) => {
         ev.stopPropagation();
         const c = await confirmDeleteSave(s); if (!c) return;
-        Promise.resolve(safe(() => app.deleteSave(s.key, c))).then((r) => menuResume(ui, r && r.ok === false ? r.error : ''));
+        withBusy(del, () => Promise.resolve(safe(() => app.deleteSave(s.key, c))).then((r) => menuResume(ui, r && r.ok === false ? r.error : '')));
       };
       d.append(del);
-      d.onclick = async () => {
+      d.onclick = () => {
         if (busy) return; busy = true; safe(() => ui._click());
         err.classList.add('hidden');
-        d.style.opacity = '0.6';
-        if (s.cloud === 'only' || s.cloud === 'newer') d.lastChild.previousSibling.textContent = tr('☁ İndiriliyor...');
-        try {
-          const rec = await app.getSave(s.key);
-          if (!rec || !rec.data) throw new Error(tr('Kayıt okunamadı.'));
-          const sess = await ui._mpSession();
-          await sess.hostResume(rec);
-          showResumeLobby(ui, sess);
-        } catch (e) { fail(e); d.style.opacity = ''; busy = false; }
+        if (s.cloud === 'only' || s.cloud === 'newer') d.children[1].textContent = tr('☁ İndiriliyor...');
+        withBusy(d, async () => {
+          try {
+            const rec = await app.getSave(s.key);
+            if (!rec || !rec.data) throw new Error(tr('Kayıt okunamadı.'));
+            const sess = await ui._mpSession();
+            await sess.hostResume(rec);
+            showResumeLobby(ui, sess);
+          } catch (e) { fail(e); busy = false; }
+        });
       };
       list.append(d);
     }
@@ -147,10 +149,12 @@ export function showResumeLobby(ui, session) {
     let whyStart = '';
     if (host) {
       const c = safe(() => session.canStart(), { ok: false, reason: '' });
-      const sb = el('button', 'mbtn small primary', tr('Devam Et')); sb.disabled = !c.ok || !!loading;
+      const sb = el('button', 'mbtn small primary', tr('Devam Et')); sb.disabled = !c.ok;
+      if (loading) showBusy(sb);   // (the save is on its way to the others: the ring instead of a faded button)
       sb.title = c.ok ? tr('Kayıt diğer oyunculara gönderilir ve maç kaldığı yerden sürer') : (c.reason || '');
       if (!c.ok && c.reason) whyStart = c.reason;
       sb.onclick = async () => {
+        if (isBusy(sb)) return;
         // starting while a player of the save is still missing is usually a mistake: ask first
         const missing = slots.filter((s) => s.kind === 'human' && !s.peer && s.mode !== 'ai').map((s) => s.name);
         if (missing.length && !(await ask({ title: tr('Eksik Oyuncu'), text: tr('{0} henüz gelmedi. Onsuz devam edilsin mi?\nYeri boş kalır; sonra katılamaz.', missing.join(', ')), ok: tr('Devam Et') }))) return;

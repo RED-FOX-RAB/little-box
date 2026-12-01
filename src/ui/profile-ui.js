@@ -10,6 +10,7 @@ import { levelOf } from '../rank.js';
 import { ask } from './ask.js';
 import { RES_ICONS, keepIcons } from '../icons.js';
 import { tr, loc, pn } from '../i18n.js';
+import { withBusy } from './busy.js';
 
 const MAP_TR = { random: tr('Rastgele'), river: tr('Nehir Vadisi'), continent: tr('Kıta'), highlands: tr('Yaylalar'), plains: tr('Ovalar'), inlandsea: tr('İç Deniz'), islands: tr('Adalar') };
 const SIZE_TR = { 96: tr('Eski Küçük'), 128: tr('Eski Orta'), 160: tr('Eski Büyük'), 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') };
@@ -94,16 +95,13 @@ export function menuProfile(ui, note, bad) {
     }));
   };
 
-  let renaming = false;
-  const rename = async () => {
-    if (renaming) return;
+  const rename = () => withBusy(sv, async () => {
     if (P.checkName(inp.value).name === app.getProfile().name) { say(tr('Ad değişmedi.'), true); return; }
-    renaming = true; sv.disabled = true; say(tr('Ad kontrol ediliyor...'), true);
+    say(tr('Ad kontrol ediliyor...'), true);
     const r = await cloud.rename(inp.value);
-    renaming = false; sv.disabled = false;
     if (!r.ok) { say(r.error, false); safe(() => ui._error()); return; }
     inp.value = r.profile.name; say(tr('Ad kaydedildi: {0}', r.profile.name), true);
-  };
+  });
   form.onsubmit = (ev) => { ev.preventDefault(); safe(() => ui._click()); rename(); };
   inp.onkeydown = (ev) => ev.stopPropagation();   // the game's hotkeys must not see the typing (Enter submits the form)
 

@@ -4,6 +4,7 @@
 import { UNITS, BUILDINGS } from '../data.js';
 import { TUT_CFG, SPEAKER } from '../sim/tutorial.js';
 import { tr } from '../i18n.js';
+import { withBusy } from './busy.js';
 
 const CAT_NAMES = { eco: tr('İnşa: Ekonomi'), mil: tr('İnşa: Askeri'), def: tr('İnşa: Savunma') };
 const STANCE_NAMES = { aggressive: tr('Saldırgan'), defensive: tr('Savunma'), hold: tr('Mevzi Koru') };
@@ -165,13 +166,13 @@ export class TutorialUI {
     m.append(mk('h1', won ? 'win' : 'lose', won ? tr('ZAFER') : tr('YENİLGİ')));
     const d = mk('div', null, won ? tr('Öğretici tamamlandı! Artık gerçek bir maça hazırsın. · Süre: {0}', fmtTime(this.game.time || 0)) : tr('Şehir Merkezin düştü. Bilge Ayaz seni bekliyor: yeniden dene.'));
     d.style.color = 'var(--dim)'; m.append(d);
-    const btn = (t, fn, cls = '') => { const b = mk('button', 'mbtn small ' + cls, t); b.onclick = () => { ui._click?.(); fn(); }; m.append(b); };
+    const btn = (t, fn, cls = '') => { const b = mk('button', 'mbtn small ' + cls, t); b.onclick = () => { ui._click?.(); fn(b); }; m.append(b); };
     const toMenu = () => { ui._closeModal(true); try { this.app.toMenu?.(); } catch (err) { /* ignore */ } ui.showMenu(); };
     if (won) {
       btn(tr('Ana Menü'), toMenu, 'primary');
       btn(tr('Yeni Oyun Kur'), () => { toMenu(); try { ui._menuSetup(); } catch (err) { /* ignore */ } });
     } else {
-      btn(tr('Yeniden Başla'), () => { ui._closeModal(true); this.app.newGame({ ...TUT_CFG }); }, 'primary');
+      btn(tr('Yeniden Başla'), (b) => withBusy(b, () => { ui._closeModal(true); this.app.newGame({ ...TUT_CFG }); }, { paint: true }), 'primary');
       btn(tr('Ana Menü'), toMenu);
     }
     return m;
