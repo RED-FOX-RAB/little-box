@@ -26,6 +26,7 @@ export function createNotice(opts = {}) {
     seenAt: 0,         // last time a notice was active (local clock)
     down: false,       // the last poll failed
     lastPoll: -1e15,
+    lastOk: -1e15,     // last time the server answered
   };
   const subs = new Set(), dueSubs = new Set(), fired = new Set();
   let timer = null, started = false, inflight = null, readyRes = null;
@@ -49,7 +50,7 @@ export function createNotice(opts = {}) {
       let ok = false;
       try {
         const r = await fetchFn(url, { cache: 'no-store' });
-        if (r && r.ok) { apply(await r.json()); ok = true; }
+        if (r && r.ok) { apply(await r.json()); ok = true; st.lastOk = now(); }
       } catch (e) { ok = false; }
       st.down = !ok;
       if (ok && readyRes) { readyRes(st.base); readyRes = null; }
@@ -85,6 +86,9 @@ export function createNotice(opts = {}) {
     get notice() { return st.notice; },
     get down() { return st.down; },
     status, stale, check, poll,
+    // the last answer is recent enough to trust without asking again (the loop asks every 20 s; a click on
+    // Oda Kur / Katıl uses it instead of waiting for one more /mp/notice)
+    fresh(ms = pollMs + 10000) { return !st.down && now() - st.lastOk <= ms; },
     remaining() { return st.notice ? Math.max(0, st.notice.at - now()) : 0; },
     // the baseline build id; waits for the first answer (at most `ms`), null when the server never answered
     async baseVer(ms = 3000) {
