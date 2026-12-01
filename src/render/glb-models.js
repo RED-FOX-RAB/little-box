@@ -303,10 +303,7 @@ function queueWarm(key, r) {
 }
 // a new game starts (its players' colours): the last game's colour copies are let go, its buildings make their own
 export function glbWarmColors(cols) {
-  for (let i = WARM_Q.length - 1; i >= 0; i--) {
-    const it = WARM_Q[i];
-    if (it.col != null) { WARMED.delete(it.key + '|' + it.col); WARM_Q.splice(i, 1); }
-  }
+  for (let i = WARM_Q.length - 1; i >= 0; i--) if (WARM_Q[i].col != null) WARM_Q.splice(i, 1);
   for (const [k, c] of COPIES) {
     c.retired = true;
     if (!c.freed) { c.cv.width = c.cv.height = 0; c.freed = true; }
@@ -317,7 +314,7 @@ export function glbWarmColors(cols) {
     const m = c.mat;
     m.onBeforeRender = () => {
       delete m.onBeforeRender; c.retired = false;
-      if (c.freed) { fillCopy(c); c.tex.needsUpdate = true; }
+      if (c.freed) fillCopy(c);
       if (!MATS.has(k)) { MATS.set(k, m); COPIES.set(k, c); }
     };
   }
