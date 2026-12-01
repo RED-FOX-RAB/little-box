@@ -1987,12 +1987,13 @@ export class EntityView {
     this._cb = new Map();   // carried load material -> instanced batch (villagers' bundles)
     this._pb = new Map();   // projectile type -> instanced batch
     this._fb = new Map();   // fish shoal parts: one instanced batch per (geometry, material, shadow)
-    this._batchMaps = [this._ib, this._rb, this._shb, this._cb, this._pb, this._fb];
     this._consCtx = { fx: null, color: 0, time: 0 };
     this._hpB = new IBatch(scene, HPQ, HPQM, 20, false, false, true);
     this._hpF = new IBatch(scene, HPQ, HPQM, 21, false, false, true);
     this._hpB.keep = this._hpF.keep = true;   // fixed batches: never idle-dispose (nothing would recreate them)
     this._shb = new Map();  // pasture sheep parts: one instanced batch per (geometry, material) for every pasture
+    // (after _shb: built before it, the sheep entry was undefined and every frame's flush threw)
+    this._batchMaps = [this._ib, this._rb, this._shb, this._cb, this._pb, this._fb];
     this._bChunks = new Map();   // spatial macro-chunks (64x64) for direct-rendered (unbatched) building roots
     this._sb = new StaticBatches(scene, (v) => { v.sleep = false; this._syncRoot(v); });   // finished, static-looking buildings merged/instanced per chunk (static-batch.js)
     this.batching = true;   // debug A/B switch (false: every building and sheep drawn on its own, as before)
@@ -2191,6 +2192,9 @@ export class EntityView {
     v.sleep = false;
     v.age = age == null ? this._age(e.owner) : age;
     v.glbv = glbVersion();
+    // (era files load lazily since the perf work: a wall can be drawn with its segments in and its posts still
+    // coming) drawn before its era finished loading: drawn again when more of that era arrives
+    v._glbPart = !eraSettled(v.age);
     if (glbPlanned(e.type, v.age)) loadEra(v.age);   // (no-op once that era's files are on their way)
     // the model is built at its design size and scaled to the footprint (data.js BUILDING_SIZES)
     const bs = (BUILDINGS[e.type] && BUILDINGS[e.type].baseSize) || e.size || 1;
@@ -2428,7 +2432,7 @@ export class EntityView {
     // the building keeps its old model until that era's files are in (or failed)
     if (age !== v.age) { if (glbPlanned(e.type, age) && !hasGlb(glbKey(e.type), age) && !eraSettled(age)) loadEra(age); else this._buildBuildingMesh(v, e, age); }
     // a generated model finished loading after this building was drawn: swap it in (quietly, no finish bounce)
-    else if (v.glbv !== glbVersion() && !v.root.userData.glb && (hasGlb(glbKey(e.type), age) || (e.type === 'dock' && hasSea(dockFile(age))))) { v.quiet = true; this._buildBuildingMesh(v, e, age); }
+    else if (v.glbv !== glbVersion() && (!v.root.userData.glb || v._glbPart) && (hasGlb(glbKey(e.type), age) || (e.type === 'dock' && hasSea(dockFile(age))))) { v.quiet = true; this._buildBuildingMesh(v, e, age); }
     const root = v.root, U = root.userData;
     if (v.pop > 0) this._pop(v, dt);
     if (root.position.x !== e.x || root.position.y !== y || root.position.z !== e.z) {
@@ -2931,7 +2935,7 @@ export class EntityView {
               v._rev === rev && v._spec === spec && v._meId === meId &&
               e.sv === v._sv && e.revT === v._revT && !(e.revT !== undefined && gt - e.revT < 4.5) &&
               (v._fogd || age === v.age) &&
-              (v._hasGlb || v.glbv === curGlbV) &&
+              ((v._hasGlb && !v._glbPart) || v.glbv === curGlbV) &&
               (!v._isFarm || this._farmSame(v, e)) &&   // (a plot grew, was sown or cut, or the crop model arrived: redraw)
               (!hasSel || !this.selected.has(e.id)) &&
               v._batching === batchOn
