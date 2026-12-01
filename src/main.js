@@ -22,6 +22,7 @@ const MENU_DRAFT = !!menuDraftReady;   // a main menu draft (?menu2 / ?menu3) is
 const STEP = 1 / 30;
 const AUTOSAVE_EVERY = 90;
 const MP_AUTOSAVE_TICKS = 5 * 60 * 30;
+const CATCHUP_MS = 12;   // multiplayer: sim time per frame after which no further catch-up tick starts (NetSession.advance)
 const SAVE_WARM_TICKS = 4 * 30;   // the save text of the resources is prepared during the last 4 s before an autosave
 const ABANDON_MIN_S = 30;                 // a game left before the end is recorded as 'abandoned' only after 30 game seconds
 // update notices from the server (GET /mp/notice every 20 s, src/net/notice.js): started at once, so the first build id
@@ -711,7 +712,7 @@ function frame(now) {
     if (game) {
       if (app.net && game.mp) {
         // lockstep: the session runs the due ticks (and catches up up to 6 ticks per frame)
-        app.net.advance(game, rawDt);
+        app.net.advance(game, rawDt, CATCHUP_MS);
         mpAutosave(game);
       } else if (!app.paused && !game.over) {
         acc += dt;
