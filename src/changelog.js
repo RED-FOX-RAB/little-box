@@ -1,11 +1,15 @@
 // Aevum - the update log players see in the main menu ("Güncellemeler"), newest first. Add an entry with every
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
+// thanks: GitHub user names of the people whose pull requests came with this release (owner 2026-12-02), shown as
+// "Katkıda bulunanlar" with a link to their GitHub profile.
 export const CHANGELOG = [
   {
     v: '0.9.19', date: '2026-12-01', title: 'Balıkçı Gemileri',
     items: [
       'Bir balık sürüsünde en fazla 3 balıkçı gemisi yan yana çalışıyor; fazlası yakındaki başka bir sürüye gidiyor, yoksa biraz daha uzaktan balık tutuyor. Kalabalık sürülerde gemiler artık takılı kalmıyor.',
+      'Çok oyunculu odalarda bağlantısı bir anlığına kopan oyuncunun yerini, özellikle oda sahibinin yerini, başka bir hesap alamıyor.',
     ],
+    thanks: ['atss0'],
   },
   {
     v: '0.9.18', date: '2026-12-01', title: 'Akıcılık ve Hız',

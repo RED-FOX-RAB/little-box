@@ -280,6 +280,8 @@ html.theme3 {
 .theme3 .up-new { padding: 2px 9px; background: var(--t3-gold-bg); color: var(--t3-gold-ink); font-weight: 800; }
 .theme3 .up-items { margin-top: 9px; font-size: 14px; color: #d9d2c0; }
 .theme3 .up-items li::marker { color: var(--gold2); }
+.theme3 .up-thanks { color: var(--muted); }
+.theme3 .up-thanks a { color: var(--gold2); }
 
 /* ---------- İstatistikler (the box also gets the HUD rule ".stats { display: flex; flex-wrap: wrap }") ---------- */
 .theme3 .menu-box.stats { display: flex; flex-flow: column nowrap; gap: 0; width: min(860px, 96vw); padding: 26px 30px 28px; overflow: hidden; }

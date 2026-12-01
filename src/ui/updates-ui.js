@@ -29,6 +29,17 @@ export function menuUpdates(ui) {
     const ul = h('ul', 'up-items');
     for (const t of r.items) ul.append(h('li', '', tr(t)));
     sec.append(head, ul);
+    // the people whose GitHub pull requests came with this release, linked to their profiles
+    const names = (r.thanks || []).filter((n) => /^[A-Za-z0-9-]{1,39}$/.test(n));
+    if (names.length) {
+      const th = h('div', 'up-thanks', tr('Katkıda bulunanlar:') + ' ');
+      names.forEach((n, k) => {
+        const a = h('a', '', n); a.href = 'https://github.com/' + n; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        if (k) th.append(', ');
+        th.append(a);
+      });
+      sec.append(th);
+    }
     list.append(sec);
   });
   box.append(list);

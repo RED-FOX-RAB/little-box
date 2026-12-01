@@ -547,6 +547,8 @@ export default {
   'Oyuna ne zaman ne geldi. Bir hata ya da önerin varsa oyun içi sohbete @claude yazman yeter.': 'What came to the game and when. If you have a bug or a suggestion, just write @claude in the in-game chat.',
   'Sürüm {0}': 'Version {0}',
   'En yeni': 'Latest',
+  'Katkıda bulunanlar:': 'Contributors:',
+  'Çok oyunculu odalarda bağlantısı bir anlığına kopan oyuncunun yerini, özellikle oda sahibinin yerini, başka bir hesap alamıyor.': 'In multiplayer rooms another account can no longer take the place of a player whose connection dropped for a moment, above all the host.',
   'Ocak': 'January',
   'Şubat': 'February',
   'Mart': 'March',

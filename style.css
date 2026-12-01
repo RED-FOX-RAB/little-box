@@ -772,6 +772,9 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .up-badge { margin-left: 8px; vertical-align: 2px; }
 .up-items { margin: 8px 0 0; padding-left: 20px; color: #cfd6e2; font-size: 13.5px; line-height: 1.55; }
 .up-items li { margin: 3px 0; }
+.up-thanks { margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
+.up-thanks a { color: #e8c26a; text-decoration: none; }
+.up-thanks a:hover { text-decoration: underline; }
 /* ---- "Yeni Oyun" (ui.js _menuSetup): map cards with pictures on the left, fixed rows of settings on the right ---- */
 .menu-box.setup { width: min(1080px, 96vw); text-align: left; padding: 22px 28px 20px; background: rgba(12,15,22,.94); }
 .menu-box.setup > h2 { text-align: center; }
