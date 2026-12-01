@@ -2450,13 +2450,28 @@ export class UI {
     // refuses joiners with another one (src/net/session.js)
     const notice = this.app.notice;
     if (notice) await notice.baseVer(3000);
-    if (notice && (notice.stale() || (await notice.poll(), notice.stale()))) throw new Error(STALE_TEXT);
+    if (notice && notice.stale()) throw new Error(STALE_TEXT);
+    // the poller's last answer (it asks every 20 s) is used as it is; only when that is old (the tab slept, the
+    // server did not answer) is it asked again, alongside the session setup and for 3 s at most
+    const verP = notice && !(typeof notice.fresh === 'function' && notice.fresh())
+      ? Promise.race([Promise.resolve(notice.poll()).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]) : null;
     const ver = notice ? notice.base : null;
     const { NetSession } = await import('../net/session.js');
-    return NetSession.create('auto', { name: t.ident.name, uid: t.ident.uid, ident: t.ident, ver, ticket: (fresh) => cloud.relayTicket(fresh).then((x) => x.ticket) });
+    const s = await NetSession.create('auto', { name: t.ident.name, uid: t.ident.uid, ident: t.ident, ver, ticket: (fresh) => cloud.relayTicket(fresh).then((x) => x.ticket) });
+    if (verP) { await verP; if (notice.stale()) { safe(() => s.close()); throw new Error(STALE_TEXT); } }
+    return s;
+  }
+  // the multiplayer menu is on screen: get ready in the background (the relay ticket, which transport reaches the
+  // relay), so Oda Kur / Katıl do not wait for it after the click
+  _mpWarm() {
+    const cloud = this.app.cloud;
+    if (!cloud || !cloud.loggedIn) return;
+    safe(() => { Promise.resolve(cloud.relayTicket()).catch(() => {}); });
+    import('../net/session.js').then((m) => m.NetSession.prewarm()).catch(() => {});
   }
   _menuMulti(errText) {
     if (!this._signedIn()) { this._menuMain(); return; }
+    this._mpWarm();
     const box = this._menuBox(tr('<h2>Çok Oyunculu</h2><div class="mpnote">Bir oda kur, sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer. Aynı takımda ya da karşı takımlarda oynayın, yapay zekâ rakipleri istediğin takıma ekle.</div>'));
     const p = safe(() => this.app.getProfile(), null);
     const who = el('div', 'mp-who');

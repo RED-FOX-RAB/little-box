@@ -600,7 +600,8 @@ async function checkResumeSave(data, at) {
   try { h = Game.deserialize(structuredClone(data), { me: 0 }).hash() >>> 0; } catch (err) { console.warn('[resume check]', err); return tr('Kurucunun gönderdiği kayıt açılamadı.'); }
   return h === (rec.hash >>> 0) ? null : tr('Kurucunun gönderdiği kayıt, bu maçın sendeki kaydıyla aynı değil.');
 }
-import('./net/session.js').then(m => { m.NetSession.checkResume = checkResumeSave; }).catch(err => console.warn('[resume check]', err));
+// (prefetch: the transport modules too, so the first Oda Kur / Katıl does not wait for them)
+import('./net/session.js').then(m => { m.NetSession.checkResume = checkResumeSave; m.NetSession.prefetch(); }).catch(err => console.warn('[resume check]', err));
 
 function mpAutosave(game) {
   const s = app.net;
