@@ -2003,17 +2003,42 @@ export class UI {
       }
       cx.putImageData(img, 0, 0);
       this.mmTerrain = c;
-      this.mmFog = document.createElement('canvas'); this.mmFog.width = N; this.mmFog.height = N; this.mmFogVer = -1; this._mmFogImg = null;
+      this.mmFog = document.createElement('canvas'); this.mmFog.width = N; this.mmFog.height = N; this.mmFogVer = -1; this._mmFogImg = null; this._mmFogRef = null; this._mmPrev32 = null;
     }
     if (g.fog && this.mmFogVer !== g.fogVersion) {
       this.mmFogVer = g.fogVersion;
       // (speed 2026-11-15: one pixel buffer kept for the game, only changed cells rewritten; it was a fresh 4*N*N
       //  buffer four times a second)
-      const fx = this.mmFog.getContext('2d');
-      if (!this._mmFogImg || this._mmFogImg.width !== N) { this._mmFogImg = fx.createImageData(N, N); this._mmFogPrev = new Uint8Array(N * N).fill(255); }
+      const fx = this.mmFog.getContext('2d'), NN = N * N;
+      if (!this._mmFogImg || this._mmFogImg.width !== N) {
+        this._mmFogImg = fx.createImageData(N, N);
+        this._mmFogPrev = new Uint8Array(NN).fill(255);
+        this._mmPrev32 = new Uint32Array(this._mmFogPrev.buffer, 0, NN >> 2);
+        this._mmFogRef = null;
+      }
       const img = this._mmFogImg, d = img.data, prev = this._mmFogPrev, fog = g.fog;
-      for (let i = 0; i < N * N; i++) { const f = fog[i]; if (f === prev[i]) continue; prev[i] = f; d[i * 4 + 3] = f === 0 ? 255 : f === 1 ? 120 : 0; }
-      fx.putImageData(img, 0, 0);
+      if (fog !== this._mmFogRef) {
+        this._mmFogRef = fog;
+        this._mmFog32 = (fog.byteOffset & 3) === 0 && fog.length === NN ? new Uint32Array(fog.buffer, fog.byteOffset, NN >> 2) : null;
+      }
+      const f32 = this._mmFog32, p32 = this._mmPrev32;
+      let dirty = false;
+      if (f32 && p32) {
+        for (let w = 0, wn = f32.length; w < wn; w++) {
+          if (f32[w] === p32[w]) continue;
+          const base = w << 2;
+          for (let j = 0; j < 4; j++) {
+            const i = base + j, f = fog[i];
+            if (f !== prev[i]) { prev[i] = f; d[i * 4 + 3] = f === 0 ? 255 : f === 1 ? 120 : 0; dirty = true; }
+          }
+        }
+        for (let i = f32.length << 2; i < NN; i++) {
+          const f = fog[i]; if (f !== prev[i]) { prev[i] = f; d[i * 4 + 3] = f === 0 ? 255 : f === 1 ? 120 : 0; dirty = true; }
+        }
+      } else {
+        for (let i = 0; i < NN; i++) { const f = fog[i]; if (f === prev[i]) continue; prev[i] = f; d[i * 4 + 3] = f === 0 ? 255 : f === 1 ? 120 : 0; dirty = true; }
+      }
+      if (dirty) fx.putImageData(img, 0, 0);
     }
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.mmTerrain, 0, 0, MM, MM);

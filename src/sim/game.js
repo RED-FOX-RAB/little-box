@@ -3258,9 +3258,33 @@ export class Game {
     }
     const meP = this.players[this.me];
     const mine = tv.get(this.teamOf(this.me));
-    if (this.reveal || (meP && meP.spectator)) fog.fill(2); // view only: spectators (lobby, defeated or finished) see everything live
-    else if (mine) fog.set(mine);
-    this.fogVersion++;
+    let f32 = this._fog32;
+    if (!f32 || f32.buffer !== fog.buffer || f32.length !== (NN >> 2)) {
+      f32 = (fog.byteOffset & 3) === 0 ? new Uint32Array(fog.buffer, fog.byteOffset, NN >> 2) : null;
+      this._fog32 = f32;
+    }
+    let changed = false;
+    if (this.reveal || (meP && meP.spectator)) {   // view only: spectators (lobby, defeated or finished) see everything live
+      if (f32) {
+        for (let w = 0, wn = f32.length; w < wn; w++) if (f32[w] !== 0x02020202) { f32[w] = 0x02020202; changed = true; }
+        for (let i = f32.length << 2; i < NN; i++) if (fog[i] !== 2) { fog[i] = 2; changed = true; }
+      } else {
+        for (let i = 0; i < NN; i++) if (fog[i] !== 2) { fog[i] = 2; changed = true; }
+      }
+    } else if (mine) {
+      let m32 = null;
+      if (f32 && (mine.byteOffset & 3) === 0 && mine.length === NN) {
+        if (mine !== this._mineRef) { this._mineRef = mine; this._mine32 = new Uint32Array(mine.buffer, mine.byteOffset, NN >> 2); }
+        m32 = this._mine32;
+      }
+      if (m32) {
+        for (let w = 0, wn = f32.length; w < wn; w++) { const v = m32[w]; if (f32[w] !== v) { f32[w] = v; changed = true; } }
+        for (let i = f32.length << 2; i < NN; i++) { const v = mine[i]; if (fog[i] !== v) { fog[i] = v; changed = true; } }
+      } else {
+        for (let i = 0; i < NN; i++) { const v = mine[i]; if (fog[i] !== v) { fog[i] = v; changed = true; } }
+      }
+    }
+    if (changed || this.fogVersion === 0) this.fogVersion++;
   }
   // how many of a player's buildings that train units still stand (started foundations count)
   prodLeft(pid) {
