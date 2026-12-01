@@ -120,6 +120,49 @@ function cleanLobby(st) {
 function randCode() { let s = ''; for (let i = 0; i < 5; i++) s += CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]; return s; }
 const jsonLen = o => JSON.stringify(o).length;
 
+// Which node transport reaches the relay from this page: 'ws' | 'sse' | 'poll' | null (none: the room service is tried).
+// The probes (a throwaway WebSocket, then /mp/ping and an SSE stream) are asked once and remembered, and
+// NetSession.prewarm() asks them in the background when the multiplayer menu opens: Oda Kur / Katıl then go straight
+// to the real socket (they used to wait ~3 round trips for the probe, up to ~14 s where WebSockets do not pass).
+const AUTO_KEEP_MS = 10 * 60 * 1000;   // an answer is used this long
+const AUTO_AGE_MS = 60 * 1000;         // an older one is asked again in the background (the network may have changed)
+let _auto = null, _autoP = null;       // {kind, at} | the probe under way
+async function probeAuto() {
+  const loc = typeof location !== 'undefined' ? location : null;
+  if (!loc || !/^https?:/.test(loc.protocol)) return null;
+  // WebSocket first (one hop each way, the smoothest lockstep; 5 s timeout + 1 retry for distant relays);
+  // if WebSocket does not pass, probe SSE before falling back to HTTP long-polling
+  if (await import('./transport-ws.js').then(m => m.wsProbe('', 5000)).catch(() => false)) return 'ws';
+  const h = loc.hostname || '';
+  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(h) || h.endsWith('.local')) return 'sse';
+  let ok = false;
+  try {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const to = setTimeout(() => ctl && ctl.abort(), 3000);
+    const r = await fetch('/mp/ping', { cache: 'no-store', signal: ctl && ctl.signal });
+    clearTimeout(to);
+    ok = r.ok && (await r.text()).includes('aevum');
+  } catch { ok = false; }
+  if (!ok) return null;
+  return (await import('./transport-sse.js').then(m => m.sseProbe('', 3500)).catch(() => false)) ? 'sse' : 'poll';
+}
+function askAuto() {
+  if (!_autoP) _autoP = probeAuto().then((kind) => { _auto = kind ? { kind, at: Date.now() } : null; return kind; }).finally(() => { _autoP = null; });
+  return _autoP;
+}
+function autoKind() {
+  const age = _auto ? Date.now() - _auto.at : Infinity;
+  if (!(age < AUTO_KEEP_MS)) return askAuto();
+  // (a page that fell back to SSE / polling moves up to WebSocket once it passes again)
+  if (_auto.kind !== 'ws' && age > AUTO_AGE_MS) askAuto().catch(() => {});
+  return Promise.resolve(_auto.kind);
+}
+// the real connection answered (the remembered answer holds) / did not (the next try asks the probes again)
+function autoResult(t, ok) {
+  if (!_auto || !t || t.kind !== _auto.kind) return;
+  if (ok) _auto.at = Date.now(); else _auto = null;
+}
+
 export class NetSession {
   constructor(transport, opts = {}) {
     this.t = transport;
@@ -182,31 +225,25 @@ export class NetSession {
     else if (kind === 'poll') transport = await poll();
     else if (kind === 'ws') transport = await ws();
     else if (kind === 'room') transport = await tryRoom();
-    // WebSocket first (one hop each way, the smoothest lockstep; 5 s timeout + 1 retry for distant relays);
-    // if WebSocket does not pass, probe SSE before falling back to HTTP long-polling
-    else if (typeof location !== 'undefined' && /^https?:/.test(location.protocol) && await import('./transport-ws.js').then(m => m.wsProbe('', 5000)).catch(() => false)) transport = await ws();
     else {
-      const loc = typeof location !== 'undefined' ? location : null;
-      const h = loc ? loc.hostname : '';
-      const lan = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(h) || h.endsWith('.local');
-      let ok = lan;
-      if (!ok && loc && /^https?:/.test(loc.protocol)) {
-        try {
-          const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const to = setTimeout(() => ctl && ctl.abort(), 3000);
-          const r = await fetch('/mp/ping', { cache: 'no-store', signal: ctl && ctl.signal });
-          clearTimeout(to);
-          ok = r.ok && (await r.text()).includes('aevum');
-        } catch { ok = false; }
-      }
-      if (lan) transport = await sse();
-      else if (ok) {
-        const sseOk = await import('./transport-sse.js').then(m => m.sseProbe('', 3500)).catch(() => false);
-        transport = sseOk ? await sse() : await poll();
-      } else transport = await tryRoom();
+      // (the remembered answer of the probes: autoKind above)
+      const k = await autoKind();
+      transport = k === 'ws' ? await ws() : k === 'sse' ? await sse() : k === 'poll' ? await poll() : await tryRoom();
     }
     if (!transport) throw new Error(tr('Çok oyunculu bağlantı kurulamadı: yerel sunucu (node server.js) ya da oda servisi bulunamadı.'));
     return new NetSession(transport, opts);
+  }
+
+  // The multiplayer menu is on screen: find out in the background which transport reaches the relay, so the click on
+  // Oda Kur / Katıl does not wait for the probes. Never throws; asks again only when the answer is old.
+  static prewarm() {
+    try { if (!_auto || Date.now() - _auto.at > AUTO_AGE_MS) askAuto().catch(() => {}); } catch { /* ignore */ }
+  }
+  static _autoReset() { _auto = null; }   // (tests)
+  // open the transport's connection to the room; the outcome also confirms / drops the remembered transport pick
+  async _connect(code) {
+    try { await this.t.connect(code); } catch (err) { autoResult(this.t, false); throw err; }
+    autoResult(this.t, true);
   }
 
   // ---------- events ----------
@@ -292,7 +329,7 @@ export class NetSession {
   // ---------- lobby ----------
   async host() {
     const code = randCode();
-    await this.t.connect(code); this.room = code;
+    await this._connect(code); this.room = code;
     this.isHost = true; this.phase = 'lobby';
     this.state = {
       code, hostPeer: this.t.id, listed: true,   // listed: shown in the open rooms list (server.js /mp/rooms)
@@ -308,7 +345,7 @@ export class NetSession {
   async join(code) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
     if (code.length !== 5) throw new Error(tr('Oda kodu 5 karakter olmalı.'));
-    await this.t.connect(code); this.room = code;
+    await this._connect(code); this.room = code;
     this.isHost = false; this.phase = 'lobby';
     this._wire();
     return new Promise((resolve, reject) => {
@@ -420,7 +457,7 @@ export class NetSession {
     if (!rec || !rec.data || !Array.isArray(rec.data.players)) throw new Error(tr('Kayıt okunamadı.'));
     if (typeof this.t.putBlob !== 'function') throw new Error(this.t.noBlob || tr('Kayıtlı maça devam etmek bu bağlantı türünde desteklenmiyor.'));
     const code = randCode();
-    await this.t.connect(code); this.room = code;
+    await this._connect(code); this.room = code;
     this.isHost = true; this.phase = 'lobby';
     const cfg = rec.data.cfg || {};
     const players = rec.data.players;
