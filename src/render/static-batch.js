@@ -124,6 +124,7 @@ export function shadowGeo(geo) {
   SHADOW_GEO.set(geo, null);
   const P = geo.attributes.position;
   if (geo.index || !P || P.isInterleavedBufferAttribute || P.itemSize !== 3 || !(P.array instanceof Float32Array) || P.count % 3 || geo.morphAttributes.position) return null;
+  if (geo.drawRange && (geo.drawRange.start !== 0 || geo.drawRange.count < P.count)) return null;
   const f = P.array, n = P.count, u = new Uint32Array(f.buffer, f.byteOffset, n * 3);
   let cap = 1024; while (cap < n * 2) cap *= 2;
   const mask = cap - 1, table = new Int32Array(cap).fill(-1), ou = new Uint32Array(n * 3), id = new Uint32Array(n);
@@ -147,6 +148,10 @@ export function shadowGeo(geo) {
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ou.buffer, 0, nv * 3).slice(), 3));
   g.setIndex(new THREE.BufferAttribute(idx.slice(0, k), 1));
   SHADOW_GEO.set(geo, g);
+  if (typeof geo.addEventListener === 'function') {
+    const onDispose = () => { geo.removeEventListener('dispose', onDispose); if (SHADOW_GEO.get(geo) === g) { SHADOW_GEO.delete(geo); g.dispose(); } };
+    geo.addEventListener('dispose', onDispose);
+  }
   return g;
 }
 
@@ -215,11 +220,14 @@ export class StaticBatches {
     b.mesh = m; b.arr = m.instanceMatrix.array; b.cap = cap;
     // the shadow twin: same instances (the very same matrix attribute), drawn by the shadow pass only. Its count is
     // every instance (camera-visible + shadow-only) except while the camera pass has it, where it is 0 (no draw).
-    const sg = SHADOW_WELD && b.cast ? shadowGeo(b.geo) : null;
+    const mat = b.mat;
+    const matOk = !((mat.alphaTest > 0 && (mat.map || mat.alphaMap)) || (mat.displacementMap && mat.displacementScale !== 0));
+    const sg = SHADOW_WELD && b.cast && matOk ? shadowGeo(b.geo) : null;
     if (sg) {
       const s = new THREE.InstancedMesh(sg, b.mat, 0);
       s.instanceMatrix = m.instanceMatrix;
-      s.frustumCulled = false; s.castShadow = true; s.receiveShadow = b.recv;
+      s.boundingSphere = new THREE.Sphere();   // (frustumCulled is off and camera draws 0: skip computeBoundingSphere on first frame)
+      s.frustumCulled = false; s.castShadow = true; s.receiveShadow = false;
       s.matrixAutoUpdate = false; s.matrixWorldAutoUpdate = false;
       s.updateMatrix(); s.matrixWorld.copy(s.matrix); s.matrixWorldNeedsUpdate = false;
       s.userData.staticBatch = b.k; s.userData.inst = true; s.userData.shadowOnly = true;
