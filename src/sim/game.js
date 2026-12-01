@@ -61,6 +61,7 @@ const WALL_TRY = 4;   // out-of-range targets a shooter tests for a wall in the 
 const CELL = 4;
 const FF_GAP = 15;   // ticks between two rebuilds of one group's stale flow field (see _flowField)
 const FF_WALK = 1500;   // flow-field route cells walked per tick (300 units starting a long trip spread over a few ticks)
+const BG_CELL = 16;   // cell size of the building grid behind _acquire (see _bCand)
 const FP_KEEP = 1500;   // _findPath searches above this many nodes are kept for an identical repeat (see _fpc)
 const FF_MARGIN = 32;   // a group's field reaches this many steps beyond its furthest unit (see _ffSweep)
 const FF_SEG = 64;   // cells of one flow-field route; a unit asks for the next stretch at its end (cheap: the field stays)
@@ -1258,7 +1259,7 @@ export class Game {
     if (b.type === 'dock') this._navBlockDock(b, 0); else this._block(b, 0);
     this._bAtSet(b, null);
     b.tx = tx; b.tz = tz;
-    b.x = tx + b.size / 2; b.z = tz + b.size / 2;
+    b.x = tx + b.size / 2; b.z = tz + b.size / 2; this._bMv = (this._bMv || 0) + 1;
     b.rot = newRot;
     const v = this._solidV(b);
     if (b.type === 'dock') this._navBlockDock(b, v); else this._block(b, v);
@@ -2426,8 +2427,37 @@ export class Game {
     if (far && far.length) { far.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id); for (let i = 0; i < far.length && i < WALL_TRY; i++) if (!this._walled(src.x, src.z, far[i][1].x, far[i][1].z, null)) { best = far[i][1]; break; } }
     if (best || unitsOnly || peace) return best;
     let be = r + 1e-6;
-    for (const b of this.buildings) { if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
+    // (2026-12-01, lag with many buildings: every idle soldier scanned every building of the map twice a second. Only
+    // the buildings of the grid cells around it are visited now, in this.buildings order like before, with the same tests:
+    // one outside these cells could not pass the distance test, so the chosen target and its tie-breaking are unchanged.)
+    const bs = this.buildings, cand = this._bCand(src.x, src.z, r + 2);
+    for (let k = 0; k < cand.length; k++) { const b = bs[cand[k]]; if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
     return best;
+  }
+  // indices into this.buildings (ascending, each once) of every building whose footprint may reach the square of
+  // half-width r around (x, z): a BG_CELL grid of the buildings by footprint, rebuilt when the array changes (a building
+  // added or removed: length or last element) or a building moved (_bMv). Not saved: a pure function of the buildings.
+  _bCand(x, z, r) {
+    const bs = this.buildings, n = bs.length, last = n ? bs[n - 1] : null, mv = this._bMv || 0;
+    let G = this._bg;
+    const W = Math.ceil(this.map.size / BG_CELL) + 1, cl = v => Math.min(W - 1, Math.max(0, Math.floor(v / BG_CELL)));
+    if (!G || G.W !== W || G.n !== n || G.last !== last || G.mv !== mv) {
+      if (!G || G.W !== W) G = this._bg = { W, cells: Array.from({ length: W * W }, () => []), n: 0, last: null, mv: 0, out: [] };
+      else for (const c of G.cells) c.length = 0;
+      for (let i = 0; i < n; i++) {
+        const b = bs[i], bh = b.size / 2, x0 = cl(b.x - bh), x1 = cl(b.x + bh), z0 = cl(b.z - bh), z1 = cl(b.z + bh);
+        if (!(x0 >= 0 && x1 >= 0 && z0 >= 0 && z1 >= 0)) continue;   // (no position: it never passes a distance test)
+        for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) G.cells[cz * W + cx].push(i);
+      }
+      G.n = n; G.last = last; G.mv = mv;
+    }
+    const out = G.out; out.length = 0;
+    const x0 = cl(x - r), x1 = cl(x + r), z0 = cl(z - r), z1 = cl(z + r);
+    if (!(x0 >= 0 && x1 >= 0 && z0 >= 0 && z1 >= 0)) return out;
+    let many = 0;
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) { const c = G.cells[cz * W + cx]; if (c.length) { many++; for (let k = 0; k < c.length; k++) out.push(c[k]); } }
+    if (many > 1) { out.sort((a, b) => a - b); let j = 0; for (let k = 0; k < out.length; k++) if (!k || out[k] !== out[k - 1]) out[j++] = out[k]; out.length = j; }
+    return out;
   }
   // the arc height a lob from (x0, sy, z0) to (x1, ty, z1) needs to pass WALL_CLEAR over every wall / gate tile on the
   // way (0 when none; at most LOB_MAX)
