@@ -5,7 +5,7 @@ import * as P from '../src/profile.js';
 import { CloudSync, nameKey, nameFromGoogle, cloudKeyOf, mergeSaveLists, pruneList, visibleHistory, reownRecord, betterRecord, isAutoKey, GUEST_KEY, ACCOUNT_UIDS_KEY, STATE_PREFIX, MAX_CLOUD_SAVES, MAX_CLOUD_AUTOS, PULL_EVERY } from '../src/cloud/sync.js';
 import { Auth, AUTH_KEY, authMessage } from '../src/cloud/auth.js';
 import { GoogleSignIn, googleMessage, REDIRECT_KEY } from '../src/cloud/google.js';
-import { sha256Js, sha256Hex, packSave, unpackSave, utf8 } from '../src/cloud/codec.js';
+import { sha256Js, sha256Hex, packSave, unpackSave, saveJson, utf8 } from '../src/cloud/codec.js';
 import { fakeFirebase, fakeGoogleSdk } from './fake-firebase.mjs';
 
 let failed = 0;
@@ -453,6 +453,28 @@ const bigData = (n) => ({ players: [{ name: 'Kerem', team: 1 }, { name: 'YZ', te
   const got = await A2.cloud.downloadSave(it.ck, it.key);
   ok(eq(got, rec) && eq(await A2.saves.get('manual-1'), rec), 'download round trip (stored locally)');
   ok(mergeSaveLists(await A2.saves.list(), await A2.cloud.listCloudSaves()).find((x) => x.key === 'manual-1').cloud === 'synced', 'after download: synced');
+  // (2026-12-01) a save stored with its state as JSON text, handed to onSaved: uploaded without reading the store
+  // again, and the cloud copy is exactly the one of the same record with the state as an object
+  {
+    const objRec = { name: 'Kayıt — metin', time: T + 1, matchId: mid, owner: 'u1', data: bigData(900) };
+    const txtRec = Object.assign({}, objRec, { data: JSON.stringify(objRec.data) });
+    ok(saveJson(txtRec) === JSON.stringify(objRec) && saveJson(objRec) === JSON.stringify(objRec), 'saveJson: text state and object state give the same record text');
+    const pa = await packSave(objRec, { chunkChars: 4096 }), pb = await packSave(txtRec, { chunkChars: 4096 });
+    ok(pa.sha === pb.sha && pa.size === pb.size, 'packSave: same sha and size for both forms');
+    await A.saves.put('manual-2', txtRec);
+    const get0 = A.saves.get; let reads = 0; A.saves.get = async (k) => { reads++; return get0(k); };
+    A.cloud.onSaved('manual-2', { game: mid, rec: txtRec }); await A.cloud.flush();
+    const m2 = ff.data(`users/${aFb}/saves/manual-2`);
+    ok(m2 && m2.sha === pa.sha && reads === 0, 'handed-over record uploaded without a second read of the local store (reads: ' + reads + ')');
+    A.cloud.onSaved('manual-2', { game: mid }); await A.cloud.flush();
+    ok(reads === 1, 'without a handed-over record the store is read as before');
+    A.cloud.onSaved('manual-2', { game: mid, rec: Object.assign({}, txtRec, { data: JSON.stringify(bigData(5)) }) }); A.cloud.forgetSaved('manual-2'); await A.cloud.flush();
+    ok(reads === 2 && ff.data(`users/${aFb}/saves/manual-2`).sha === pa.sha, 'a forgotten record is not used (the store is read)');
+    A.saves.get = get0;
+    const got2 = await A2.cloud.downloadSave('manual-2', 'manual-2');
+    ok(eq(got2, objRec), 'the other PC downloads it with the state as an object (as every save before)');
+    await A.cloud.deleteCloudSave('manual-2'); await A.saves.del('manual-2'); await A2.saves.del('manual-2');
+  }
   // integrity: a corrupted chunk / a chunk of another upload
   const cpath = (i) => `users/${aFb}/saves/manual-1/chunks/${meta.gen}-${i}`;
   ok(/^[0-9a-f]{12}$/.test(meta.gen) && chunks.every((p) => p.split('/').pop().startsWith(meta.gen + '-')), 'chunk docs carry the version prefix');

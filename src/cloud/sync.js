@@ -27,6 +27,7 @@ export const SHOT_MAX = 300000;
 export const MAX_CLOUD_SAVES = 30;
 export const MAX_CLOUD_AUTOS = 10;                   // autosaves kept in the cloud (every match makes one; the oldest go first)
 export const AUTO_UPLOAD_MS = 5 * 60 * 1000;        // autosaves: at most one upload per game every 5 minutes
+const SAVED_MEM_MS = 15 * 1000;                     // a just-written save record is used from memory for an upload that starts within this time
 export const HIST_PAGE = 200;
 export const HIST_BATCH = 100;                       // records per commit
 export const CHUNKS_PER_COMMIT = 4;                  // 4 x 512 KiB base64 < the 10 MiB request limit
@@ -187,6 +188,7 @@ export class CloudSync {
     this._busy = null; this._again = null; this._retry = null; this._backoff = 0;
     this._saveList = null; this._saveListAt = 0; this._saveListP = null;
     this._autoAt = new Map(); this._pendingAuto = new Map();
+    this._savedMem = new Map();   // local key -> {rec, at}: the record of the save whose upload starts now (see onSaved)
     this._listeners = new Set();
   }
 
@@ -426,7 +428,7 @@ export class CloudSync {
     this.auth.signOut();
     if (this.google) { try { Promise.resolve(this.google.clear()).catch(() => {}); } catch (e) { /* ignore */ } }   // no SDK state survives
     this._stCache = null; this._saveList = null; this.offline = false; this.lastError = '';
-    this._autoAt.clear(); this._pendingAuto.clear();
+    this._autoAt.clear(); this._pendingAuto.clear(); this._savedMem.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
     this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._friends = null; this._friendsP = null; this._friendsGen++;
     const g = jget(this.ls, GUEST_KEY, null);
@@ -444,7 +446,7 @@ export class CloudSync {
     else if (before && before.uid === now.uid && this.auth.s) { this.auth.s.refreshToken = now.refreshToken; return; }   // same account (a refresh there)
     else this.auth.load();
     this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._friends = null; this._friendsP = null; this._friendsGen++;
-    this._autoAt.clear(); this._pendingAuto.clear();
+    this._autoAt.clear(); this._pendingAuto.clear(); this._savedMem.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
     if (!this.loggedIn && this.guestless && this.o.profile.clear) this.o.profile.clear();
     this._emit();
@@ -1197,7 +1199,11 @@ export class CloudSync {
 
   // ---------- saves ----------
   // a local save was written (key in the local store). info: {auto, game: match id / mp code}
+  // info.rec: the record that was just written. The upload that starts now uses it instead of reading the whole
+  // save back from the local store (a second copy of ~1.5 MB on the main thread in the middle of a match). It is
+  // kept only for that upload (SAVED_MEM_MS); a save that waits (5 minute gate, offline, quota) is read when it goes.
   onSaved(key, info = {}) {
+    this._savedMem.delete(key);
     if (!this.loggedIn || !KEY_RE.test(String(key))) return;
     const g = info.game || key;
     if (info.auto) {
@@ -1205,6 +1211,7 @@ export class CloudSync {
       if (last != null && this.now() - last < AUTO_UPLOAD_MS) { this._pendingAuto.set(g, key); return; }
       this._autoAt.set(g, this.now());
     }
+    if (info.rec && typeof info.rec === 'object' && info.rec.data) { this._savedMem.clear(); this._savedMem.set(key, { rec: info.rec, at: this.now() }); }
     this._pendingAuto.delete(g);
     this._queue('s', [key]);
     this.kick();
@@ -1213,14 +1220,21 @@ export class CloudSync {
   // autosave of another match. When its current record has not reached the cloud yet (queued during a quota pause or
   // offline, or waiting for the 5 minute gate), the queue would upload the new match instead and the old one was lost:
   // keep it under its own key 'auto-<match id>' (= its cloud key) and queue that. -> the kept key or null
+  // the local save `key` was deleted, or written by something else than the save onSaved reports
+  forgetSaved(key) { this._savedMem.delete(key); }
+  // a stored record as it is (its state may be JSON text: nothing here reads inside it, packSave takes both)
+  _rawSave(key) { const s = this.o.saves; return typeof s.getRaw === 'function' ? s.getRaw(key) : s.get(key); }
   async keepAutoSlot(newMatchId) {
     if (!this.loggedIn) return null;
-    const old = await this.o.saves.get('auto');
+    // nothing of the slot waits for the cloud: no need to read the old save at all
+    if (!this._st().queue.s.includes('auto')) { let w = false; for (const v of this._pendingAuto.values()) if (v === 'auto') { w = true; break; } if (!w) return null; }
+    const old = await this._rawSave('auto');
     if (!old || !old.data || !MATCH_RE.test(old.matchId || '') || old.matchId === newMatchId) return null;
     const st = this._st();
     if (!st.queue.s.includes('auto') && this._pendingAuto.get(old.matchId) !== 'auto') return null;
     const k = 'auto-' + old.matchId;
     if (!(await this.o.saves.put(k, old))) return null;
+    this._savedMem.delete('auto');
     this._pendingAuto.delete(old.matchId);
     st.queue.s = st.queue.s.filter((x) => x !== 'auto');
     this._save();
@@ -1242,7 +1256,10 @@ export class CloudSync {
       this._alive(sid);
       const key = this._st().queue.s[0];
       if (key == null) return;
-      const rec = await this.o.saves.get(key);
+      const mem = this._savedMem.get(key);
+      this._savedMem.delete(key);
+      const fresh = mem && this.now() - mem.at >= 0 && this.now() - mem.at < SAVED_MEM_MS;
+      const rec = fresh ? mem.rec : await this._rawSave(key);
       this._alive(sid);
       if (rec && rec.data) {
         try {
@@ -1355,6 +1372,7 @@ export class CloudSync {
     if (!rec || typeof rec !== 'object' || !rec.data) throw new Error(tr('Buluttaki kayıt okunamadı.'));
     const key = localKey || ck;
     if (!(await this.o.saves.put(key, rec))) throw new Error(tr('Kayıt bu bilgisayara yazılamadı.'));
+    this._savedMem.delete(key);
     this._st().up[ck] = meta.sha; this._save();
     return rec;
   }

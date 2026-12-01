@@ -228,10 +228,10 @@ const app = {
       const hc = histCtx.get(app.game);
       // the autosave slot still holds another match that has not reached the cloud yet: keep it (see keepAutoSlot)
       if (auto && cloudOn()) { try { await cloud.keepAutoSlot(hc && hc.matchId); } catch (err) { console.warn('[save]', err); } }
-      // (the state as JSON text: see Game.serializeText and storage.get)
+      // (the state as JSON text: see Game.serializeText and storage.get; the cloud upload gets this record, not a re-read)
       const rec = { name: (auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp, time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serializeText() };
       ok = await storage.put(k, rec);
-      if (ok) cloudSafe(c => c.onSaved(k, { auto, game: hc && hc.matchId }));
+      if (ok) cloudSafe(c => c.onSaved(k, { auto, game: hc && hc.matchId, rec }));
     } catch (err) { console.warn('[save]', err); }
     if (!auto || !ok) {
       app.game.events.emit('notify', ok
@@ -279,6 +279,7 @@ const app = {
       try { await cloud.deleteCloudSave(it.ck); } catch (err) { return { ok: false, error: tr('Buluttan silinemedi ({0}).', err && err.kind === 'network' ? tr('çevrimdışı') : (err && err.message) || err) }; }
     }
     if (!it || it.cloud !== 'only') await storage.del(key);
+    cloudSafe(c => c.forgetSaved(key));
     saveIndex.delete(key);
     return { ok: true, error: '' };
   },
@@ -379,7 +380,7 @@ function saveMpRecord(session, game, ev) {
   storage.put(key, rec).then(ok => {
     if (!ok) game.events.emit('notify', { text: tr('Oyun kaydedilemedi!'), type: 'warn' });
     else if (!ev.auto) game.events.emit('notify', { text: tr('Oyun kaydedildi (çok oyunculu)') + (ev.by && ev.byPid !== game.me ? tr(' — {0} kaydetti', ev.by) : ''), type: 'good' });
-    if (ok) cloudSafe(c => c.onSaved(key, { auto: !!ev.auto, game: 'mp-' + rec.code }));
+    if (ok) cloudSafe(c => c.onSaved(key, { auto: !!ev.auto, game: 'mp-' + rec.code, rec }));
   }).catch(err => console.warn('[mp save]', err));
 }
 
@@ -470,7 +471,7 @@ function initCloud() {
       google: new GoogleSignIn({ config: FIREBASE, ss: (() => { try { return window.sessionStorage; } catch (err) { return null; } })() }),
       profile: { get: () => app.getProfile(), set: p => app.replaceProfile(p), create: n => app.createProfile(n), clear: () => app.clearProfile() },
       history: { list: () => storage.historyList(), get: id => storage.historyGet(id), put: r => storage.historyPut(r), del: ids => storage.historyDelete(ids) },
-      saves: { list: () => storage.list(), get: k => storage.get(k), put: (k, v) => storage.put(k, Object.assign(v, { owner: ownerUid() })), del: k => storage.del(k) },
+      saves: { list: () => storage.list(), get: k => storage.get(k), getRaw: k => storage.getRaw(k), put: (k, v) => storage.put(k, Object.assign(v, { owner: ownerUid() })), del: k => storage.del(k) },
     });
     setChatSink(e => cloud && cloud.loggedIn ? cloud.logChat(e) : null);   // the chat lines this player sends -> Firestore
     // in a game: a short toast when the cloud stops working (playing goes on; the queue is retried later)
