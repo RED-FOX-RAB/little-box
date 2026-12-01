@@ -19,6 +19,7 @@ const MAX = 80;
 // the lines seen so far (kept while the page is open, shared by every panel) and the open panels' redraw functions
 const lines = [];
 let lastId = 0;
+let fetched = false;   // the history has come back at least once (before that an empty list means "on its way", not "no lines")
 const views = new Set();
 
 function add(arr) {
@@ -251,12 +252,23 @@ export function gchatPanel(ui, opts) {
     return sp;
   };
   let pending = null;   // {text, t, name, fb}: the line being sent
+  let loadErr = '';     // the history request failed (shown while there is no line)
   const draw = () => {
     if (!wrap.isConnected) { if (wrap._shown) views.delete(draw); return; }   // (not on the page yet: drawn once it is)
     wrap._shown = true;
     const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     list.textContent = '';
-    if (!lines.length && !pending) list.append(h('div', 'prof-dim gc-empty', tr('Henüz mesaj yok. İlk merhabayı sen de.')));
+    if (!lines.length && !pending) {
+      // (owner 2026-12-01: the menu said "no messages" while the lines were still on their way) three small dots until
+      // the first answer; the empty text only for a history that really is empty
+      if (loadErr) list.append(h('div', 'prof-dim gc-empty', loadErr));
+      else if (fetched) list.append(h('div', 'prof-dim gc-empty', tr('Henüz mesaj yok. İlk merhabayı sen de.')));
+      else {
+        const w = h('div', 'gc-wait'); w.setAttribute('role', 'status'); w.setAttribute('aria-label', tr('Yükleniyor...'));
+        w.append(h('i'), h('i'), h('i'));
+        list.append(w);
+      }
+    }
     for (const m of lines) {
       const r = h('div', 'gc-line' + (m.own ? ' own' : ''));
       r.append(h('span', 'gc-time', fmt(m.t)));
@@ -280,7 +292,7 @@ export function gchatPanel(ui, opts) {
     if (end) list.scrollTop = list.scrollHeight;
   };
   views.add(draw);
-  const load = () => cloud.gchatLines(lastId).then((a) => { add(a); if (!lines.length) draw(); }).catch((e) => { if (!lines.length) { list.textContent = ''; list.append(h('div', 'prof-dim gc-empty', errText(e))); } });
+  const load = () => cloud.gchatLines(lastId).then((a) => { fetched = true; loadErr = ''; add(a); if (!lines.length) draw(); }).catch((e) => { loadErr = errText(e); if (!lines.length) draw(); });
   requestAnimationFrame(() => { draw(); list.scrollTop = list.scrollHeight; });
   load();
   // (a line the inbox missed, e.g. during a reconnect) a light check every 20 s while the panel is shown
