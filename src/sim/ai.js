@@ -95,6 +95,9 @@ const CAMP_GAP = 14, CAMP_TREES = 16, CAMP_MINES = 3;
 // enemy soldiers are seen near it (owner: a razed farm was put back on the same spot at once)
 const LOST_R = 8, LOST_S = 75, LOST_FOE_R = 14;
 // controller fields that the generic save skips (references, caches handled separately, identity)
+// villagers picked as builders for the placement being set up right now (never left in it between calls). A Set,
+// not a flag on the unit: adding and deleting a key on a unit turned it into a slow dictionary-mode object for good.
+const AI_BUSY = new Set();
 const AI_SKIP = new Set(['game', 'd', 'pid', 'playerId', 'mem', 'vis', 'exp', 'vstamp', '_idx', '_idxDirty', '_bound', '_expLoad', 'dbgInfo', 'debug', '_lostAt']);
 const TYPED = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array };
 function nowMs() { try { return performance.now(); } catch (e) { return Date.now(); } }
@@ -643,7 +646,7 @@ export class AIController {
     let best = null, bd = Infinity;
     const cnt = work && work.cnt, want = c.want;
     for (const v of c.vills) {
-      if (v.id === this.scoutId || v._aiBusy) continue;
+      if (v.id === this.scoutId || AI_BUSY.has(v)) continue;
       let o = v.order;
       if (o && o.type === 'build') continue;
       if (o && o.type === 'return' && o.resume) o = o.resume;
@@ -1250,9 +1253,9 @@ export class AIController {
     for (let i = 0; i < n; i++) {
       const v = this._nearestVill(c, sx, sz, work);
       if (!v || ids.includes(v.id)) break;
-      ids.push(v.id); if (c.work) this._release(c.work, v); v._aiBusy = true;
+      ids.push(v.id); if (c.work) this._release(c.work, v); AI_BUSY.add(v);
     }
-    for (const id of ids) { const v = g.getEntity(id); if (v) delete v._aiBusy; }
+    for (const id of ids) { const v = g.getEntity(id); if (v) AI_BUSY.delete(v); }
     if (!ids.length) return false;
     const out = g.placeLine(this.pid, type, tiles.map(([x, z]) => [x, z]), ids);
     if (!out || !out.length) return false;
@@ -1538,11 +1541,11 @@ export class AIController {
       if (!v || ids.includes(v.id)) break;
       ids.push(v.id);
       if (work) this._release(work, v);
-      v._aiBusy = true;
+      AI_BUSY.add(v);
     }
     if (!ids.length) return false;
     const id = g.placeBuilding(this.pid, type, spot.tx, spot.tz, ids);
-    for (const vid of ids) { const v = g.getEntity(vid); if (v) delete v._aiBusy; }
+    for (const vid of ids) { const v = g.getEntity(vid); if (v) AI_BUSY.delete(v); }
     if (id == null || id === false) { this.failPlace[key] = g.time; return false; }
     for (const vid of ids) this.assignT.set(vid, g.time);
     if (c.work) c.work.build += ids.length;
