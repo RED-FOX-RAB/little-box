@@ -60,6 +60,10 @@ repository is public, and jsDelivr serves its files for free from its edge:
 that is on GitHub and has exactly these files), then run `node test/cdn-pin-test.mjs` (every file under `assets/` must
 match the pin). Run it before every release; `node test/cdn-serve-test.mjs` checks the page serving.
 
+index.html lists every module of the game for `modulepreload`, so they download in parallel on the first load.
+After adding or removing an `import`, run `node tools/build-preload.mjs` (it rewrites the list);
+`node test/boot-preload-test.mjs` fails when the list and the code have drifted apart.
+
 ## Pull requests
 
 - Fork the repo, work on a branch, open a PR against `main`. `main` deploys the live game, so every PR is reviewed.
