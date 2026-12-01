@@ -40,7 +40,9 @@ const GEO = new Map();        // 'era|type' -> { geo, img (texture source) | nul
 const MATS = new Map();       // 'era|type|color' -> material (texture repainted in that player's colour)
 const VC_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0 });   // untextured files
 let version = 0;
-let started = false;
+// >= 0 while the main menu's background village is the game on screen: the age it stands in (see loadGlbModels)
+let menuAge = -1, menuT = 0;
+const MENU_NEXT_MS = 2500;
 
 function enabled() {
   try { return !(typeof location !== 'undefined' && /[?&]glb=0\b/.test(location.search)); } catch (err) { return true; }
@@ -319,17 +321,23 @@ export function glbWarm(renderer) {
   finally { renderer.setViewport(_vp); renderer.shadowMap.autoUpdate = sh; warmScene.remove(m); }
 }
 
-// start loading one era's models (once); the Stone Age loads with the game
+// start loading one era's models (once): a building of that era is being drawn (pre: a head start, nothing asked yet)
 export function loadEra(era, pre) {
   era = era | 0;
   if (!FILES[era] || !enabled()) return;
-  if (!pre && !WANTED.has(era)) { WANTED.add(era); if (ERA_DONE.has(era)) loadEra(era + 1, true); }
+  // (the menu's village is not a match: what it draws starts no age-up head start, see loadGlbModels)
+  if (!pre && menuAge < 0 && !WANTED.has(era)) { WANTED.add(era); if (ERA_DONE.has(era)) loadEra(era + 1, true); }
   if (ERA_STARTED.has(era)) return;
   ERA_STARTED.add(era);
   if (!loader) { loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); }
   let left = FILES[era].length;
   // once an era a building asked for is in (or failed), the next one (only that one) starts loading in the background, so an age-up finds its models ready
-  const settle = () => { if (--left > 0) return; ERA_DONE.add(era); version++; if (WANTED.has(era)) setTimeout(() => loadEra(era + 1, true), 1500); };
+  const settle = () => {
+    if (--left > 0) return;
+    ERA_DONE.add(era); version++;
+    if (menuAge >= 0) menuLater();
+    else if (WANTED.has(era)) setTimeout(() => { if (menuAge < 0) loadEra(era + 1, true); else menuLater(); }, 1500);
+  };
   for (const type of FILES[era]) {
     loadGlb(era + '/' + type + '.glb', (gltf) => prepLater(() => {
       const fin = (r) => { if (r) { const key = era + '|' + type; GEO.set(key, r); version++; queueWarm(key, r); } settle(); };
@@ -340,10 +348,34 @@ export function loadEra(era, pre) {
 }
 // an era's files have all arrived (or failed): a building can be drawn in it without waiting any longer
 export function eraSettled(era) { return ERA_DONE.has(era | 0) || !enabled(); }
-export function loadGlbModels() {
-  if (started) return;
-  started = true;
-  loadEra(0);
+// A game was put on screen (EntityView.setGame). Its buildings ask for their own era when they are drawn (loadEra),
+// so nothing is loaded blindly here (it used to be the Stone Age's 8 files, also for a match or a menu that never
+// shows them).
+// age == null: a match. Every era one of its buildings asks for starts the next one as a head start for the age-up,
+//   as before (the eras a previous match asked for are forgotten, so this match's own buildings start that chain).
+// age: the main menu's background village, standing in that age. First only what it shows; when that is in and the
+//   menu has been idle for a moment, the eras a match will most likely want, one after the other: the Stone Age (the
+//   usual start), then the age after the village's. (The menu used to fetch and prepare these 45 models, 14.6 MB,
+//   all at once while the player was waiting for it.)
+export function loadGlbModels(age) {
+  if (age == null) { menuAge = -1; WANTED.clear(); return; }
+  menuAge = Math.max(0, age | 0);
+  menuLater();
+}
+function menuLater() {
+  if (menuAge < 0 || menuT) return;
+  menuT = setTimeout(() => {
+    const go = () => { menuT = 0; menuNext(); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 4000 }); else go();
+  }, MENU_NEXT_MS);
+}
+function menuNext() {
+  if (menuAge < 0) return;
+  for (const era of [menuAge, 0, menuAge + 1]) {
+    if (!FILES[era] || ERA_DONE.has(era)) continue;
+    if (!ERA_STARTED.has(era)) loadEra(era, true);
+    return;   // (one era at a time: its last file calls menuLater again)
+  }
 }
 export function glbVersion() { return version; }
 export function hasGlb(type, era) { return GEO.has((era | 0) + '|' + type); }
