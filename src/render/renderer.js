@@ -6,7 +6,7 @@ import { EntityView } from './entities.js';
 import { Floaters } from './floaters.js';
 import { OrderLines } from './orderlines.js';
 import { PLAYER_COLORS } from '../data.js';
-import { loadTrees, treeVersion, treeGeo, glbWarm, glbContextRestored } from './glb-models.js';
+import { loadTrees, treeVersion, treeGeo, glbWarm } from './glb-models.js';
 
 const HORIZON = 0xc4dcee;
 const ZENITH = 0x3a7bd0;
@@ -209,7 +209,7 @@ export class Renderer {
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     // a lost WebGL context (driver reset, GPU memory) shows a black canvas: let the browser restore it
     canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); console.warn('[Renderer] WebGL context lost'); this._ctxLost = true; }, false);
-    canvas.addEventListener('webglcontextrestored', () => { console.warn('[Renderer] WebGL context restored'); this._ctxLost = false; this._arAvg = null; try { glbContextRestored(); } catch (err) { /* textures stay as they are */ } }, false);
+    canvas.addEventListener('webglcontextrestored', () => { console.warn('[Renderer] WebGL context restored'); this._ctxLost = false; this._arAvg = null; }, false);
 
     this.scene = new THREE.Scene();
     // (Three.js Object3D.updateMatrix() sets matrixWorldNeedsUpdate = true, which forces every child in the scene

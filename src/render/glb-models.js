@@ -4,8 +4,7 @@
 // An era's files load in the background the first time a building of that era is drawn; until a model is ready (or if
 // it fails) the procedural model is drawn, and EntityView rebuilds the building once it arrives (glbVersion()).
 // Team colour: the models carry a blue banner / roof cloth; texture pixels of that saturated blue are repainted per
-// player colour (one texture copy per model and colour, made when a building first needs it). Off switch for A/B:
-// ?glb=0 in the URL.
+// player colour (one texture copy per model and colour). Off switch for A/B: ?glb=0 in the URL.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -237,11 +236,7 @@ function prepMask(geo, map) {
       if (B < R || B < G || B <= 114) continue;
       if (isTeamBlue(R / 255, G / 255, B / 255)) idx.push(i);
     }
-    // (one copy of the pixels per model: a model with a banner keeps them as ImageData for its colour copies and
-    //  never draws the file's own texture, a model without one draws that texture and needs no pixels here)
-    r.blue = idx.length ? Int32Array.from(idx) : null; r.flipY = map.flipY;
-    if (r.blue) { r.img = data; if (KEEP_SOURCE) r.map = map; else if (im && typeof im.close === 'function') { try { im.close(); } catch (err) { /* stays until collected */ } } }
-    else { r.img = { width: w, height: h }; r.map = map; }
+    r.img = data; r.blue = idx.length ? Int32Array.from(idx) : null; r.map = map; r.flipY = map.flipY;
   } else if (geo.attributes.color) {
     // untextured (vertex-coloured) file: mark the team-colour vertices
     const c = geo.attributes.color.array, n = c.length / 3, idx = [], s = new THREE.Color();
@@ -274,56 +269,31 @@ function prepPump() {
 // it these first uploads). Nothing on screen changes.
 // (drawn to the canvas through a 1x1 viewport right before the frame's own render, which clears it: the same light
 // set-up as the game scene, so the same shader program is compiled; one shared material, never disposed, keeps it)
-// (2026-12-01: every loaded model used to be warmed in EVERY player's colour, a 512x512 texture copy plus its
-//  canvas each: hundreds of MB that mostly were never drawn. Now a model is warmed once (geometry, shader), a colour
-//  copy is made when a building first needs it, and only the copies an age-up will swap in on one frame are made
-//  ahead: the next era's model of each (type, colour) that is in use.)
 const WARM_Q = [];
 const WARMED = new Set();
-const WANT = new Map();       // 'era|type' -> Set(colour): colour copies to have ready once that model is in
-const USED = new Set();       // 'era|type|colour' a building has asked for (this game)
-const COPIES = new Map();     // 'era|type|colour' -> { base, color, cv, tex, mat, freed, retired }: the repainted textures
-// a colour copy's canvas is emptied once its pixels are on the GPU (1 MB each; false: kept for the page's lifetime as
-// before). It is painted again if the texture is ever uploaded again (dispose, lost WebGL context).
-const FREE_CANVAS = true;
-const KEEP_SOURCE = false;    // true: a banner model also keeps the file's decoded texture (never drawn)
-let warmScene = null, warmCam = null, warmStd = null, warmTex = null;
+let warmCols = [];
+let warmScene = null, warmCam = null, warmStd = null;
 const _vp = new THREE.Vector4();
 function queueWarm(key, r) {
   if (!r) return;
-  const gk = key + '|g';
-  if (!WARMED.has(gk)) { WARMED.add(gk); WARM_Q.push({ key, r, col: null }); }
-  const w = WANT.get(key);
-  if (w && r.blue && r.img) {
-    for (const col of w) {
-      const wk = key + '|' + col;
-      if (!WARMED.has(wk) && !MATS.has(wk)) { WARMED.add(wk); WARM_Q.push({ key, r, col }); }
+  if (warmCols.length) {
+    if (r.blue) {
+      for (let i = 0; i < warmCols.length; i++) {
+        const col = warmCols[i], wk = key + '|' + col;
+        if (!WARMED.has(wk)) { WARMED.add(wk); WARM_Q.push({ key, r, col }); }
+      }
+    } else {
+      const col = warmCols[0], wk = key + '|n';
+      if (!WARMED.has(wk)) { WARMED.add(wk); WARM_Q.push({ key, r, col }); }
     }
+  } else {
+    const wk = key + '|raw';
+    if (!WARMED.has(wk)) { WARMED.add(wk); WARM_Q.push({ key, r, col: null }); }
   }
 }
-// a new game starts (its players' colours): the last game's colour copies are let go, its buildings make their own
 export function glbWarmColors(cols) {
-  for (let i = WARM_Q.length - 1; i >= 0; i--) if (WARM_Q[i].col != null) WARM_Q.splice(i, 1);
-  for (const [k, c] of COPIES) {
-    c.retired = true;
-    if (!c.freed) { c.cv.width = c.cv.height = 0; c.freed = true; }
-    c.tex.dispose();
-    MATS.delete(k); WARMED.delete(k);
-    // (nothing of the last game is drawn any more; should a mesh still hold this material, it is painted again
-    //  right before that draw and taken back)
-    const m = c.mat;
-    m.onBeforeRender = () => {
-      delete m.onBeforeRender; c.retired = false;
-      if (c.freed) fillCopy(c);
-      if (!MATS.has(k)) { MATS.set(k, m); COPIES.set(k, c); }
-    };
-  }
-  COPIES.clear(); WANT.clear(); USED.clear();
+  warmCols = [...new Set((cols || []).map(c => c & 0xffffff))];
   for (const [key, r] of GEO) queueWarm(key, r);
-}
-// the WebGL context came back: three uploads every texture again from its image, the emptied canvases are painted first
-export function glbContextRestored() {
-  for (const c of COPIES.values()) if (c.freed) { fillCopy(c); c.tex.needsUpdate = true; }
 }
 export function glbWarm(renderer) {
   const it = WARM_Q.shift();
@@ -339,12 +309,8 @@ export function glbWarm(renderer) {
   if (it.col != null && GEO.has(it.key)) {
     const L = look(it.key, it.col);
     geo = L.geo; mat = L.mat;
-  } else if (r.img && !r.blue && GEO.has(it.key)) {
-    mat = look(it.key, 0).mat;   // (no banner: the file's own texture, shared by every colour)
   } else if (r.img) {
-    // (a banner model: its geometry and the textured shader; its textures are the colour copies, made when needed)
-    if (!warmTex) { warmTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); warmTex.colorSpace = THREE.SRGBColorSpace; warmTex.needsUpdate = true; warmStd.map = warmTex; }
-    mat = warmStd;
+    mat = warmStd; if (mat.map !== r.map) { mat.map = r.map; mat.needsUpdate = !mat.userData.mapped; mat.userData.mapped = true; }
   }
   const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.receiveShadow = true;
   warmScene.add(m);
@@ -421,18 +387,6 @@ export function glbPlanned(type, era) {
   return !!f && f.includes(type) && enabled();
 }
 
-// the model's texture with the banner pixels repainted in one player's colour, onto the copy's canvas
-function fillCopy(c) {
-  const base = c.base, { width: w, height: h } = base.img, out = new ImageData(new Uint8ClampedArray(base.img.data), w, h), px = out.data;
-  const tc = new THREE.Color(c.color).convertLinearToSRGB(), bi = base.blue;
-  for (let idx = 0; idx < bi.length; idx++) {
-    const o = bi[idx] << 2;
-    const l = Math.max(.55, Math.min(1.3, (px[o] + px[o + 1] + px[o + 2]) / 3 / 140));   // keep the cloth's shading
-    px[o] = Math.min(255, tc.r * 255 * l); px[o + 1] = Math.min(255, tc.g * 255 * l); px[o + 2] = Math.min(255, tc.b * 255 * l);
-  }
-  const cv = c.cv; cv.width = w; cv.height = h; cv.getContext('2d').putImageData(out, 0, 0);
-  c.freed = false;
-}
 // geometry + material for one model in one player's colour (cached per model and colour)
 const VC_GEO = new Map();
 function look(key, color) {
@@ -440,21 +394,21 @@ function look(key, color) {
   if (base.img) {
     let m = MATS.get(k);
     if (!m) {
-      let tex = base.map, c = null;
+      let tex = base.map;
       if (base.blue) {
-        c = { base, color, cv: document.createElement('canvas'), tex: null, mat: null, freed: true, retired: false };
-        fillCopy(c);
-        const cv = c.cv;
-        tex = c.tex = new THREE.CanvasTexture(cv);
-        tex.flipY = base.flipY; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-        if (FREE_CANVAS) {
-          tex.onUpdate = () => { if (!c.freed) { cv.width = cv.height = 0; c.freed = true; } };   // (uploaded: the pixels live on the GPU)
-          tex.addEventListener('dispose', () => { if (c.freed && !c.retired) fillCopy(c); });        // (it would be uploaded again from the canvas)
+        const { width: w, height: h } = base.img, out = new ImageData(new Uint8ClampedArray(base.img.data), w, h), px = out.data;
+        const tc = new THREE.Color(color).convertLinearToSRGB(), bi = base.blue;
+        for (let idx = 0; idx < bi.length; idx++) {
+          const o = bi[idx] << 2;
+          const l = Math.max(.55, Math.min(1.3, (px[o] + px[o + 1] + px[o + 2]) / 3 / 140));   // keep the cloth's shading
+          px[o] = Math.min(255, tc.r * 255 * l); px[o + 1] = Math.min(255, tc.g * 255 * l); px[o + 2] = Math.min(255, tc.b * 255 * l);
         }
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(out, 0, 0);
+        tex = new THREE.CanvasTexture(cv);
+        tex.flipY = base.flipY; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       }
       m = new THREE.MeshStandardMaterial({ map: tex, roughness: .9, metalness: 0 });
       MATS.set(k, m);
-      if (c) { c.mat = m; COPIES.set(k, c); }
     }
     return { geo: base.geo, mat: m };
   }
@@ -474,30 +428,12 @@ function look(key, color) {
   return { geo: g, mat: VC_MAT };
 }
 
-// a building draws this model in this colour: the same type's next-era model is warmed in that colour once it is in
-// (an age-up rebuilds all of a player's buildings on one frame; their textures are then already there)
-function lookUsed(key, color) {
-  const L = look(key, color), uk = key + '|' + color;
-  if (!USED.has(uk)) {
-    USED.add(uk);
-    const i = key.indexOf('|'), era = +key.slice(0, i);
-    if (era === era && FILES[era + 1]) {   // (a building era, not the sea set)
-      const nk = (era + 1) + key.slice(i);
-      let w = WANT.get(nk);
-      if (!w) WANT.set(nk, w = new Set());
-      w.add(color);
-      if (GEO.has(nk)) queueWarm(nk, GEO.get(nk));
-    }
-  }
-  return L;
-}
-
 // add the model to a building's body group: fills `fit` (0..1) of the footprint `size`; returns its height (0: no model)
 // (height > 0: stretched upward to that height, footprint unchanged)
 export function addGlbBuilding(body, type, era, size, color, fit = .96, height = 0, even = false) {
   const key = (era | 0) + '|' + type;
   if (!GEO.has(key)) return 0;
-  const L = lookUsed(key, color), m = new THREE.Mesh(L.geo, L.mat);
+  const L = look(key, color), m = new THREE.Mesh(L.geo, L.mat);
   let k = size * fit, mh = GEO.get(key).geo.boundingBox.max.y * k, m0y = 0;
   if (even === 'exact' && height) { m0y = height / mh; mh = height; }   // (exact: stretched or squashed to the height, width kept)
   else if (even && height && mh > height) { k *= height / mh; mh = height; }   // (even: a taller model shrinks whole to the height)
@@ -512,7 +448,7 @@ export function addGlbBuilding(body, type, era, size, color, fit = .96, height =
 export function addGlbPiece(body, type, era, color, w, h, d, x, z, rot) {
   const key = (era | 0) + '|' + type;
   if (!GEO.has(key)) return false;
-  const L = lookUsed(key, color), m = new THREE.Mesh(L.geo, L.mat);
+  const L = look(key, color), m = new THREE.Mesh(L.geo, L.mat);
   m.scale.set(w, h, d); m.position.set(x, 0, z); m.rotation.y = rot || 0;
   m.castShadow = true; m.receiveShadow = true; m.userData.glb = true;
   body.add(m);
@@ -645,7 +581,7 @@ export function hasSea(name) { return GEO.has('s|' + name); }
 export function addSeaModel(parent, name, color, len, y = 0, rotY = 0) {
   const key = 's|' + name;
   if (!GEO.has(key)) return null;
-  const L = lookUsed(key, color), m = new THREE.Mesh(L.geo, L.mat), b = L.geo.boundingBox;
+  const L = look(key, color), m = new THREE.Mesh(L.geo, L.mat), b = L.geo.boundingBox;
   const k = len / ((b.max.z - b.min.z) || 1);
   m.scale.setScalar(k); m.position.y = y; m.rotation.y = rotY;
   m.castShadow = true; m.receiveShadow = true; m.userData.glb = true;
