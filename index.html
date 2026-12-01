@@ -15,6 +15,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b1220">
+<!-- the loading sign (#boot-splash, below): the page showed nothing at all until every module had arrived and the menu
+     was built. In the page's own dark background and the logo's gold; src/main.js removes it when the first menu is up -->
+<style>
+#boot-splash { position: fixed; inset: 0; z-index: 99998; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0a0d13; pointer-events: none; user-select: none; transition: opacity .22s ease; }
+html.theme3 #boot-splash { background: #0b0c0a; }
+#boot-splash.out { opacity: 0; }
+#boot-splash b { font: 400 42px/1 Georgia, 'Times New Roman', serif; letter-spacing: 12px; margin-right: -12px; background: linear-gradient(180deg, #fff0bf 0%, #f0c765 48%, #b98836 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#boot-splash i { width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(240, 199, 101, .2); border-top-color: #f0c765; animation: boot-spin .9s linear infinite; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+</style>
 <!-- (the import map comes before anything that loads a module: a later one would be ignored) -->
 <script type="importmap">
 {
@@ -86,6 +96,7 @@
 <body>
 <canvas id="game"></canvas>
 <div id="ui"></div>
+<div id="boot-splash" aria-hidden="true"><b>AEVUM</b><i></i></div>
 <script>
 /* the game's entry module (its imports load from the same place); if it or any module it imports cannot be fetched
    from the CDN, nothing of it has run yet and the same files are loaded from this host */

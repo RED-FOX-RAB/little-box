@@ -729,6 +729,14 @@ function frame(now) {
   }
 }
 
+// the loading sign of index.html (#boot-splash) goes when the first menu is up (or an error has to be read)
+function hideSplash() {
+  const el = document.getElementById('boot-splash');
+  if (!el || el.classList.contains('out')) return;
+  el.classList.add('out');   // (a short fade, then gone)
+  setTimeout(() => el.remove(), 300);
+}
+
 function boot() {
   const canvas = document.getElementById('game');
   app.renderer = new Renderer(canvas);
@@ -789,6 +797,9 @@ function boot() {
 
   last = performance.now();
   requestAnimationFrame(frame);
+  // (after the first frame was drawn, in the same paint: the menu shows over its 3D scene, not over an empty canvas)
+  requestAnimationFrame(hideSplash);
+  setTimeout(hideSplash, 1500);   // (a tab opened in the background gets no frame)
 }
 
 // (players f522664864 + f0637f05ba, 2026-11-30: the mouse's back button left a one hour online match) during a real
@@ -798,7 +809,7 @@ const inMatch = () => !!(app.game && !app.demo && !app.game.over && !TEST_MODE &
 addEventListener('beforeunload', (e) => { if (inMatch()) { e.preventDefault(); e.returnValue = ''; } });
 for (const ev of ['mouseup', 'pointerup']) addEventListener(ev, (e) => { if ((e.button === 3 || e.button === 4) && inMatch()) e.preventDefault(); }, true);
 
-const start = () => { try { boot(); } catch (err) { showError(err); } };
+const start = () => { try { boot(); } catch (err) { hideSplash(); showError(err); } };
 // the first menu waits for its own module (menuDraftReady) and for the icon sprite, which index.html started to
 // download with the page: normally both are here already. The sprite gets SPRITE_WAIT ms at most (icons.js: icons
 // drawn before it fill in when it arrives), so a slow icon file cannot hold the menu back.
