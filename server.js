@@ -1082,6 +1082,14 @@
   function hiddenPath(rel) {
     return rel.split(/[\\/]/).some(s => s.startsWith('.') || s.includes('~') || s.includes(':') || /[. ]$/.test(s)) || /\.log$/i.test(rel);
   }
+  // only the game itself is served from disk: the page, its icons and manifest, style.css, src/** and assets/**. Never
+  // what lies next to it (server.js, srv/, tools/, test/, and local files the repo ignores, such as a service-account
+  // key or drafts/), which a LAN address or a tunnel (baslat-online.bat) would otherwise put on the internet.
+  // relFromRoot: the normalized path under ROOT, with the platform's separators
+  const SERVED_RE = /^(index\.html|style\.css|manifest\.webmanifest|favicon(-\d+)?\.(ico|png|svg)|apple-touch-icon\.png|icon-\d+\.png|(src|assets)\/.+)$/;
+  function servedPath(relFromRoot) {
+    return SERVED_RE.test(String(relFromRoot).split(path.sep).join('/'));
+  }
   // Content-Security-Policy of the game page, sent as Report-Only (the browser console names what it would block):
   // the inline import map by its hash, three.js and models from jsDelivr, the emoji font, Firebase / Google sign-in,
   // the relay on this host (also ws/wss for older browsers where 'self' does not cover them)
@@ -1132,7 +1140,7 @@
     if (rel.endsWith('/')) rel += 'index.html';
     const file = path.normalize(path.join(ROOT, rel));
     if (file !== ROOT && !file.startsWith(ROOT + path.sep)) { res.writeHead(403); res.end('Forbidden'); return; }
-    if (hiddenPath(rel)) { res.writeHead(403); res.end('Forbidden'); return; }
+    if (hiddenPath(rel) || !servedPath(path.relative(ROOT, file))) { res.writeHead(403); res.end('Forbidden'); return; }
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
