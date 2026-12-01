@@ -3192,31 +3192,43 @@ export class Game {
     for (let i = 0; i < ps.length; i++) pSig += ps[i].age + ',' + (ps[i].mods ? ps[i].mods.blos : 0) + ';';
     if (!this._tvBld || this._tvBldVer !== this._bFogVer || this._tvBldDone !== bDone || this._tvBldPSig !== pSig) {
       this._tvBldVer = this._bFogVer; this._tvBldDone = bDone; this._tvBldPSig = pSig;
-      const tb = this._tvBld || (this._tvBld = new Map());
-      tb.clear();
+      // (2026-12-01, lag with many buildings: one wall dying rebuilt every team's spans over the whole map. A team whose
+      // finished buildings - position and sight, in array order - are what its spans were made from keeps them (they are
+      // a function of exactly that list); the scratch grid is kept all-zero between uses so only the rows written are
+      // read and cleared. Same spans as before.)
+      const tb = this._tvBld || (this._tvBld = new Map()), tk = this._tvBldK || (this._tvBldK = new Map());
       const tmp = this._fogTmp && this._fogTmp.length === NN ? this._fogTmp : (this._fogTmp = new Uint8Array(NN));
       for (const team of tv.keys()) {
-        tmp.fill(0);
-        let any = false;
+        let key = tk.get(team); if (!key) tk.set(team, key = []);
+        let n = 0, same = tb.has(team);
         for (let bi = 0; bi < bs.length; bi++) {
           const b = bs[bi]; if (!(b.owner >= 0) || !b.done || this.teamOf(b.owner) !== team) continue;
-          const r = buildingLos(b, ps[b.owner]), r2 = r * r, bx = b.x, bz = b.z;
+          const r = buildingLos(b, ps[b.owner]);
+          if (key[n] !== b.x || key[n + 1] !== b.z || key[n + 2] !== r) { same = false; key[n] = b.x; key[n + 1] = b.z; key[n + 2] = r; }
+          n += 3;
+        }
+        if (key.length !== n) { same = false; key.length = n; }
+        if (same) continue;
+        let any = false, lo = NN, hi = 0;
+        for (let ki = 0; ki < n; ki += 3) {
+          const r = key[ki + 2], r2 = r * r, bx = key[ki], bz = key[ki + 1];
           const z0 = Math.max(0, Math.ceil(bz - 0.5 - r)), z1 = Math.min(N - 1, Math.floor(bz - 0.5 + r));
           for (let tz = z0; tz <= z1; tz++) {
             const dz = tz + 0.5 - bz, h2 = r2 - dz * dz; if (h2 < 0) continue;
             const h = Math.sqrt(h2), a = Math.max(0, Math.ceil(bx - 0.5 - h)), bb = Math.min(N - 1, Math.floor(bx - 0.5 + h));
-            if (a <= bb) { tmp.fill(1, tz * N + a, tz * N + bb + 1); any = true; }
+            if (a <= bb) { const s0 = tz * N + a, s1 = tz * N + bb + 1; tmp.fill(1, s0, s1); any = true; if (s0 < lo) lo = s0; if (s1 > hi) hi = s1; }
           }
         }
         if (!any) { tb.set(team, null); continue; }
         const spans = [];
-        let i = 0;
-        while (i < NN) {
+        let i = lo;
+        while (i < hi) {
           if (!tmp[i]) { i++; continue; }
           const s = i;
           while (i < NN && tmp[i]) i++;
           spans.push(s, i);
         }
+        tmp.fill(0, lo, hi);
         tb.set(team, Int32Array.from(spans));
       }
     }
