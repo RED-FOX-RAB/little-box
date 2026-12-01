@@ -81,7 +81,9 @@ export class WSTransport {
   async _open() {
     if (!this._run) return;
     if (this.ws) { const o = this.ws; this.ws = null; try { o.close(); } catch { /* ignore */ } }
-    if (this._ticketFn) { await this._tk(this._fails >= 2 || !this._ticket); if (!this._run) return; }
+    // the account's cached relay ticket (12 h; no /mp/auth round trip before the socket opens). A fresh one is asked
+    // only after a real failure: the relay's 401/403 sets _fails to 2, and so do two failed opens in a row
+    if (this._ticketFn) { await this._tk(this._fails >= 2); if (!this._run) return; }
     const tk = this._ticket ? '&tk=' + encodeURIComponent(this._ticket) : '';
     let ws;
     try { ws = new WebSocket(wsUrl(this.base, `/mp/ws?room=${encodeURIComponent(this.room)}&peer=${encodeURIComponent(this.id)}${tk}`)); } catch { this._retry(); return; }

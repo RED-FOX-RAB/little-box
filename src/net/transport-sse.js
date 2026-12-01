@@ -56,7 +56,7 @@ export class SSETransport {
   async _open() {
     if (!this._run) return;
     if (this.es) { try { this.es.close(); } catch { /* ignore */ } this.es = null; }
-    if (this._ticketFn) { await this._tk(this._fails >= 2 || !this._ticket); if (!this._run) return; }
+    if (this._ticketFn) { await this._tk(this._fails >= 2); if (!this._run) return; }
     const tk = this._ticket ? '&tk=' + encodeURIComponent(this._ticket) : '';
     const url = `${this.base}/mp/events?room=${encodeURIComponent(this.room)}&peer=${encodeURIComponent(this.id)}${tk}`;
     let es;
