@@ -61,6 +61,8 @@ const WALL_TRY = 4;   // out-of-range targets a shooter tests for a wall in the 
 const CELL = 4;
 const FF_GAP = 15;   // ticks between two rebuilds of one group's stale flow field (see _flowField)
 const FF_WALK = 1500;   // flow-field route cells walked per tick (300 units starting a long trip spread over a few ticks)
+const BG_CELL = 16;   // cell size of the building grid behind _acquire (see _bCand)
+const FP_KEEP = 1500;   // _findPath searches above this many nodes are kept for an identical repeat (see _fpc)
 const FF_MARGIN = 32;   // a group's field reaches this many steps beyond its furthest unit (see _ffSweep)
 const FF_SEG = 64;   // cells of one flow-field route; a unit asks for the next stretch at its end (cheap: the field stays)
 const TRADE_VAL = { food: 1, wood: 1, stone: 1.3, gold: 2 };
@@ -1257,7 +1259,7 @@ export class Game {
     if (b.type === 'dock') this._navBlockDock(b, 0); else this._block(b, 0);
     this._bAtSet(b, null);
     b.tx = tx; b.tz = tz;
-    b.x = tx + b.size / 2; b.z = tz + b.size / 2;
+    b.x = tx + b.size / 2; b.z = tz + b.size / 2; this._bMv = (this._bMv || 0) + 1;
     b.rot = newRot;
     const v = this._solidV(b);
     if (b.type === 'dock') this._navBlockDock(b, v); else this._block(b, v);
@@ -1810,6 +1812,20 @@ export class Game {
       const ex = Math.min(N - 1, Math.max(0, esc.x | 0)), ez = Math.min(N - 1, Math.max(0, esc.z | 0));
       if ((ex !== s0x || ez !== s0z) && this._pass(ex, ez, owner)) { s0x = ex; s0z = ez; escPt = [ex + 0.5, ez + 0.5]; }
     }
+    // Route cache (2026-12-01, lag with walls): a unit that cannot reach its target (a town centre inside a closed
+    // wall ring) asks again every 0.6 s from the same tile and each ask ran a capped A* plus a whole-map sweep (20-50 ms).
+    // The route is a pure function of the walkable map (unchanged while _blkV is), owner, start tile and goal, so a
+    // repeated big search returns a copy of the stored route and charges the same node count to the tick budget (_pn):
+    // the sim does exactly what it did before. Not saved; a fresh cache recomputes the same routes. Land routes only.
+    let ck = null;
+    if (!this._navMode) {
+      const V = this._blkV || 0, pc = this._fpc || (this._fpc = new Map());
+      if (this._fpcV !== V || pc.size > 512) { this._fpcV = V; pc.clear(); }
+      ck = owner + ',' + s0x + ',' + s0z + ',' + (escPt ? 1 : 0) + ',' + gx + ',' + gz + ',' + half;
+      const hit = pc.get(ck);
+      if (hit) { this._pn = (this._pn || 0) + hit.n; return hit.p.slice(); }
+    }
+    const keep = (path, n) => { if (ck !== null && n > FP_KEEP) this._fpc.set(ck, { p: path.slice(), n }); return path; };
     const gtx = gx | 0, gtz = gz | 0, reach = half + 0.75;
     const isGoal = half < 0 ? ((x, z) => x === gtx && z === gtz) : ((x, z) => Math.abs(x + 0.5 - gx) <= reach && Math.abs(z + 0.5 - gz) <= reach);
     const hh = (x, z) => { const dx = Math.abs(x + 0.5 - gx), dz = Math.abs(z + 0.5 - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
@@ -1871,7 +1887,7 @@ export class Game {
         for (let i = 0; i < rev.length; i += 2) path.push(rev[i], rev[i + 1]);
         if (goalK >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
         this._pn = (this._pn || 0) + count;
-        return path;
+        return keep(path, count);
       }
     }
     let n = found >= 0 ? found : best; const out = [];
@@ -1881,7 +1897,7 @@ export class Game {
     for (let i = 0; i < out.length; i += 2) path.push(out[i], out[i + 1]);
     if (found >= 0 && half < 0) { if (path.length >= 2) { path[path.length - 2] = gx; path[path.length - 1] = gz; } else path.push(gx, gz); }
     this._pn = (this._pn || 0) + count;
-    return path;
+    return keep(path, count);
   }
   // straight-line walkability (centre + two side samples so corners are not clipped; ships keep wider clearance matching 3x hulls)
   _los(x0, z0, x1, z1, owner) {
@@ -2411,8 +2427,37 @@ export class Game {
     if (far && far.length) { far.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id); for (let i = 0; i < far.length && i < WALL_TRY; i++) if (!this._walled(src.x, src.z, far[i][1].x, far[i][1].z, null)) { best = far[i][1]; break; } }
     if (best || unitsOnly || peace) return best;
     let be = r + 1e-6;
-    for (const b of this.buildings) { if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
+    // (2026-12-01, lag with many buildings: every idle soldier scanned every building of the map twice a second. Only
+    // the buildings of the grid cells around it are visited now, in this.buildings order like before, with the same tests:
+    // one outside these cells could not pass the distance test, so the chosen target and its tie-breaking are unchanged.)
+    const bs = this.buildings, cand = this._bCand(src.x, src.z, r + 2);
+    for (let k = 0; k < cand.length; k++) { const b = bs[cand[k]]; if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
     return best;
+  }
+  // indices into this.buildings (ascending, each once) of every building whose footprint may reach the square of
+  // half-width r around (x, z): a BG_CELL grid of the buildings by footprint, rebuilt when the array changes (a building
+  // added or removed: length or last element) or a building moved (_bMv). Not saved: a pure function of the buildings.
+  _bCand(x, z, r) {
+    const bs = this.buildings, n = bs.length, last = n ? bs[n - 1] : null, mv = this._bMv || 0;
+    let G = this._bg;
+    const W = Math.ceil(this.map.size / BG_CELL) + 1, cl = v => Math.min(W - 1, Math.max(0, Math.floor(v / BG_CELL)));
+    if (!G || G.W !== W || G.n !== n || G.last !== last || G.mv !== mv) {
+      if (!G || G.W !== W) G = this._bg = { W, cells: Array.from({ length: W * W }, () => []), n: 0, last: null, mv: 0, out: [] };
+      else for (const c of G.cells) c.length = 0;
+      for (let i = 0; i < n; i++) {
+        const b = bs[i], bh = b.size / 2, x0 = cl(b.x - bh), x1 = cl(b.x + bh), z0 = cl(b.z - bh), z1 = cl(b.z + bh);
+        if (!(x0 >= 0 && x1 >= 0 && z0 >= 0 && z1 >= 0)) continue;   // (no position: it never passes a distance test)
+        for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) G.cells[cz * W + cx].push(i);
+      }
+      G.n = n; G.last = last; G.mv = mv;
+    }
+    const out = G.out; out.length = 0;
+    const x0 = cl(x - r), x1 = cl(x + r), z0 = cl(z - r), z1 = cl(z + r);
+    if (!(x0 >= 0 && x1 >= 0 && z0 >= 0 && z1 >= 0)) return out;
+    let many = 0;
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) { const c = G.cells[cz * W + cx]; if (c.length) { many++; for (let k = 0; k < c.length; k++) out.push(c[k]); } }
+    if (many > 1) { out.sort((a, b) => a - b); let j = 0; for (let k = 0; k < out.length; k++) if (!k || out[k] !== out[k - 1]) out[j++] = out[k]; out.length = j; }
+    return out;
   }
   // the arc height a lob from (x0, sy, z0) to (x1, ty, z1) needs to pass WALL_CLEAR over every wall / gate tile on the
   // way (0 when none; at most LOB_MAX)
@@ -3147,31 +3192,43 @@ export class Game {
     for (let i = 0; i < ps.length; i++) pSig += ps[i].age + ',' + (ps[i].mods ? ps[i].mods.blos : 0) + ';';
     if (!this._tvBld || this._tvBldVer !== this._bFogVer || this._tvBldDone !== bDone || this._tvBldPSig !== pSig) {
       this._tvBldVer = this._bFogVer; this._tvBldDone = bDone; this._tvBldPSig = pSig;
-      const tb = this._tvBld || (this._tvBld = new Map());
-      tb.clear();
+      // (2026-12-01, lag with many buildings: one wall dying rebuilt every team's spans over the whole map. A team whose
+      // finished buildings - position and sight, in array order - are what its spans were made from keeps them (they are
+      // a function of exactly that list); the scratch grid is kept all-zero between uses so only the rows written are
+      // read and cleared. Same spans as before.)
+      const tb = this._tvBld || (this._tvBld = new Map()), tk = this._tvBldK || (this._tvBldK = new Map());
       const tmp = this._fogTmp && this._fogTmp.length === NN ? this._fogTmp : (this._fogTmp = new Uint8Array(NN));
       for (const team of tv.keys()) {
-        tmp.fill(0);
-        let any = false;
+        let key = tk.get(team); if (!key) tk.set(team, key = []);
+        let n = 0, same = tb.has(team);
         for (let bi = 0; bi < bs.length; bi++) {
           const b = bs[bi]; if (!(b.owner >= 0) || !b.done || this.teamOf(b.owner) !== team) continue;
-          const r = buildingLos(b, ps[b.owner]), r2 = r * r, bx = b.x, bz = b.z;
+          const r = buildingLos(b, ps[b.owner]);
+          if (key[n] !== b.x || key[n + 1] !== b.z || key[n + 2] !== r) { same = false; key[n] = b.x; key[n + 1] = b.z; key[n + 2] = r; }
+          n += 3;
+        }
+        if (key.length !== n) { same = false; key.length = n; }
+        if (same) continue;
+        let any = false, lo = NN, hi = 0;
+        for (let ki = 0; ki < n; ki += 3) {
+          const r = key[ki + 2], r2 = r * r, bx = key[ki], bz = key[ki + 1];
           const z0 = Math.max(0, Math.ceil(bz - 0.5 - r)), z1 = Math.min(N - 1, Math.floor(bz - 0.5 + r));
           for (let tz = z0; tz <= z1; tz++) {
             const dz = tz + 0.5 - bz, h2 = r2 - dz * dz; if (h2 < 0) continue;
             const h = Math.sqrt(h2), a = Math.max(0, Math.ceil(bx - 0.5 - h)), bb = Math.min(N - 1, Math.floor(bx - 0.5 + h));
-            if (a <= bb) { tmp.fill(1, tz * N + a, tz * N + bb + 1); any = true; }
+            if (a <= bb) { const s0 = tz * N + a, s1 = tz * N + bb + 1; tmp.fill(1, s0, s1); any = true; if (s0 < lo) lo = s0; if (s1 > hi) hi = s1; }
           }
         }
         if (!any) { tb.set(team, null); continue; }
         const spans = [];
-        let i = 0;
-        while (i < NN) {
+        let i = lo;
+        while (i < hi) {
           if (!tmp[i]) { i++; continue; }
           const s = i;
           while (i < NN && tmp[i]) i++;
           spans.push(s, i);
         }
+        tmp.fill(0, lo, hi);
         tb.set(team, Int32Array.from(spans));
       }
     }

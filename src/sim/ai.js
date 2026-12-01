@@ -95,7 +95,13 @@ const CAMP_GAP = 14, CAMP_TREES = 16, CAMP_MINES = 3;
 // enemy soldiers are seen near it (owner: a razed farm was put back on the same spot at once)
 const LOST_R = 8, LOST_S = 75, LOST_FOE_R = 14;
 // controller fields that the generic save skips (references, caches handled separately, identity)
-const AI_SKIP = new Set(['game', 'd', 'pid', 'playerId', 'mem', 'vis', 'exp', 'vstamp', '_idx', '_idxDirty', '_bound', '_expLoad', 'dbgInfo', 'debug', '_lostAt']);
+// villagers picked as builders for the placement being set up right now (never left in it between calls). A Set,
+// not a flag on the unit: adding and deleting a key on a unit turned it into a slow dictionary-mode object for good.
+const AI_BUSY = new Set();
+const AI_SKIP = new Set(['game', 'd', 'pid', 'playerId', 'mem', 'vis', 'exp', 'vstamp', '_idx', '_idxDirty', '_bound', '_expLoad', 'dbgInfo', 'debug', '_lostAt', '_vb']);
+// scratch grid for merging building sight discs in _vision, all zero between uses (shared: used synchronously)
+let VIS_TMP = null;
+const visTmp = (n) => (VIS_TMP && VIS_TMP.length === n ? VIS_TMP : (VIS_TMP = new Uint8Array(n)));
 const TYPED = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array };
 function nowMs() { try { return performance.now(); } catch (e) { return Date.now(); } }
 
@@ -254,7 +260,27 @@ export class AIController {
     // (the same sight as the fog: soldiers see past the longest weapon range, an unfinished foundation sees nothing)
     const span = (a, b) => { vis.fill(st, a, b); exp.fill(1, a, b); };
     for (const u of c.units) if (!u.aboard && !u.garrisoned) forDisc(N, u.x, u.z, unitLos(u.type, c.me), span);
-    for (const b of c.blds) if (b.done) forDisc(N, b.x, b.z, buildingLos(b, c.me), span);
+    // own finished buildings (2026-12-01, lag with many buildings: every think stamped one disc per wall piece): their
+    // discs merged into row spans, made again only when the list of (position, sight) changes - the same tiles get the
+    // same marks (stamping is order-free: every span writes the same two values)
+    const vb = this._vb || (this._vb = { k: [], sp: null });
+    let n = 0, same = !!vb.sp;
+    for (const b of c.blds) if (b.done) {
+      const r = buildingLos(b, c.me), k = vb.k;
+      if (k[n] !== b.x || k[n + 1] !== b.z || k[n + 2] !== r) { same = false; k[n] = b.x; k[n + 1] = b.z; k[n + 2] = r; }
+      n += 3;
+    }
+    if (vb.k.length !== n) { same = false; vb.k.length = n; }
+    if (!same) {
+      const tmp = visTmp(N * N), k = vb.k; let lo = N * N, hi = 0;
+      const mark = (a, b) => { tmp.fill(1, a, b); if (a < lo) lo = a; if (b > hi) hi = b; };
+      for (let i = 0; i < n; i += 3) forDisc(N, k[i], k[i + 1], k[i + 2], mark);
+      const sp = [];
+      for (let i = lo; i < hi;) { if (!tmp[i]) { i++; continue; } const s = i; while (i < hi && tmp[i]) i++; sp.push(s, i); }
+      if (hi > lo) tmp.fill(0, lo, hi);
+      vb.sp = Int32Array.from(sp);
+    }
+    for (let i = 0, sp = vb.sp; i < sp.length; i += 2) span(sp[i], sp[i + 1]);
     for (const u of g.units) {
       if (u.dead || !this.foe(u.owner) || u.aboard || u.garrisoned || u.train) continue;
       if (vis[this.tile(u.x, u.z)] === st) this._see(u);
@@ -643,7 +669,7 @@ export class AIController {
     let best = null, bd = Infinity;
     const cnt = work && work.cnt, want = c.want;
     for (const v of c.vills) {
-      if (v.id === this.scoutId || v._aiBusy) continue;
+      if (v.id === this.scoutId || AI_BUSY.has(v)) continue;
       let o = v.order;
       if (o && o.type === 'build') continue;
       if (o && o.type === 'return' && o.resume) o = o.resume;
@@ -1250,9 +1276,9 @@ export class AIController {
     for (let i = 0; i < n; i++) {
       const v = this._nearestVill(c, sx, sz, work);
       if (!v || ids.includes(v.id)) break;
-      ids.push(v.id); if (c.work) this._release(c.work, v); v._aiBusy = true;
+      ids.push(v.id); if (c.work) this._release(c.work, v); AI_BUSY.add(v);
     }
-    for (const id of ids) { const v = g.getEntity(id); if (v) delete v._aiBusy; }
+    for (const id of ids) { const v = g.getEntity(id); if (v) AI_BUSY.delete(v); }
     if (!ids.length) return false;
     const out = g.placeLine(this.pid, type, tiles.map(([x, z]) => [x, z]), ids);
     if (!out || !out.length) return false;
@@ -1538,11 +1564,11 @@ export class AIController {
       if (!v || ids.includes(v.id)) break;
       ids.push(v.id);
       if (work) this._release(work, v);
-      v._aiBusy = true;
+      AI_BUSY.add(v);
     }
     if (!ids.length) return false;
     const id = g.placeBuilding(this.pid, type, spot.tx, spot.tz, ids);
-    for (const vid of ids) { const v = g.getEntity(vid); if (v) delete v._aiBusy; }
+    for (const vid of ids) { const v = g.getEntity(vid); if (v) AI_BUSY.delete(v); }
     if (id == null || id === false) { this.failPlace[key] = g.time; return false; }
     for (const vid of ids) this.assignT.set(vid, g.time);
     if (c.work) c.work.build += ids.length;
