@@ -187,18 +187,22 @@ export function menu3Main(ui, note) {
   safe(() => interruptedEntry(ui, listEl, multiCard));
   addItem(SVG_HAMMER, tr('Sandbox'), tr('Serbest kur'), () => ui._menuSetup(true));
   // (opening the save freezes the page: the card shows its ring first, src/ui/busy.js)
-  const contCard = addItem(SVG_PLAY, tr('Devam Et'), tr('Kayıt yok'), () => withBusy(contCard, () => Promise.resolve(safe(() => ui.app.continueLast(), false)).then((ok) => {
+  const contCard = addItem(SVG_PLAY, tr('Devam Et'), '…', () => withBusy(contCard, () => Promise.resolve(safe(() => ui.app.continueLast(), false)).then((ok) => {
     if (!ok && ui.app.lastLoadError && ui.mode === 'menu') ui._menuSaves(ui.app.lastLoadError);
   }).catch(() => {}), { paint: true }));
   const savesCard = addItem(SVG_FLOPPY, tr('Kayıtlı Oyunlar'), '', () => ui._menuSaves());
   contCard.disabled = true;
-  Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => {
+  // (this PC's saves at once, the cloud's when they arrive: last = the list is complete. Until then no saves here
+  //  is not yet "Kayıt yok": the sign stays "…")
+  const fillSaves = (l, last) => {
     if (!listEl.isConnected) return;
     const n = (l && l.length) | 0;
     contCard.disabled = !n;
-    const cs = contCard.querySelector('.m3-item-sub'); if (cs) cs.textContent = n ? tr('Son kayıttan') : tr('Kayıt yok');
-    const ss = savesCard.querySelector('.m3-item-sub'); if (ss) ss.textContent = n ? n + tr(' kayıt') : tr('Kayıt yok');
-  }).catch(() => {});
+    const cs = contCard.querySelector('.m3-item-sub'); if (cs) cs.textContent = n ? tr('Son kayıttan') : last ? tr('Kayıt yok') : '…';
+    const ss = savesCard.querySelector('.m3-item-sub'); if (ss) ss.textContent = n ? n + tr(' kayıt') : last ? tr('Kayıt yok') : '';
+  };
+  if (ui.app.watchSaves) safe(() => ui.app.watchSaves(fillSaves));
+  else Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => fillSaves(l, true)).catch(() => {});
   leftInner.append(listEl);
   if (newsEl) leftInner.append(newsEl);
   leftCol.append(leftInner);

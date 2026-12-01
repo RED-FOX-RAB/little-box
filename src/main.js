@@ -257,6 +257,15 @@ const app = {
   // opts.fresh: the save screens (the cloud list is read again when it is older than 5 minutes; else 30)
   listSaves(opts) { return mergedSaves(false, opts); },
   listMpSaves(opts) { return mergedSaves(true, opts); },
+  // the single-player save list for the main menu's cards, in two steps: fn(list, false) at once with what this PC
+  // has (the cards said "Kayıt yok" for up to 3 s while the cloud's list was on its way), then fn(list, true) with
+  // the cloud's saves merged in. Signed out, or no cloud: one call, fn(list, true).
+  watchSaves(fn) {
+    let full = false;
+    const call = (l, last) => { try { fn(l || [], last); } catch (err) { console.warn('[saves]', err); } };
+    if (cloudOn()) mergedSaves(false, { local: true }).then((l) => { if (!full) call(l, false); }).catch(() => {});
+    mergedSaves(false).then((l) => { full = true; call(l, true); }).catch(() => {});
+  },
   // a save record; a cloud-only (or newer cloud) copy is downloaded, verified and cached locally first
   async getSave(key) {
     const it = saveIndex.get(key);
@@ -440,11 +449,14 @@ function notifyTp(game, text, type) {
 }
 // the local saves of the signed-in account (+ its cloud saves). Saves of other accounts used on this PC stay hidden;
 // saves from before accounts (no owner) are taken over by the first account that lists them.
+// opts.local: only what this PC has, without waiting for the cloud (for a first, quick answer: nothing is taken
+// over or remembered here; the full call that runs next to it does that)
 async function mergedSaves(mp, opts = {}) {
   if (!cloudOn()) return [];
   const me = ownerUid();
   const pick = s => (mp ? !!s.mp : !s.mp && !storage.isMpKey(s.key));
   const all = (await storage.list()).filter(pick);
+  if (opts && opts.local) return mergeSaveLists(all.filter(s => s.owner === me || (!s.owner && !!me)), []);
   for (const s of all) {
     if (s.owner || !me) continue;
     try { const rec = await storage.get(s.key); if (rec && !rec.owner) { rec.owner = me; await storage.put(s.key, rec); } s.owner = me; } catch (err) { console.warn('[saves]', err); }
