@@ -487,11 +487,14 @@ export class UI {
     const cont = item('x-explore', tr('Devam Et'), '', () => withBusy(cont, () => Promise.resolve(safe(() => this.app.continueLast(), false)).then((ok) => { if (!ok && this.app.lastLoadError && this.mode === 'menu') this._menuSaves(this.app.lastLoadError); }).catch(() => {}), { paint: true }));
     const saves = item('x-save', tr('Kayıtlı Oyunlar'), '', () => this._menuSaves());
     cont.disabled = true;
-    Promise.resolve(safe(() => this.app.listSaves(), [])).then((l) => {
+    // (this PC's saves at once, the cloud's when they arrive: last = the list is complete)
+    const fillSaves = (l, last) => {
       const n = (l && l.length) | 0; cont.disabled = !n;
-      const c = cont.querySelector('.mm'); if (c) c.textContent = n ? tr('son kayıttan') : tr('kayıt yok');
+      const c = cont.querySelector('.mm'); if (c) c.textContent = n ? tr('son kayıttan') : last ? tr('kayıt yok') : '';
       const v = saves.querySelector('.mm'); if (v) v.textContent = n ? n + tr(' kayıt') : '';
-    }).catch(() => {});
+    };
+    if (this.app.watchSaves) safe(() => this.app.watchSaves(fillSaves));
+    else Promise.resolve(safe(() => this.app.listSaves(), [])).then((l) => fillSaves(l, true), () => fillSaves([], true));
     // three small ones in a row
     const row = el('div', 'mrow'); box.append(row);
     const small = (icon, text, fn, badge) => this._mbtn(row, `${badge ? '<span class="up-badge">' + badge + '</span>' : ''}${ico(icon)}<span>${text}</span>`, fn, 'small msq');

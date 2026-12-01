@@ -249,14 +249,17 @@ export function menu2Main(ui, note) {
   const savesBtn = navItem(ico('x-save'), tr('Kayıtlı Oyunlar'), () => ui._menuSaves(), { meta: '' });
 
   contBtn.disabled = true;
-  Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => {
+  // (this PC's saves at once, the cloud's when they arrive: last = the list is complete)
+  const fillSaves = (l, last) => {
     if (!navList.isConnected) return;
     const n = (l && l.length) | 0;
     contBtn.disabled = !n;
-    contBtn.title = n ? tr('son kayıttan') : tr('kayıt yok');
+    contBtn.title = n ? tr('son kayıttan') : last ? tr('kayıt yok') : '';
     const sm = savesBtn.querySelector('.m2-nav-meta');
     if (sm) sm.textContent = n ? String(n) : '';
-  }).catch(() => {});
+  };
+  if (ui.app.watchSaves) safe(() => ui.app.watchSaves(fillSaves));
+  else Promise.resolve(safe(() => ui.app.listSaves(), [])).then((l) => fillSaves(l, true), () => fillSaves([], true));
 
   navList.append(h('div', 'm2-nav-sep'));
   navItem(ico('x-quests'), tr('Nasıl Oynanır'), () => ui._menuHowto(), { cls: 'm2-nav-sub' });

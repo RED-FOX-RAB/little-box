@@ -2000,7 +2000,12 @@ export class EntityView {
       }
     }
     this._subs = [];
-    try { loadGlbModels(); loadCrop(); if (game && game.players) glbWarmColors(game.players.map(p => this._color(p.id))); } catch (err) { /* procedural models only */ }
+    try {
+      // (the main menu's background village: only its own age's models at first, glb-models.js loadGlbModels)
+      const demo = !!(game && game.cfg && game.cfg.demo && game.players && game.players.length);
+      loadGlbModels(demo ? Math.min(...game.players.map(p => p.age | 0)) : null);
+      loadCrop(); if (game && game.players) glbWarmColors(game.players.map(p => this._color(p.id)));
+    } catch (err) { /* procedural models only */ }
     try {
       const ev = game && game.events;
       if (ev && typeof ev.on === 'function') {
