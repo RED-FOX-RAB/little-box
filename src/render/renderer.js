@@ -566,6 +566,7 @@ export class Renderer {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: makeDetailTexture(), roughness: 0.95, metalness: 0 });
     this.patchMaterial(mat);
+    this._seat = new Uint8Array(N * N);   // per tile: decor (1) / trees (2) to seat again on the next terrain patch there
     const mesh = (this.terrain = new THREE.Mesh(geo, mat));
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -694,41 +695,92 @@ export class Renderer {
   // the sim changed heights in a rectangle of vertices (a levelled foundation): move those terrain vertices and
   // recompute their normals (the heights array is shared with the sim, units and buildings follow by themselves)
   _patchTerrain(r) {
-    const t = this.terrain; if (!t || !r) return;
+    const t = this.terrain; if (!t || !r || !this._seat) return;
     const N = this.N, W = N + 1, H = this._heights, pos = t.geometry.attributes.position, nrm = t.geometry.attributes.normal;
     const x0 = Math.max(0, r.x0 - 1), z0 = Math.max(0, r.z0 - 1), x1 = Math.min(N, r.x1 + 1), z1 = Math.min(N, r.z1 + 1);
     const h = (x, z) => H[clamp(z, 0, N) * W + clamp(x, 0, N)];
+    // (every building asks for its patch and most find the ground as it already is: what really changed is tracked,
+    //  so an unchanged patch uploads nothing and re-seats nothing)
+    const P = pos.array, Q = nrm.array, seat = this._seat;
+    let pLo = 1e9, pHi = -1, nLo = 1e9, nHi = -1;
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-      const i = z * W + x;
-      pos.array[i * 3 + 1] = H[i];
+      const i = z * W + x, j = i * 3;
+      if (P[j + 1] !== H[i]) {
+        P[j + 1] = H[i];
+        if (i < pLo) pLo = i; pHi = i;
+        // decor and trees sit on the lowest ground within their radius (under a tile): every tile this vertex reaches
+        for (let tz = Math.max(0, z - 2), tzE = Math.min(N - 1, z + 1); tz <= tzE; tz++) for (let tx = Math.max(0, x - 2), txE = Math.min(N - 1, x + 1); tx <= txE; tx++) seat[tz * N + tx] = 3;
+      }
       const nx = h(x - 1, z) - h(x + 1, z), nz = h(x, z - 1) - h(x, z + 1), l = Math.hypot(nx, 2, nz);
-      nrm.array[i * 3] = nx / l; nrm.array[i * 3 + 1] = 2 / l; nrm.array[i * 3 + 2] = nz / l;
+      const a = Q[j], b = Q[j + 1], c = Q[j + 2];
+      Q[j] = nx / l; Q[j + 1] = 2 / l; Q[j + 2] = nz / l;
+      if (Q[j] !== a || Q[j + 1] !== b || Q[j + 2] !== c) { if (i < nLo) nLo = i; nHi = i; }
     }
-    pos.needsUpdate = true; nrm.needsUpdate = true;
+    this._terrRange(pos, pLo, pHi); this._terrRange(nrm, nLo, nHi);
     // re-seat decor (grass, flowers, rocks) and standing trees inside the levelled area so they never float above a lowered bank
-    if (this._decorIdx && this._decorMeshes) {
-      const idx = this._decorIdx, ms = this._decorMeshes, metas = this._decorMeta, dirty = new Set();
-      const tx0 = Math.max(0, x0), tz0 = Math.max(0, z0), tx1 = Math.min(N - 1, x1), tz1 = Math.min(N - 1, z1);
-      for (let tz = tz0; tz <= tz1; tz++) for (let tx = tx0; tx <= tx1; tx++) {
-        const list = idx.get(tz * N + tx); if (!list) continue;
-        for (let k = 0; k < list.length; k++) {
+    // (only on tiles whose ground moved since they were last seated: what stands on the others is where it would be put again)
+    const idx = this._decorMeshes ? this._decorIdx : null, ms = this._decorMeshes, metas = this._decorMeta, tIdx = this.trees ? this._treeIdx : null;
+    const tx1 = Math.min(N - 1, x1), tz1 = Math.min(N - 1, z1);
+    for (let tz = z0; tz <= tz1; tz++) for (let tx = x0; tx <= tx1; tx++) {
+      const key = tz * N + tx, f = seat[key];
+      if (f & 1) {
+        seat[key] = f & 2;
+        const list = idx && idx.get(key);
+        if (list) for (let k = 0; k < list.length; k++) {
           const p = list[k], mi = p >> 16, ii = p & 0xffff, m = ms[mi], arr = m.instanceMatrix.array, off = ii * 16;
           if (arr[off] === 0 && arr[off + 5] === 0 && arr[off + 10] === 0) continue; // hidden under a building
           const x = arr[off + 12], z = arr[off + 14], mt = metas && metas[mi];
           const rad = mt ? mt[ii * 2] : 0, sink = mt ? mt[ii * 2 + 1] : -0.02;
+          const old = arr[off + 13];
           arr[off + 13] = this.slopeGroundY(x, z, rad) + sink;
-          dirty.add(m);
+          if (arr[off + 13] !== old) m.instanceMatrix.needsUpdate = true;
         }
       }
-      for (const m of dirty) m.instanceMatrix.needsUpdate = true;
-    }
-    if (this.trees) {
-      for (const rec of this.trees.values()) {
+      const tl = tIdx && tIdx.get(key);
+      if (tl) for (let k = 0; k < tl.length; k++) {
+        const rec = tl[k];
         if (rec.fall >= 0 || rec.x < x0 || rec.x > x1 || rec.z < z0 || rec.z > z1) continue;
-        rec.y = this.slopeGroundY(rec.x, rec.z, 0.2) - 0.04;
+        const y = f & 2 ? this.slopeGroundY(rec.x, rec.z, 0.2) - 0.04 : rec.y;
+        // (the matrix is the one already there unless the ground or the wood left in the tree changed)
+        if (y === rec.y && rec.e.amount === rec.amt) continue;
+        rec.y = y; rec.amt = rec.e.amount;
         this._setTree(rec, this._amtScale(rec), 0);
       }
+      // (a tile on the far edge of the box is only partly inside it: its trees beyond the edge are still to be seated)
+      if ((f & 2) && tx + 1 <= x1 && tz + 1 <= z1) seat[key] &= 1;
     }
+  }
+  // part of a terrain attribute changed (vertices lo..hi): only that span is sent to the GPU, not the whole map's
+  // buffer (three r160 update ranges; the spans of one frame are joined; without them everything is sent as before)
+  _terrRange(attr, lo, hi) {
+    if (hi < lo) return;   // (nothing moved: nothing to send)
+    attr.needsUpdate = true;
+    const R = attr.updateRanges;
+    if (!R || !attr.addUpdateRange) return;
+    let s = lo * 3, e = (hi + 1) * 3;
+    for (let i = R.length - 1; i >= 0; i--) {
+      const r = R[i];
+      if (s > r.start + r.count || e < r.start) continue;
+      if (r.start < s) s = r.start;
+      if (r.start + r.count > e) e = r.start + r.count;
+      R.splice(i, 1); i = R.length;   // (the grown span may now touch another one)
+    }
+    if (R.length >= 8) { for (const r of R) { if (r.start < s) s = r.start; if (r.start + r.count > e) e = r.start + r.count; } R.length = 0; }
+    attr.addUpdateRange(s, e - s);
+  }
+  // standing trees by tile (z * N + x, clamped into the map), so a terrain patch visits only its own box
+  _treeIdxAdd(rec) {
+    const N = this.N, key = clamp(Math.floor(rec.z), 0, N - 1) * N + clamp(Math.floor(rec.x), 0, N - 1);
+    let l = this._treeIdx.get(key);
+    if (!l) this._treeIdx.set(key, l = []);
+    l.push(rec);
+  }
+  _treeIdxDel(rec) {
+    const N = this.N, key = clamp(Math.floor(rec.z), 0, N - 1) * N + clamp(Math.floor(rec.x), 0, N - 1), l = this._treeIdx && this._treeIdx.get(key);
+    if (!l) return;
+    const i = l.indexOf(rec);
+    if (i >= 0) { l[i] = l[l.length - 1]; l.pop(); }
+    if (!l.length) this._treeIdx.delete(key);
   }
 
   _buildWater() {
@@ -793,7 +845,7 @@ export class Renderer {
   }
 
   _buildTrees() {
-    this.trees = new Map();
+    this.trees = new Map(); this._treeIdx = new Map();
     this._falling = [];
     const list = [];
     for (const e of this.game.entities.values()) if (e.kind === 'resource' && e.type === 'tree') list.push(e);
@@ -890,7 +942,7 @@ export class Renderer {
       s: (e.scale || 1) * (0.85 + v * 0.09 + h * 0.2), sy: 0.9 + hash2(e.z, e.x) * 0.3,
       rot: h * Math.PI * 2, amt: e.amount, fall: -1,
     };
-    this.trees.set(e.id, rec);
+    this.trees.set(e.id, rec); this._treeIdxAdd(rec);
     tm.trunk.count = tm.leaf.count = tm.n;
     this._setTree(rec, this._amtScale(rec), 0);
     const c = this._leafCols[kind][v].clone().multiplyScalar(0.9 + h * 0.25);
@@ -943,7 +995,7 @@ export class Renderer {
       const t = rec.fall;
       if (t >= 1.5) {
         this._setTree(rec, 0, 0);
-        this.trees.delete(rec.e.id);
+        this.trees.delete(rec.e.id); this._treeIdxDel(rec);
         this._falling.splice(i, 1);
         if (this._fogAt(rec.x, rec.z) === 2) this.fx.burst('dust', rec.x, rec.y + 0.1, rec.z);
       } else {
