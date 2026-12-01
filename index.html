@@ -102,10 +102,18 @@ html.theme3 #boot-splash { background: #0b0c0a; }
    from the CDN, nothing of it has run yet and the same files are loaded from this host */
 (function () {
   var base = window.AEVUM_CODE || './';
+  function dropSplash() { var el = document.getElementById('boot-splash'); if (el && el.remove) el.remove(); }
+  function onBootFail() { if (!window.__aevumBooted) dropSplash(); }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('error', onBootFail);
+    window.addEventListener('unhandledrejection', onBootFail);
+  }
   function load(src, fallback) {
     var s = document.createElement('script');
     s.type = 'module'; s.src = src;
-    if (fallback) s.onerror = function () { console.warn('[cdn] code from this host'); window.AEVUM_CODE = './'; load(fallback, null); };
+    s.onerror = fallback
+      ? function () { console.warn('[cdn] code from this host'); window.AEVUM_CODE = './'; load(fallback, null); }
+      : dropSplash;
     document.body.appendChild(s);
   }
   load(base + 'src/main.js', base === './' ? null : './src/main.js');

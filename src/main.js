@@ -45,6 +45,7 @@ const NET_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop',
   'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell'];
 
 function showError(err) {
+  hideSplash();
   console.error(err);
   let el = document.getElementById('boot-error');
   if (!el) {
@@ -743,6 +744,7 @@ function frame(now) {
 
 // the loading sign of index.html (#boot-splash) goes when the first menu is up (or an error has to be read)
 function hideSplash() {
+  if (typeof window !== 'undefined') window.__aevumBooted = true;
   const el = document.getElementById('boot-splash');
   if (!el || el.classList.contains('out')) return;
   el.classList.add('out');   // (a short fade, then gone)

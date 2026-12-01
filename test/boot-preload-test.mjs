@@ -69,5 +69,32 @@ ok(waits.length === 1 && waits[0] === 'src/i18n.js', 'only src/i18n.js awaits at
 const icons = fs.readFileSync(path.join(ROOT, 'src/icons.js'), 'utf8');
 ok(/export const spriteReady = loadSprite\(\);/.test(icons) && /window\.AEVUM_SPRITE/.test(icons) && /window\.AEVUM_SPRITE = import\(/.test(html), 'the icon sprite: started by index.html, taken by icons.js without holding the modules');
 
+console.log('boot splash on errors');
+function runBody({ code = 'https://cdn.jsdelivr.net/gh/flickrz/aevum-rts@' + 'a'.repeat(40) + '/', fail = () => false, fire = null } = {}) {
+  let removed = 0;
+  const splash = { remove() { removed++; } }, listeners = {}, scripts = [];
+  const win = { AEVUM_CODE: code, addEventListener: (k, fn) => { (listeners[k] = listeners[k] || []).push(fn); } };
+  const document = {
+    getElementById: (id) => (id === 'boot-splash' && !removed ? splash : null),
+    createElement: () => ({ type: '', src: '', onerror: null }),
+    body: { appendChild: (s) => { scripts.push(s.src); if (fail(s.src) && s.onerror) s.onerror(); } },
+  };
+  vm.runInContext(inline[2], vm.createContext({ window: win, document, console: { warn() {} } }));
+  if (fire && listeners[fire]) for (const fn of listeners[fire]) fn();
+  return { removed, scripts };
+}
+let b0 = runBody({ fail: (s) => s.startsWith('https://') });
+ok(b0.scripts.length === 2 && b0.removed === 0, 'CDN fails -> host fallback loads, splash stays until main.js runs');
+b0 = runBody({ fail: () => true });
+ok(b0.scripts.length === 2 && b0.removed === 1, 'both CDN and host fail -> splash is removed');
+b0 = runBody({ code: './', fail: () => true });
+ok(b0.scripts.length === 1 && b0.removed === 1, 'local host fails -> splash is removed');
+b0 = runBody({ fire: 'error' });
+ok(b0.removed === 1, 'uncaught error before boot -> splash is removed');
+b0 = runBody({ fire: 'unhandledrejection' });
+ok(b0.removed === 1, 'unhandled rejection before boot -> splash is removed');
+const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+ok(/function showError\([^)]*\)\s*\{\s*hideSplash\(\);/.test(mainSrc), 'showError() dismisses the boot splash');
+
 console.log(bad ? 'FAILED ' + bad : 'ALL OK');
 process.exit(bad ? 1 : 0);
