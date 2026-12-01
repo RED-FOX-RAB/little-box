@@ -3011,7 +3011,7 @@ export class EntityView {
     const pool = this.ghosts = [];
     let extra = null;
     if (specs.length > 1 || (specs[0] && MASKED[specs[0].type])) {
-      if (!this._links) this._buildLinks();
+      if (!this._links || this._linksBuilt !== this._linksVer) { this._buildLinks(); this._linksBuilt = this._linksVer; }
       const N = this.game.map.size; extra = new Set();
       for (const s of specs) if (s && MASKED[s.type]) extra.add(s.tz * N + s.tx);
     }
