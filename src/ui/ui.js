@@ -115,6 +115,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const mention = (h) => h.replace(/@claude/gi, '<span class="cmention">@claude</span>');
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const safe = (fn, def) => { try { return fn(); } catch (err) { return def; } };
+const SEL_TILES = 200;   // tiles shown of a multi-selection
+// the inside of a command card button
+const cmdHtml = (s) => `<span>${s.icon}</span><span class="hk">${s.hotkey}</span>${s.lbl ? `<span class="lbl">${s.lbl}</span>` : ''}`;
 const fmtTime = (s) => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60); return (m < 10 ? '0' : '') + m + ':' + String(s % 60).padStart(2, '0'); };
 const hex = (c) => '#' + (c >>> 0).toString(16).padStart(6, '0');
 const PLAYER_HEX = PLAYER_COLORS.map(hex);
@@ -957,12 +960,18 @@ export class UI {
 
   _rewardText(rw) { return RES_LIST.filter((r) => rw[r]).map((r) => `${RES_ICON[r]}+${rw[r]}`).join(' '); }
 
-  onSelectionChanged(ids) {
+  // pruned (main.js frame): the selection lost its dead units and nothing else. In a fight with a big army selected
+  // that happens several times a second, and each time the whole selection panel (up to 200 tiles) and the 15
+  // command buttons were built again: now the dead units' tiles are taken out and the buttons stay (_pruneSel,
+  // _cardKeep). What is on screen afterwards is what a rebuild gives (test/sel-prune-test.mjs).
+  onSelectionChanged(ids, pruned = false) {
     this.sel = (ids || []).slice();
     this.page = 'root';
     this.cardSig = null; this.selSig = null;
     this.tipEl.classList.add('hidden');
-    if (this.mode === 'hud' && this.game) { this._refreshSel(); this._refreshCard(); }
+    this._pruned = !!pruned;
+    try { if (this.mode === 'hud' && this.game) { this._refreshSel(); this._refreshCard(); } }
+    finally { this._pruned = false; }
   }
 
   setPlacement(type, opts) {
@@ -1370,7 +1379,7 @@ export class UI {
   _refreshSel() {
     const ents = this._ents();
     const sig = ents.map((e) => e.id).join(',') + '|' + (ents.length === 1 ? (ents[0].queue?.map((q) => q.kind + q.id).join(';') ?? '') + (ents[0].done ? 'd' : 'u') : ents.map((x) => (x.kind === 'building' ? (x.queue?.map((q) => q.kind + q.id).join(';') ?? '') + (x.done ? 'd' : 'u') : '')).join(','));
-    if (sig !== this.selSig) { this.selSig = sig; this._buildSel(ents); }
+    if (sig !== this.selSig) { this.selSig = sig; if (!(this._pruned && this._pruneSel(ents))) this._buildSel(ents); }
     if (!ents.length) return;
     if (ents.length === 1) {
       const e = ents[0], fog = e.kind === 'building' && this._fogged(e), f = fog ? 1 : Math.max(0, Math.min(1, e.kind === 'resource' ? (e.amount / (e.maxAmount || 1)) : e.hp / (e.maxHp || 1)));
@@ -1490,6 +1499,7 @@ export class UI {
     const prevGrpScroll = p.querySelector('.mgrp')?.scrollTop || 0;
     p.innerHTML = '';
     this._selBar = this._selHt = this._selStats = this._selQs = this._selMu = this._selQb = this._selQbT = null;
+    this._selIds = this._selRow = this._selChips = this._selGrid = this._selTiles = null;
     p.classList.toggle('empty', !ents.length);
     if (!ents.length) return;
     if (ents.length === 1) {
@@ -1545,10 +1555,12 @@ export class UI {
         const by = new Map(); for (const x of ents) by.set(x.type, (by.get(x.type) || 0) + 1);
         const row = el('div', 'mgrp', `<b>${ents.length} birim</b>`);
         row.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+        this._selRow = row; this._selChips = [];
         for (const [t, n] of [...by].sort((a, b) => b[1] - a[1])) {
           const d = this._def({ kind: ents.find((x) => x.type === t).kind, type: t });
           const c = el('button', 'mg', `${d.icon || ico('x-unknown')}<b>×${n}</b>`);
-          this._tip(c, () => ({ name: `${n} × ${tr(d.name)}`, desc: tr('Tıkla: yalnızca bunları seç. Shift + tık: seçimden çıkar. Ctrl + tık: ekrandaki bütün {0} birimlerini seç.', tr(d.name)) }));
+          const chip = { t, n, node: c }; this._selChips.push(chip);   // (n changes when units of the type die: _pruneSel)
+          this._tip(c, () => ({ name: `${chip.n} × ${tr(d.name)}`, desc: tr('Tıkla: yalnızca bunları seç. Shift + tık: seçimden çıkar. Ctrl + tık: ekrandaki bütün {0} birimlerini seç.', tr(d.name)) }));
           c.onclick = (ev) => {
             this._click(); this._hideTip();
             const cur = this.app.selection || this.sel, typeOf = (id) => safe(() => this.game.getEntity(id)?.type, null);
@@ -1568,21 +1580,56 @@ export class UI {
       }
       const grid = el('div', 'multi');
       grid.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
-      ents.slice(0, 200).forEach((e) => {   // (a 500-unit box selection would rebuild 500 cards per refresh)
-        const d = this._def(e);
-        const m = el('div', 'mu', `${d.icon || ico('x-unknown')}<i></i>`);
-        this._tip(m, () => ({ name: tr(d.name), desc: tr('Tıkla: yalnızca bunu seç. Shift + tık ya da sağ tık: seçimden çıkar.') }));
-        const drop = () => { this._click(); this._hideTip(); this.app.select?.((this.app.selection || this.sel).filter((id) => id !== e.id)); };
-        m.onclick = (ev) => { if (ev.shiftKey) { drop(); return; } this._click(); this.app.select?.([e.id]); };
-        m.oncontextmenu = (ev) => { ev.preventDefault(); drop(); };
-        grid.append(m);
-      });
+      const tiles = [];
+      ents.slice(0, SEL_TILES).forEach((e) => { const m = this._muTile(e); tiles.push(m); grid.append(m); });   // (a 500-unit box selection would rebuild 500 cards per refresh)
       host.append(grid);
       if (prevScroll) grid.scrollTop = prevScroll;
       this._selMu = p.querySelectorAll('.mu i');
       this._selQb = p.querySelector('.mbqbar');
       this._selQbT = p.querySelector('.mbq b');
+      if (this._selRow) { this._selIds = ents.map((e) => e.id); this._selGrid = grid; this._selTiles = tiles; }   // (the layout _pruneSel can update)
     }
+  }
+  // one unit / building tile of a multi-selection
+  _muTile(e) {
+    const d = this._def(e);
+    const m = el('div', 'mu', `${d.icon || ico('x-unknown')}<i></i>`);
+    m._id = e.id; m._type = e.type;
+    this._tip(m, () => ({ name: tr(d.name), desc: tr('Tıkla: yalnızca bunu seç. Shift + tık ya da sağ tık: seçimden çıkar.') }));
+    const drop = () => { this._click(); this._hideTip(); this.app.select?.((this.app.selection || this.sel).filter((id) => id !== e.id)); };
+    m.onclick = (ev) => { if (ev.shiftKey) { drop(); return; } this._click(); this.app.select?.([e.id]); };
+    m.oncontextmenu = (ev) => { ev.preventDefault(); drop(); };
+    return m;
+  }
+  // The multi-selection panel after some of its units died: their tiles go, the counts follow, the tiles that did
+  // not fit (more than SEL_TILES selected) move up. Exactly what _buildSel(ents) would put there.
+  // -> false: not that case (another layout, a changed order or type): the caller builds the panel
+  _pruneSel(ents) {
+    const old = this._selIds, row = this._selRow, chips = this._selChips, grid = this._selGrid, tiles = this._selTiles;
+    if (!old || !row || !chips || !grid || !tiles || !grid.isConnected) return false;
+    if (ents.length < 2 || ents.length >= old.length || ents.every((x) => x.kind === 'building')) return false;
+    // the new list is the old one without some entries, in the old order
+    const gone = new Set();
+    { let j = 0; for (let i = 0; i < old.length; i++) { if (j < ents.length && ents[j].id === old[i]) j++; else gone.add(old[i]); } if (j !== ents.length) return false; }
+    const keep = tiles.filter((m) => !gone.has(m._id));
+    for (let i = 0; i < keep.length; i++) if (keep[i]._id !== ents[i].id || keep[i]._type !== ents[i].type) return false;
+    const by = new Map(); for (const x of ents) by.set(x.type, (by.get(x.type) || 0) + 1);
+    const chipOf = new Map(); for (const c of chips) chipOf.set(c.t, c);
+    const order = [...by].sort((a, b) => b[1] - a[1]);
+    for (const [t] of order) if (!chipOf.has(t)) return false;
+    // ---- nothing was touched up to here ----
+    const head = row.firstChild, txt = `${ents.length} birim`;
+    if (head.textContent !== txt) head.textContent = txt;
+    const next = order.map(([t, n]) => { const c = chipOf.get(t); if (c.n !== n) { c.n = n; c.node.lastChild.textContent = '×' + n; } return c; });
+    for (const c of chips) if (!by.has(c.t)) c.node.remove();
+    const left = chips.filter((c) => by.has(c.t));
+    if (next.some((c, i) => c !== left[i])) for (const c of next) row.append(c.node);   // (a count overtook another: the order of a rebuild)
+    this._selChips = next;
+    for (const m of tiles) if (gone.has(m._id)) m.remove();
+    for (let i = keep.length; i < ents.length && i < SEL_TILES; i++) { const m = this._muTile(ents[i]); keep.push(m); grid.append(m); }
+    this._selTiles = keep; this._selIds = ents.map((e) => e.id);
+    this._selMu = grid.querySelectorAll('.mu i');
+    return true;
   }
 
   // ------------------------------------------------------------------ command card
@@ -1815,21 +1862,33 @@ export class UI {
   // A double click or a second quick press used to hit "Sil" and delete the villagers, and the tooltip jumped to
   // "Sil". After a page switch the card ignores clicks and hover for a moment.)
   _renderCard(ents) {
+    const samePage = this._cardPage === this.page;
     if (this._cardPage !== this.page) { if (this._cardPage != null) this._cardGuardT = performance.now() + CARD_GUARD_MS; this._cardPage = this.page; }
     const specs = this._specs(ents);
+    specs.forEach((s, i) => { if (s) s.hotkey = HOTKEYS[i]; });
+    if (this._pruned && samePage && this._cardKeep(specs)) return;
     this.cardEl.classList.toggle('empty', !specs.some(Boolean)); // no commands -> hide the whole card
     this.cardEl.innerHTML = '';
     this.buttons = [];
     specs.forEach((s, i) => {
       if (!s) { this.cardEl.append(el('div', 'cmd-empty')); this.buttons.push(null); return; }
-      s.hotkey = HOTKEYS[i];
-      const node = el('button', 'cmd', `<span>${s.icon}</span><span class="hk">${s.hotkey}</span>${s.lbl ? `<span class="lbl">${s.lbl}</span>` : ''}`);
-      const b = { node, spec: s, ok: true };
+      const html = cmdHtml(s);
+      const node = el('button', 'cmd', html);
+      const b = { node, spec: s, ok: true, html };
       node.onclick = () => { if (performance.now() < (this._cardGuardT || 0)) return; this._press(b); };
       node.oncontextmenu = (ev) => { ev.preventDefault(); if (this.page !== 'root') this.cardBack(); };   // right click: back to the main card
-      this._tip(node, () => s);
+      this._tip(node, () => b.spec);
       this.cardEl.append(node); this.buttons.push(b);
     });
+  }
+  // A selected unit died and the card would be built again with the same 15 buttons: they stay, and get the new
+  // specs (which act on the units that are left). -> false when any button would look different
+  _cardKeep(specs) {
+    const bs = this.buttons;
+    if (!bs || bs.length !== specs.length || !bs.some(Boolean)) return false;
+    for (let i = 0; i < specs.length; i++) { const b = bs[i], s = specs[i]; if (!b !== !s || (b && (!b.node.isConnected || b.html !== cmdHtml(s)))) return false; }
+    for (let i = 0; i < specs.length; i++) { const b = bs[i]; if (!b) continue; b.spec = specs[i]; if (!b.spec.active) b.node.classList.remove('active'); }
+    return true;
   }
   _press(b) {
     const c = b.spec.check ? safe(b.spec.check, { ok: true }) : { ok: true };

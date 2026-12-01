@@ -63,7 +63,8 @@ const app = {
   net: null, me: 0,
   notice,
 
-  select(ids, silent = false) {
+  // pruned: the same selection without its dead units (frame): the HUD updates its panels in place
+  select(ids, silent = false, pruned = false) {
     const g = app.game;
     const seen = new Set();
     app.selection = (ids || []).filter(id => {
@@ -73,7 +74,7 @@ const app = {
       return e && !e.dead;
     });
     try { app.renderer.setSelection(app.selection); } catch (err) { console.warn(err); }
-    try { app.ui.onSelectionChanged(app.selection); } catch (err) { console.warn(err); }
+    try { app.ui.onSelectionChanged(app.selection, pruned); } catch (err) { console.warn(err); }
     if (!silent && app.selection.length) { app.audio?.ui('select'); app.audio?.voice?.(app.selection, 'select'); }
   },
 
@@ -726,7 +727,7 @@ function frame(now) {
       // drop dead / removed ids from the selection
       if (app.selection.length) {
         const alive = app.selection.filter(id => { const e = game.getEntity(id); return e && !e.dead; });
-        if (alive.length !== app.selection.length) app.select(alive, true);
+        if (alive.length !== app.selection.length) app.select(alive, true, true);
       }
       if (app.demo) app.renderer.cam.yaw += dt * 0.04;
     }
