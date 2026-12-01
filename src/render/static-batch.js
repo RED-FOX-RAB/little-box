@@ -17,6 +17,10 @@ const BUDGET_MS = 2;         // rebuild more than one chunk in a frame only whil
 const INST_MIN = 3000;       // vertices: a mesh this big (a generated building) is instanced, not copied into the merge
 const SH_TOL = 1.0;          // world-unit shift tolerance before slow sun drift triggers shadow re-culling
 const SH_PAD = 1.2;          // conservative shadow-frustum sphere padding (> SH_TOL so no caster is missed)
+// The shadow pass draws instanced models from a position-only, indexed copy of their geometry (shadowGeo): the same
+// triangles with the same vertex positions (so the same shadow map), but ~5k shared vertices instead of ~30k
+// separate ones with normals and uvs per model. false: the model's own mesh casts the shadow, as before.
+const SHADOW_WELD = true;
 
 const _nm = new THREE.Matrix3();
 const _box = new THREE.Box3(), _sv = new THREE.Vector3(), _sp = new THREE.Sphere();
@@ -110,6 +114,40 @@ function mergeWorld(list) {
   return geo;
 }
 
+// position-only, indexed twin of a non-indexed geometry for the shadow pass: vertices with the very same position
+// bits are shared, triangles keep their order and winding (those with two identical corners cover nothing and are
+// left out). Cached on the geometry; null when the geometry is not a plain float triangle soup.
+export function shadowGeo(geo) {
+  const U = geo.userData;
+  if (U.shadowGeo !== undefined) return U.shadowGeo;
+  U.shadowGeo = null;
+  const P = geo.attributes.position;
+  if (geo.index || !P || P.isInterleavedBufferAttribute || P.itemSize !== 3 || !(P.array instanceof Float32Array) || P.count % 3 || geo.morphAttributes.position) return null;
+  const f = P.array, n = P.count, u = new Uint32Array(f.buffer, f.byteOffset, n * 3);
+  let cap = 1024; while (cap < n * 2) cap *= 2;
+  const mask = cap - 1, table = new Int32Array(cap).fill(-1), ou = new Uint32Array(n * 3), id = new Uint32Array(n);
+  let nv = 0;
+  for (let i = 0; i < n; i++) {
+    const a = u[i * 3], b = u[i * 3 + 1], c = u[i * 3 + 2];
+    let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) & mask, v;
+    while ((v = table[h]) !== -1 && (ou[v * 3] !== a || ou[v * 3 + 1] !== b || ou[v * 3 + 2] !== c)) h = (h + 1) & mask;
+    if (v === -1) { v = nv++; table[h] = v; ou[v * 3] = a; ou[v * 3 + 1] = b; ou[v * 3 + 2] = c; }
+    id[i] = v;
+  }
+  const idx = nv > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+  let k = 0;
+  for (let i = 0; i < n; i += 3) {
+    const a = id[i], b = id[i + 1], c = id[i + 2];
+    if (a === b || b === c || a === c) continue;
+    idx[k++] = a; idx[k++] = b; idx[k++] = c;
+  }
+  if (!k) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ou.buffer, 0, nv * 3).slice(), 3));
+  g.setIndex(new THREE.BufferAttribute(idx.slice(0, k), 1));
+  return (U.shadowGeo = g);
+}
+
 export class StaticBatches {
   constructor(scene, onChange = null) {
     this.scene = scene; this.onChange = onChange;
@@ -145,7 +183,7 @@ export class StaticBatches {
   _getInstBatch(k, geo, mat, cast, recv) {
     let b = this.instBatches.get(k);
     if (!b) {
-      b = { k, geo, mat, cast, recv, cap: 0, n: 0, nCam: 0, mesh: null, arr: null, dirty: false };
+      b = { k, geo, mat, cast, recv, cap: 0, n: 0, nCam: 0, mesh: null, shMesh: null, arr: null, dirty: false };
       this._growInstBatch(b, 8);
       this.instBatches.set(k, b);
     }
@@ -168,10 +206,30 @@ export class StaticBatches {
     if (b.mesh) {
       if (b.n) m.instanceMatrix.array.set(b.arr.subarray(0, b.n * 16));
       this.scene.remove(b.mesh); b.mesh.dispose();
+      if (b.shMesh) { this.scene.remove(b.shMesh); b.shMesh.dispose(); b.shMesh = null; }
     }
     m.count = b.n; m.visible = b.n > 0;
     this.scene.add(m);
     b.mesh = m; b.arr = m.instanceMatrix.array; b.cap = cap;
+    // the shadow twin: same instances (the very same matrix attribute), drawn by the shadow pass only. Its count is
+    // every instance (camera-visible + shadow-only) except while the camera pass has it, where it is 0 (no draw).
+    const sg = SHADOW_WELD && b.cast ? shadowGeo(b.geo) : null;
+    if (sg) {
+      const s = new THREE.InstancedMesh(sg, b.mat, 0);
+      s.instanceMatrix = m.instanceMatrix;
+      s.frustumCulled = false; s.castShadow = true; s.receiveShadow = b.recv;
+      s.matrixAutoUpdate = false; s.matrixWorldAutoUpdate = false;
+      s.updateMatrix(); s.matrixWorld.copy(s.matrix); s.matrixWorldNeedsUpdate = false;
+      s.userData.staticBatch = b.k; s.userData.inst = true; s.userData.shadowOnly = true;
+      s.raycast = () => {};
+      s.onBeforeShadow = () => { s.count = b.n; };
+      s.onBeforeRender = () => { s.count = 0; };
+      s.onAfterRender = () => { s.count = b.n; };
+      s.count = b.n; s.visible = b.n > 0;
+      m.castShadow = false;
+      this.scene.add(s);
+      b.shMesh = s;
+    }
   }
   isBuilt(v) {
     const m = v && v.sb;
@@ -469,6 +527,7 @@ export class StaticBatches {
       b.dirty = false;
       m.count = b.nCam;
       m.visible = b.n > 0;
+      if (b.shMesh) { b.shMesh.count = b.n; b.shMesh.visible = b.n > 0; }
       if (b.n > 0) {
         if (m.instanceMatrix.clearUpdateRanges) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, b.n * 16); }
         m.instanceMatrix.needsUpdate = true;
@@ -575,7 +634,7 @@ export class StaticBatches {
     for (const c of this.mChunks.values()) for (const v of c.members) v.sb = null;
     for (const c of this.iChunks.values()) for (const v of c.members) v.sb = null;
     this.mChunks.clear(); this.iChunks.clear();
-    for (const b of this.instBatches.values()) { if (b.mesh) { this.scene.remove(b.mesh); b.mesh.dispose(); } }
+    for (const b of this.instBatches.values()) { if (b.mesh) { this.scene.remove(b.mesh); b.mesh.dispose(); } if (b.shMesh) { this.scene.remove(b.shMesh); b.shMesh.dispose(); b.shMesh = null; } }
     this.instBatches.clear();
     for (const mc of this.macros.values()) this.scene.remove(mc.group);
     this.macros.clear(); this._dirty.clear(); this._instDirty = false; this._instCheck = false;
