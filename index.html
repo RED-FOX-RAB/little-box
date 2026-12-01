@@ -38,6 +38,9 @@
   if (on) document.write('<link rel="modulepreload" href="' + window.AEVUM_CODE + 'src/main.js">');   /* (fetched now, not after the stylesheets) */
   var l = document.getElementById('aevum-css');
   if (on && l) l.onerror = function () { l.onerror = null; console.warn('[cdn] style.css from this host'); l.href = './style.css'; };
+  /* the icon sprite (284 KB) starts to download now, next to the modules, not after all of them (src/icons.js takes this
+     promise of its text). src/cdn.js knows where assets come from: the asset pin on jsDelivr, or this host */
+  if (typeof fetch === 'function') window.AEVUM_SPRITE = import(window.AEVUM_CODE + 'src/cdn.js').then(function (m) { return m.fetchAsset('icons/icons.svg', undefined, { cache: 'no-cache' }); }).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; });
   /* drafts, off unless the URL asks: ?menu2 / ?menu3 pick a main menu draft (its module is imported only then), and
      ?menu3 also turns on the new look for every screen (html.theme3): its fonts and stylesheets are written here, by
      the parser, so the first paint already has them. Without the flag none of this is requested. */

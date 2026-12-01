@@ -16,15 +16,23 @@ export const ICON_ALIAS = {
   't-guardregiment': 't-cuirass',
 };
 
-// The sprite is put into the page ONCE, before the UI is built, and icons point into it (#gi-key).
+// The sprite is put into the page ONCE and icons point into it (#gi-key).
 // (A reference into the external file made the browser re-resolve it - and, with the server's no-store, fetch
 // it again - every time a panel re-rendered: icons blinked.)
-if (typeof document !== 'undefined' && !document.getElementById('gi-sprite')) {
+// The 284 KB file no longer holds the modules back (it was a top-level await here: one more round trip, started only
+// after every module had arrived). index.html starts the download with the page (window.AEVUM_SPRITE: a promise of the
+// file's text), so it is normally in the page before the first menu is built. main.js waits for spriteReady a short
+// while before that menu; should the file be later still, the icons drawn meanwhile are empty and fill in by
+// themselves when it arrives (a <use> finds its symbol as soon as it is in the document).
+async function loadSprite() {
+  if (typeof document === 'undefined' || document.getElementById('gi-sprite')) return;
   try {
+    let txt = '';
+    try { const early = typeof window !== 'undefined' && window.AEVUM_SPRITE; if (early) txt = await early; } catch (err) { txt = ''; }
     /* from the host: no-cache, revalidated with the ETag (a tiny 304) so a new icon shows at once despite /assets/ being
        cached a day; the CDN's copy at the pinned commit never changes */
-    const txt = await fetchAsset(SPRITE, undefined, { cache: 'no-cache' }).then(r => (r.ok ? r.text() : ''));
-    if (txt.startsWith('<svg')) {
+    if (typeof txt !== 'string' || !txt.startsWith('<svg')) txt = await fetchAsset(SPRITE, undefined, { cache: 'no-cache' }).then(r => (r.ok ? r.text() : ''));
+    if (txt.startsWith('<svg') && !document.getElementById('gi-sprite')) {
       const holder = document.createElement('div');
       holder.id = 'gi-sprite'; holder.setAttribute('aria-hidden', 'true');
       holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
@@ -33,6 +41,8 @@ if (typeof document !== 'undefined' && !document.getElementById('gi-sprite')) {
     }
   } catch (err) { console.warn('[icons]', err); }
 }
+// settles (never rejects) when the sprite is in the page, or could not be loaded
+export const spriteReady = loadSprite();
 
 // the markup of icon `key` (it is safe to put into innerHTML; toast() keeps exactly this markup)
 export function ico(key, cls = '') {

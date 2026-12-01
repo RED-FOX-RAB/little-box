@@ -17,6 +17,7 @@ import { GoogleSignIn } from './cloud/google.js';
 import { createNotice, markInterrupted, clearInterrupted } from './net/notice.js';
 import { mountNoticeBanner, hostNameOf } from './ui/notice-ui.js';
 import { tr, loc } from './i18n.js';
+import { spriteReady } from './icons.js';
 
 const MENU_DRAFT = !!menuDraftReady;   // a main menu draft (?menu2 / ?menu3) is on
 const STEP = 1 / 30;
@@ -798,4 +799,8 @@ addEventListener('beforeunload', (e) => { if (inMatch()) { e.preventDefault(); e
 for (const ev of ['mouseup', 'pointerup']) addEventListener(ev, (e) => { if ((e.button === 3 || e.button === 4) && inMatch()) e.preventDefault(); }, true);
 
 const start = () => { try { boot(); } catch (err) { showError(err); } };
-if (menuDraftReady) menuDraftReady.then(start); else start();   // (a menu draft: its module is here before the first menu)
+// the first menu waits for its own module (menuDraftReady) and for the icon sprite, which index.html started to
+// download with the page: normally both are here already. The sprite gets SPRITE_WAIT ms at most (icons.js: icons
+// drawn before it fill in when it arrives), so a slow icon file cannot hold the menu back.
+const SPRITE_WAIT = 1500;
+Promise.all([menuDraftReady, Promise.race([spriteReady, new Promise((r) => setTimeout(r, SPRITE_WAIT))])]).then(start, start);
