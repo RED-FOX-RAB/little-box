@@ -298,6 +298,8 @@ export default {
   'Yeni yazı tipleri: başlıklar ve metinler daha okunaklı.': 'New fonts: titles and text are easier to read.',
   'Zile basınca köylüler artık Şehir Merkezinin içine girip korunuyor; zile tekrar basınca çıkıp kaldıkları işe dönüyorlar.': 'When you ring the bell, villagers now go inside the Town Center and are safe; ring it again and they come out and go back to their work.',
   'Akıcılık Güncellemesi': 'Smoothness Update',
+  'Balıkçı Gemileri': 'Fishing Boats',
+  'Bir balık sürüsünde en fazla 3 balıkçı gemisi yan yana çalışıyor; fazlası yakındaki başka bir sürüye gidiyor, yoksa biraz daha uzaktan balık tutuyor. Kalabalık sürülerde gemiler artık takılı kalmıyor.': 'At most 3 fishing boats work one shoal side by side; extra boats go to another shoal nearby, or fish from a little further out. Boats no longer look stuck around crowded shoals.',
   'Akıcılık ve Hız': 'Smoother and Faster',
   'Çok binalı ve surlu maçlarda oyun daha akıcı: binalar ve surlar her karede yeniden hazırlanmıyor, sis yalnızca gerçekten değişince güncelleniyor.': 'Matches with many buildings and walls run smoother: buildings and walls are no longer prepared again every frame, and the fog updates only when it really changes.',
   'Kapalı bir sur halkasının içindeki hedefe giden askerler artık oyunu kasmıyor.': 'Soldiers heading for a target inside a closed wall ring no longer make the game stutter.',

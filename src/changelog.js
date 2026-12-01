@@ -2,6 +2,12 @@
 // release (Turkish, player-facing: what changed in the game, not how). Shown by src/ui/updates-ui.js.
 export const CHANGELOG = [
   {
+    v: '0.9.19', date: '2026-12-01', title: 'Balıkçı Gemileri',
+    items: [
+      'Bir balık sürüsünde en fazla 3 balıkçı gemisi yan yana çalışıyor; fazlası yakındaki başka bir sürüye gidiyor, yoksa biraz daha uzaktan balık tutuyor. Kalabalık sürülerde gemiler artık takılı kalmıyor.',
+    ],
+  },
+  {
     v: '0.9.18', date: '2026-12-01', title: 'Akıcılık ve Hız',
     items: [
       'Çok binalı ve surlu maçlarda oyun daha akıcı: binalar ve surlar her karede yeniden hazırlanmıyor, sis yalnızca gerçekten değişince güncelleniyor.',

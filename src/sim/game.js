@@ -103,7 +103,7 @@ export const TOWER_AGE_ATK = 5;
 // - fish shoals hold more than a berry bush and refill faster (FISH_AMOUNT, FISH_REGEN /s); fishing boats gather
 //   FISH_RATE food/s (a villager on berries 0.4) and carry FISH_CAP
 // - coastal defence: towers and castles reach ships TOWER_SEA_REACH tiles farther and hit them x TOWER_SHIP_MUL
-export const FISH_AMOUNT = 1500, FISH_REGEN = 0.5, FISH_RATE = 0.8, FISH_CAP = 20;
+export const FISH_AMOUNT = 1500, FISH_REGEN = 0.5, FISH_RATE = 0.8, FISH_CAP = 20, FISH_MAX = 3;   // FISH_MAX: boats that fish one shoal side by side (more crowd the hulls; see _navFish)
 export const TOWER_SEA_REACH = 4, TOWER_SHIP_MUL = 2.5;
 const SHIP_BONUS = { ship: TOWER_SHIP_MUL };
 // the temple heals own units within this many tiles of its centre (the view draws it when a temple is selected)
@@ -3611,6 +3611,12 @@ export class Game {
     for (const u of this.units) if (u !== self && !u.dead && u.type === 'fishboat' && u.order && u.order.type === 'fish' && u.order.targetId === sid) n++;
     return n;
   }
+  // boats (any player) fishing at this shoal right now, i.e. in reach and working, not just heading there
+  _navFishBusy(sid, self) {
+    let n = 0;
+    for (const u of this.units) if (u !== self && !u.dead && u.type === 'fishboat' && u.state === 'gather' && u.order && u.order.type === 'fish' && u.order.targetId === sid) n++;
+    return n;
+  }
   // nearest free fish shoal (prefers shoals with no boat on them, else least crowded nearest)
   _navNearestFreeShoal(x, z, not, self, skip) {
     let bestFree = null, bdFree = 1e9, bestAny = null, bestLoad = 1e9, bdAny = 1e9;
@@ -3748,7 +3754,17 @@ export class Game {
       u.idleFishT = -10;
       return this._next(u);
     }
-    if (!this._approach(u, t, dt, 0.5)) return; // edge distance: stop within ~1 tile of the shoal centre
+    // (player Nomad 2026-11-30: with more than 3 boats on one shoal the extra boats looked stuck and caught nothing:
+    // only about 3 hulls fit within reach of the shoal and ship separation kept pushing the rest out) a boat that is
+    // not fishing yet and finds FISH_MAX boats already fishing there takes a less crowded shoal nearby, else it fishes
+    // from a little further out instead of jostling for a place
+    let reach = 0.5;
+    if (u.state !== 'gather' && this._navFishBusy(t.id, u) >= FISH_MAX) {
+      const n = this._navNearestFreeShoal(u.x, u.z, t, u, o.skip);
+      if (n && n !== t && this._navFishLoad(n.id, u) < FISH_MAX && sq(n.x - u.x) + sq(n.z - u.z) < 1600) { o.targetId = n.id; u.targetId = n.id; o.fail = 0; u.path = null; u.pk = null; return; }
+      reach = 2.4;
+    }
+    if (!this._approach(u, t, dt, reach)) return; // edge distance: stop within ~1 tile of the shoal centre
     o.fail = 0; o.bad = 0;
     u.state = 'gather'; u.anim = 'fish'; u.rot = datan2(t.x - u.x, t.z - u.z) + 1.57;
     o.acc += FISH_RATE * (p.mods.gather.fish || 1) * dt * this.eco();
