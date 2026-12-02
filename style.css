@@ -1183,6 +1183,9 @@ html.touch .news-wrap .news-btn { display: block; }
 .gchat.menu-chat { position: absolute; right: clamp(28px, 6vw, 120px); top: 30vh; height: 60vh; width: clamp(300px, 25vw, 520px); z-index: 3; animation: fadeIn .3s ease; }
 .gchat { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px 12px 10px; box-sizing: border-box; text-align: left; }
 .gc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; }
+.gc-online { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: rgba(79,208,122,.16); color: #7fe0a0; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+.gc-online.hidden { display: none; }
+.gc-ondot { width: 7px; height: 7px; border-radius: 50%; background: #4fd07a; flex: none; }
 .gc-title { color: var(--gold); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; font-weight: 600; }
 .gc-rbtn { background: none; border: 0; padding: 2px 4px; font-size: 12px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
 .gc-rbtn:hover { color: var(--gold); }

@@ -364,6 +364,7 @@ html.theme3 {
   font-family: var(--serif); font-weight: 600; font-size: 22px; line-height: 1.15; letter-spacing: 0; text-transform: none; color: var(--ink);
 }
 .theme3 .op-count { padding: 2px 10px; background: var(--t3-on); border: 1px solid rgba(201, 160, 86, .45); color: var(--gold-hi); font-size: 13px; font-weight: 800; }
+.theme3 .gc-online { padding: 2px 8px; background: rgba(79, 208, 122, .14); border: 1px solid rgba(79, 208, 122, .35); color: #8fe8ac; font-size: 12px; font-weight: 800; }
 .theme3 .online-panel .mbtn.op-all { padding: 9px 14px; font-size: 17px; }
 .theme3 .op-list { gap: 2px; padding: 6px; font-size: 14px; }
 .theme3 .op-row { padding: 7px 8px; border-radius: 9px; }

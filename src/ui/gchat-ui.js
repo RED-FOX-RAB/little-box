@@ -145,7 +145,11 @@ export function gchatPanel(ui, opts) {
   const wrap = h('aside', 'gchat panel');
   const head = h('div', 'gc-head');
   const title = h('span', 'gc-title', tr('Genel Sohbet'));
-  head.append(title);
+  const onBadge = h('span', 'gc-online hidden');
+  const onDot = h('i', 'gc-ondot');
+  const onNum = h('b', '', '');
+  onBadge.append(onDot, onNum);
+  head.append(title, onBadge);
   let wbtn = null, wlbl = null, weeklyBox = null;
   if (showWeekly) {
     wbtn = h('button', 'gc-wbtn'); wbtn.type = 'button';
@@ -215,6 +219,7 @@ export function gchatPanel(ui, opts) {
       title.textContent = showingWeekly ? tr('Haftanın Oyuncuları') : tr('Genel Sohbet');
       wlbl.textContent = showingWeekly ? tr('Sohbete Dön') : tr('Haftanın Oyuncuları');
       rb.classList.toggle('hidden', showingWeekly);
+      onBadge.classList.toggle('hidden', showingWeekly || !onNum.textContent);
       list.classList.toggle('hidden', showingWeekly);
       weeklyBox.classList.toggle('hidden', !showingWeekly);
       if (showingWeekly) {
@@ -292,11 +297,22 @@ export function gchatPanel(ui, opts) {
     if (end) list.scrollTop = list.scrollHeight;
   };
   views.add(draw);
+  const loadOnline = () => {
+    if (!cloud || typeof cloud.onlinePlayers !== 'function') return;
+    cloud.onlinePlayers().then((r) => {
+      if (!wrap.isConnected && wrap._shown) return;
+      const n = ((r && (r.total ?? (r.players && r.players.length))) | 0) + 1;
+      onNum.textContent = String(n);
+      onBadge.title = tr('{0} oyuncu çevrimiçi', n);
+      if (!wrap.classList.contains('weekly-on')) onBadge.classList.remove('hidden');
+    }).catch(() => {});
+  };
   const load = () => cloud.gchatLines(lastId).then((a) => { fetched = true; loadErr = ''; add(a); if (!lines.length) draw(); }).catch((e) => { loadErr = errText(e); if (!lines.length) draw(); });
   requestAnimationFrame(() => { draw(); list.scrollTop = list.scrollHeight; });
   load();
+  loadOnline();
   // (a line the inbox missed, e.g. during a reconnect) a light check every 20 s while the panel is shown
-  const timer = setInterval(() => { if (wrap._shown && !wrap.isConnected) { clearInterval(timer); views.delete(draw); return; } if (!document.hidden) load(); }, 20000);
+  const timer = setInterval(() => { if (wrap._shown && !wrap.isConnected) { clearInterval(timer); views.delete(draw); return; } if (!document.hidden) { load(); loadOnline(); } }, 20000);
   // (the box is emptied and the line shown at once, dimmed; the server's answer replaces it, an error puts the text back)
   const setInp = (v) => { inp.value = v; safe(() => inp.dispatchEvent(new Event('input'))); };
   const send = () => withBusy(go, async () => {

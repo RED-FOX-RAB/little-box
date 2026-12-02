@@ -642,4 +642,5 @@ export default {
   'Lobi': 'Lobby',
   'Kayıtlı Maça Devam': 'Continue Saved Match',
   'Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the right; whoever accepts joins your lobby.',
+  '{0} oyuncu çevrimiçi': '{0} players online',
 };
