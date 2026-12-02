@@ -750,7 +750,7 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .mn-wrap > .mpinput { width: 100%; box-sizing: border-box; }
 .mn-mirror { display: none; position: absolute; inset: 0; pointer-events: none; overflow: hidden; white-space: pre; border-style: solid; border-color: transparent; }
 .mn-on .mn-mirror { display: block; }
-.mn-on > .mpinput { color: transparent; caret-color: var(--ink); }
+.mn-on > input, .mn-on > .mpinput { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: var(--ink) !important; }
 .mn-hit { color: #ffd98a; background: rgba(232,194,106,.26); border-radius: 3px; box-shadow: 0 0 0 2px rgba(232,194,106,.26); }
 .mn-claude > .mpinput, .mn-claude > .mpinput:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(232,194,106,.18); }
 .mn-pop { position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 270px; z-index: 50; padding: 4px; background: rgba(14,16,24,.97); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); pointer-events: auto; }
