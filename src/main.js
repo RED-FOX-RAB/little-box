@@ -383,7 +383,8 @@ function wrapNetCommands(game) {
     if (typeof orig !== 'function') continue;
     game[m] = function (...args) {
       if (game.__inSim || !app.net || app.game !== game) return orig.apply(game, args);
-      if (game.players && game.players[game.me] && game.players[game.me].spectator) return false;
+      const mp = game.players && game.players[game.me];
+      if (mp && (mp.spectator || mp.defeated)) return false;   // a defeated (surrendered) player's orders are refused on every peer anyway
       app.net.issue(m, args);
       return true;
     };
