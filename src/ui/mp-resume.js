@@ -59,7 +59,21 @@ export function menuResume(ui, errText) {
         menuResume(ui, errMsg);
       }).finally(() => { busy = false; });
     };
-    bar.append(selAllBtn, delSelBtn);
+    const delAllBtn = el('button', 'mbtn small danger', tr('Tümünü Sil')); delAllBtn.type = 'button';
+    delAllBtn.onclick = async () => {
+      if (busy || !l.length) return;
+      const c = await confirmDeleteSaves(l, true); if (!c) return;
+      busy = true;
+      withBusy(delAllBtn, async () => {
+        let errMsg = '';
+        for (const s of l) {
+          const r = await Promise.resolve(safe(() => app.deleteSave(s.key, c))).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+          if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
+        }
+        menuResume(ui, errMsg);
+      }).finally(() => { busy = false; });
+    };
+    bar.append(selAllBtn, delSelBtn, delAllBtn);
     bar.classList.remove('hidden');
     for (const s of l) {
       const ppl = (s.players || []).map((p) => (p.kind === 'ai' ? '🤖 ' : '') + esc(pn(p.name)) + ' <small>' + (p.spectator ? tr('İzle') : 'T' + (p.team | 0)) + '</small>').join(' · ');

@@ -666,4 +666,5 @@ export default {
   '{0} kaydın tamamı silinsin mi? Geri alınamaz.': 'Delete all {0} saves? This cannot be undone.',
   'Buluttaki Kopyalar': 'Cloud Copies',
   'Buluttaki kopyalar da silinsin mi?': 'Delete the cloud copies as well?',
+  'Tümünü Sil': 'Delete All',
 };

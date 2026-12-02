@@ -719,7 +719,21 @@ export class UI {
           if (this.mode === 'menu') this._menuSaves(errMsg);
         }).finally(() => { busy = false; });
       };
-      bar.append(selAllBtn, delSelBtn);
+      const delAllBtn = el('button', 'mbtn small danger', tr('Tümünü Sil')); delAllBtn.type = 'button';
+      delAllBtn.onclick = async () => {
+        if (busy || !l.length) return;
+        const c = await confirmDeleteSaves(l, true); if (!c || this.mode !== 'menu') return;
+        busy = true;
+        withBusy(delAllBtn, async () => {
+          let errMsg = '';
+          for (const s of l) {
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
+          }
+          if (this.mode === 'menu') this._menuSaves(errMsg);
+        }).finally(() => { busy = false; });
+      };
+      bar.append(selAllBtn, delSelBtn, delAllBtn);
       bar.classList.remove('hidden');
       for (const s of l) {
         // (cloud: ☁ = only in the cloud / ☁↓ = newer in the cloud; downloaded when opened)
