@@ -10,11 +10,12 @@ import { interruptedEntry } from './notice-ui.js';
 import { ico } from '../icons.js';
 import { tr } from '../i18n.js';
 import {
-  MENU3, safe, h, htmlEl, ensureCss, clickOf, frameDemoCamera, confirmLogout, buildMenuChat, warmMenuModules,
+  MENU3, safe, h, htmlEl, ensureCss, clickOf, frameDemoCamera, confirmLogout, buildMenuChat, warmMenuModules, SVG_TROPHY,
   SVG_PLAY, SVG_USER, SVG_USERS, SVG_STATS, SVG_GEAR, SVG_LOGOUT,
   SVG_NEWS, SVG_BULB, SVG_BELL, SVG_HELP, SVG_SCROLL, SVG_GITHUB,
 } from './menu-shared.js';
 import { withBusy } from './busy.js';
+import { privacyLink } from './privacy-ui.js';
 import { ITEM_ARTS, BANNER_SVG, SVG_SWORDS2, SVG_CHEV, SVG_PLANE, SVG_HAMMER, SVG_FLOPPY, laurel } from './menu3-art.js';
 
 export { MENU3 };
@@ -213,7 +214,10 @@ export function menu3Main(ui, note) {
   gh.title = 'github.com/flickrz/aevum-rts';
   gh.innerHTML = `<span class="m3-gh-ico" aria-hidden="true">${SVG_GITHUB}</span><span></span>`;
   gh.querySelector('span:last-child').textContent = tr('Geliştirmeye katıl');
-  leftCol.append(gh);
+  // (owner 2026-12-02) the privacy policy: a small text link next to the GitHub chip, taking no room of its own
+  const foot = h('div', 'm3-foot');
+  foot.append(gh, privacyLink(ui, 'm3-priv'));
+  leftCol.append(foot);
 
   // the middle: the live village and the tip bar at the bottom
   const stage = h('div', 'm3-stage');
@@ -239,6 +243,16 @@ export function menu3Main(ui, note) {
     gc.classList.add('m3-frame');
     const plane = gc.querySelector('.m3-send-ico'); if (plane) plane.innerHTML = SVG_PLANE;
     chatCol.append(gc);
+    // (owner 2026-12-02: "bitişik olmasın, biraz ayrı olsun") Haftanın Oyuncuları as its own card under the chat
+    const ws = gc.querySelector('.gc-wsec');
+    if (ws) {
+      gc.classList.remove('gc-split');
+      const wc = h('aside', 'gchat panel m3-chat m3-wcard m3-frame');
+      const wt = ws.querySelector('.gc-wtitle');
+      if (wt) wt.prepend(htmlEl('span', 'm3-card-ico', SVG_TROPHY));
+      wc.append(ws);
+      chatCol.append(wc);
+    }
   });
 
   body.append(leftCol, stage, chatCol);

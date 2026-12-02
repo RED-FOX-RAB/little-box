@@ -8,6 +8,10 @@ import { CHANGELOG } from '../changelog.js';
 import { tr } from '../i18n.js';
 
 const KEY = 'aevum.newsSeen';
+// (owner 2026-12-02: "gördükten sonra kapatabilsin, sağ üstünde ufak bir çarpı") the card's newest id the player closed;
+// the card stays away until a newer announcement comes (the bell still opens them all)
+const CLOSED = 'aevum.newsClosed';
+const closedId = () => { try { return localStorage.getItem(CLOSED) || ''; } catch (e) { return ''; } };
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const fmtDate = (d) => { const [y, m, dd] = String(d).split('-').map(Number); return dd + ' ' + (AYLAR[m - 1] ? tr(AYLAR[m - 1]) : '') + ' ' + y; };
@@ -64,6 +68,7 @@ function openPanel(ui, list, first, onSeen) {
 export function newsBox(ui, opts) {
   const list = allNews(); if (!list.length) return null;
   const top = list[0];
+  if (closedId() === top.id) return null;
   const embedded = !!(opts && opts.embedded);
   const pager = !!(opts && opts.pager);
   const onSeen = (opts && opts.onSeen) || null;
@@ -76,6 +81,15 @@ export function newsBox(ui, opts) {
   const card = h('aside', 'news-box panel');
   const head = h('div', 'news-head'); head.append(h('span', 'news-lbl', tr('Duyurular')));
   if (unread) head.append(dot());
+  const cx = h('button', 'news-close', '✕'); cx.type = 'button'; cx.title = tr('Kapat'); cx.setAttribute('aria-label', tr('Kapat'));
+  cx.onclick = (ev) => {
+    ev.stopPropagation();
+    try { ui._click(); } catch (e) { /* */ }
+    try { localStorage.setItem(CLOSED, top.id); localStorage.setItem(KEY, top.id); } catch (e) { /* private mode */ }
+    if (onSeen) onSeen();
+    wrap.remove();
+  };
+  head.append(cx);
   const main = h('button', 'news-main'); main.type = 'button';
   const titleEl = h('b', 'news-title', top.title);
   const bodyEl = h('span', 'news-body', top.body);

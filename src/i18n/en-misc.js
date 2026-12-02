@@ -650,6 +650,12 @@ export default {
   'Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the right; whoever accepts joins your lobby.',
   'Soldaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the left; whoever accepts joins your lobby.',
   '{0} oyuncu çevrimiçi': '{0} players online',
+  '{0} oyuncu çevrimiçi, toplam {1} oyuncu': '{0} players online, {1} players in all',
+  'Gizlilik': 'Privacy',
+  'Gizlilik Politikası': 'Privacy Policy',
+  'Giriş yaparak {0} metnini okumuş sayılırsın.': 'By signing in you confirm you have read the {0}.',
+  'Oda sohbeti, Teslim Ol ve Haftanın Oyuncuları': 'Room chat, Surrender and Players of the Week',
+  'Sizden gelen @claude önerileriyle büyük bir güncelleme daha! Çok oyunculu odalarda artık ayrı bir oda sohbeti var, maçta istediğin an Teslim Ol diyebiliyorsun ve Haftanın Oyuncuları ana ekranda, sohbetin hemen altında. Limandan şifacılara, kenar kaydırmadan tablette sese kadar kırktan fazla hata düzeltildi. Tüm değişiklikler için tıklayın. İyi oyunlar!': 'Another big update built from your @claude suggestions! Multiplayer rooms now have their own room chat, you can Surrender any time in a match, and the Players of the Week are on the main screen, right under the chat. More than forty bugs were fixed, from docks and healers to edge scrolling and sound on tablets. Click for all the changes. Have fun!',
 
   // save naming & rename
   'Ad Gir': 'Enter Name',

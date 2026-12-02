@@ -60,6 +60,13 @@
     adminStore = ADM.createMemoryAdminStore(seed);
   }
   const ADMIN = adminStore ? ADM.createAdmin({ store: adminStore }) : null;
+  // the number of accounts for the general chat's "online / all players" badge (owner 2026-12-02): never awaited by a
+  // request; one Firestore count at most every 10 minutes (ADMIN caches it too), null until the first one answers
+  let ACC_N = null, ACC_T = 0;
+  const accountsCount = () => {
+    if (ADMIN && Date.now() - ACC_T > 10 * 60000) { ACC_T = Date.now(); ADMIN.accounts().then((n) => { if (n > 0) ACC_N = n | 0; }).catch(() => {}); }
+    return ACC_N;
+  };
   setInterval(() => { STATS.flush().catch(() => {}); WEEKLY.flush().catch(() => {}); }, 3 * 60 * 1000).unref();
   // ---- update notices (owner 2026-11-20: players are told before an update and continue where they left off) ----
   // How a release goes:
@@ -892,7 +899,7 @@
       inboxOf(me.fb).seen = Date.now();
       const order = { menu: 0, sp: 1, mp: 2 };
       const list = onlinePlayers(me.fb).sort((a, b) => (order[a.s] - order[b.s]) || String(a.name).localeCompare(String(b.name), 'tr'));
-      reply(res, 200, J, JSON.stringify({ total: list.length, players: list.slice(0, 200) }));
+      reply(res, 200, J, JSON.stringify({ total: list.length, accounts: accountsCount(), players: list.slice(0, 200) }));
       return;
     }
     // ---- the open rooms (still in their lobby, joinable) for the multiplayer screen's room list ----

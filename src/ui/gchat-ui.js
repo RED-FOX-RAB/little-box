@@ -162,20 +162,21 @@ export function gchatPanel(ui, opts) {
   const onNum = h('b', '', '');
   onBadge.append(onDot, onNum);
   head.append(title, onBadge);
-  let wbtn = null, wlbl = null, weeklyBox = null;
-  if (showWeekly) {
-    wbtn = h('button', 'gc-wbtn'); wbtn.type = 'button';
-    wlbl = h('span', 'gc-wlbl', tr('Haftanın Oyuncuları'));
-    wbtn.append(wlbl);
-    head.append(wbtn);
-  }
+  let weeklyBox = null, weeklySec = null;
   const rb = h('button', 'gc-rbtn', tr('Kurallar')); rb.type = 'button'; rb.onclick = () => { safe(() => ui._click()); showRules(ui); };
   head.append(rb);
   const list = h('div', 'gc-list');
   list.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+  // (owner 2026-12-02: "ikiye böl, üst genel sohbet, alt haftanın oyuncuları; tıklamak durumunda kalınmasın") the weekly
+  // top list sits under the chat, always in view
   if (showWeekly) {
-    weeklyBox = h('div', 'gc-weekly hidden');
+    wrap.classList.add('gc-split');
+    weeklySec = h('section', 'gc-wsec');
+    const wh = h('div', 'gc-whead');
+    wh.append(h('span', 'gc-wtitle', tr('Haftanın Oyuncuları')), h('span', 'gc-wsub', tr('Son 7 günde kazanılan TP')));
+    weeklyBox = h('div', 'gc-weekly');
     weeklyBox.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+    weeklySec.append(wh, weeklyBox);
   }
   const form = h('form', 'gc-form');
   const inp = h('input', 'mpinput gc-inp');
@@ -189,13 +190,13 @@ export function gchatPanel(ui, opts) {
   const go = h('button', 'mbtn small primary gc-go', tr('Gönder')); go.type = 'submit';
   const msg = h('div', 'gc-msg hidden');
   form.append(withMention(inp), go);
-  if (weeklyBox) wrap.append(head, list, weeklyBox, msg, form);
-  else wrap.append(head, list, msg, form);
-  if (showWeekly && wbtn && weeklyBox) {
-    let showingWeekly = false, wSeq = 0;
+  wrap.append(head, list, msg, form);
+  if (weeklySec) wrap.append(weeklySec);
+  let loadWeekly = null;
+  if (showWeekly && weeklyBox) {
+    let wSeq = 0, wDone = false;
     const renderWeekly = (rows) => {
       weeklyBox.textContent = '';
-      weeklyBox.append(h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP')));
       if (!rows.length) { weeklyBox.append(h('div', 'prof-dim gc-empty', tr('Son 7 günde henüz TP kazanan oyuncu yok.'))); return; }
       rows.forEach((p, idx) => {
         const rank = idx + 1;
@@ -207,43 +208,25 @@ export function gchatPanel(ui, opts) {
         weeklyBox.append(row);
       });
     };
-    const loadWeekly = async () => {
+    loadWeekly = async () => {
       const seq = ++wSeq;
-      weeklyBox.textContent = '';
-      weeklyBox.append(h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP')), h('div', 'prof-dim gc-empty', tr('Yükleniyor...')));
+      if (!wDone) { weeklyBox.textContent = ''; const w = h('div', 'gc-wait'); w.append(h('i'), h('i'), h('i')); weeklyBox.append(w); }
       try {
         const data = cloud && cloud.weeklyTop
           ? await cloud.weeklyTop()
           : await fetch('/mp/weekly').then((r) => (r.ok ? r.json() : Promise.reject(new Error(tr('Sıralama alınamadı ({0}).', r.status)))));
-        if (seq !== wSeq || !showingWeekly || !wrap.isConnected) return;
+        if (seq !== wSeq) return;
+        wDone = true;
         renderWeekly(Array.isArray(data && data.players) ? data.players : []);
       } catch (e) {
-        if (seq !== wSeq || !showingWeekly || !wrap.isConnected) return;
+        if (seq !== wSeq || wDone) return;
         weeklyBox.textContent = '';
-        weeklyBox.append(h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP')), h('div', 'prof-dim gc-empty', errText(e)));
+        weeklyBox.append(h('div', 'prof-dim gc-empty', errText(e)));
       }
     };
-    wbtn.onclick = () => {
-      safe(() => ui._click());
-      showingWeekly = !showingWeekly;
-      wrap.classList.toggle('weekly-on', showingWeekly);
-      wbtn.classList.toggle('on', showingWeekly);
-      title.textContent = showingWeekly ? tr('Haftanın Oyuncuları') : tr('Genel Sohbet');
-      wlbl.textContent = showingWeekly ? tr('Sohbete Dön') : tr('Haftanın Oyuncuları');
-      rb.classList.toggle('hidden', showingWeekly);
-      onBadge.classList.toggle('hidden', showingWeekly || !onNum.textContent);
-      list.classList.toggle('hidden', showingWeekly);
-      weeklyBox.classList.toggle('hidden', !showingWeekly);
-      if (showingWeekly) {
-        msg.classList.add('hidden');
-        form.classList.add('hidden');
-        loadWeekly();
-      } else {
-        if (cloud && cloud.loggedIn) form.classList.remove('hidden');
-        if (msg.textContent) msg.classList.remove('hidden');
-        requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
-      }
-    };
+    loadWeekly();
+    // (the list changes slowly: again every 5 minutes while the menu is open)
+    const wt = setInterval(() => { if (wrap._shown && !wrap.isConnected) { clearInterval(wt); return; } if (!document.hidden && wrap.isConnected) loadWeekly(); }, 300000);
   }
   if (!cloud || !cloud.loggedIn) {
     list.append(h('div', 'prof-dim gc-empty', tr('Sohbet için giriş yap.')));
@@ -305,9 +288,11 @@ export function gchatPanel(ui, opts) {
     cloud.onlinePlayers().then((r) => {
       if (!wrap.isConnected && wrap._shown) return;
       const n = ((r && (r.total ?? (r.players && r.players.length))) | 0) + 1;
-      onNum.textContent = String(n);
-      onBadge.title = tr('{0} oyuncu çevrimiçi', n);
-      if (!wrap.classList.contains('weekly-on')) onBadge.classList.remove('hidden');
+      // (owner 2026-12-02) online / every account that ever signed in
+      const all = r && r.accounts > 0 ? Math.max(r.accounts | 0, n) : 0;
+      onNum.textContent = all ? n + ' / ' + all : String(n);
+      onBadge.title = all ? tr('{0} oyuncu çevrimiçi, toplam {1} oyuncu', n, all) : tr('{0} oyuncu çevrimiçi', n);
+      onBadge.classList.remove('hidden');
     }).catch(() => {});
   };
   const load = () => cloud.gchatLines(lastId).then((a) => { fetched = true; loadErr = ''; add(a); if (!lines.length) draw(); }).catch((e) => { loadErr = errText(e); if (!lines.length) draw(); });

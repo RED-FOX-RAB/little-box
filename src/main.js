@@ -818,6 +818,8 @@ function boot() {
 
   startDemo();
   app.ui.showMenu();
+  // ?gizlilik (or ?privacy) opens the privacy policy right away: the address to give as the policy link
+  if (/[?&](gizlilik|privacy)(=|&|$)/.test(location.search)) import('./ui/privacy-ui.js').then((m) => { let n = 0; const go = () => { if (document.querySelector('.m3-root, .acc-gate, .menu-box.main') || ++n > 40) setTimeout(() => m.openPrivacy(app.ui), 600); else setTimeout(go, 250); }; go(); }).catch((e) => console.warn('[privacy]', e));
   startBeat();
   try { mountNoticeBanner(app.ui, notice); } catch (err) { console.warn('[notice]', err); }
   if (cloud) {

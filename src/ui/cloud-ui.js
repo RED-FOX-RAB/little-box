@@ -132,6 +132,11 @@ export function loginScreen(ui) {
   if (!ui.app.cloud) card.append(h('div', 'mperr', tr('Hesap sistemi bu tarayıcıda başlatılamadı (çerezler / site verileri engellenmiş olabilir). Oynamak için giriş gerekli.')));
   else card.append(googleBlock(ui, { wide: true }));
   card.append(h('p', 'gate-small', tr('Kullanıcı adın e-posta adresinden otomatik oluşur; Profil ekranından değiştirebilirsin. E-posta adresin diğer oyunculara gösterilmez.')));
+  // (owner 2026-12-02) the privacy policy, one small line under the sign-in
+  const pl = h('p', 'gate-small gate-priv');
+  const [pre, post] = tr('Giriş yaparak {0} metnini okumuş sayılırsın.').split('{0}');
+  import('./privacy-ui.js').then((m) => { const a = m.privacyLink(ui, 'gate-plink'); a.textContent = tr('Gizlilik Politikası'); pl.append(pre || '', a, post || ''); }).catch(() => pl.remove());
+  card.append(pl);
   box.append(card);   // (owner 2026-11-20: no 'Nasıl Oynanır' link before signing in)
 }
 

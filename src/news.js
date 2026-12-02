@@ -3,6 +3,8 @@
 // Entry: { id: 'unique-id', date: 'YYYY-MM-DD', title, body, changelog?: '0.9.8' (lists that release's items),
 // link?, linkText?, img? }  (body: paragraphs split by a blank line)
 export const NEWS = [
+  { id: 'n-0919', date: '2026-12-02', changelog: '0.9.19', title: 'Oda sohbeti, Teslim Ol ve Haftanın Oyuncuları',
+    body: 'Sizden gelen @claude önerileriyle büyük bir güncelleme daha! Çok oyunculu odalarda artık ayrı bir oda sohbeti var, maçta istediğin an Teslim Ol diyebiliyorsun ve Haftanın Oyuncuları ana ekranda, sohbetin hemen altında. Limandan şifacılara, kenar kaydırmadan tablette sese kadar kırktan fazla hata düzeltildi. Tüm değişiklikler için tıklayın. İyi oyunlar!' },
   { id: 'n-0913', date: '2026-11-27', changelog: '0.9.13', title: 'Dev güncelleme: Yepyeni görünüm',
     body: 'Bugüne kadarki en büyük güncelleme geldi! Ana menü, tüm ekranlar ve oyun içi arayüz baştan tasarlandı. Zile basınca köylüler artık Şehir Merkezinin içine sığınıyor, Sandbox modunda haritayı ve zorluğu seçebiliyorsunuz, çok oyunculu maçları izleyici olarak izleyebiliyorsunuz ve Genel Sohbette @claude yazarak bize ulaşabiliyorsunuz. Tüm değişiklikler için tıklayın. İyi oyunlar!' },
   { id: 'n-099', date: '2026-11-25', changelog: '0.9.9', title: 'Birimler artık konuşuyor',

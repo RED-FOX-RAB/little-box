@@ -830,7 +830,7 @@ export class CloudSync {
     if (r.status === 401) this._dropTicket();
     if (!r.ok) throw new CloudError('server', 'PLAYERS_' + r.status, tr('Oyuncu listesi alınamadı ({0}).', r.status), r.status);
     const j = await r.json();
-    return { total: j.total | 0, players: Array.isArray(j.players) ? j.players : [] };
+    return { total: j.total | 0, accounts: j.accounts | 0, players: Array.isArray(j.players) ? j.players : [] };
   }
   // the open rooms still in their lobby (server.js /mp/rooms) -> {total, rooms: [{code, host, uid, av, tp, n, slots, max, map, size}]}
   async openRooms() {
