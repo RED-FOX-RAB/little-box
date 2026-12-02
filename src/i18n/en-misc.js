@@ -634,4 +634,54 @@ export default {
   'Hızlı': 'Fast',
   'Çok Hızlı': 'Very Fast',
   'Hız:': 'Speed:',
+
+  // surrender / resign
+  'Teslim Ol': 'Surrender',
+  'Teslim olmak istediğine emin misin?\nBu maçta yenilmiş sayılacaksın.': 'Are you sure you want to surrender?\nYou will count as defeated in this match.',
+  '{0} teslim oldu!': '{0} has surrendered!',
+  'Teslim oldun — izleme modundasın.': 'You surrendered — now spectating.',
+  'Şu an teslim olunamaz.': 'Cannot surrender right now.',
+  '{0}: son üretim binaları mini haritada işaretlendi (git: tıkla).': '{0}: last production buildings marked on the minimap (click to jump).',
+  'Bu tarla dolu: bir tarlada en fazla {0} köylü çalışabilir. Yeni bir tarla kur.': 'This farm is full: at most {0} villagers can work one farm. Build a new farm.',
+  'Boşta askerî birlik yok.': 'No idle military units.',
+  'Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift veya çift tık: tüm boştaki köylüleri seç.': 'Select and jump to the next idle villager. Hotkey: Tab or dot (.). Shift or double-click: select all idle villagers.',
+  'Lobi': 'Lobby',
+  'Kayıtlı Maça Devam': 'Continue Saved Match',
+  'Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the right; whoever accepts joins your lobby.',
+  'Soldaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the left; whoever accepts joins your lobby.',
+  '{0} oyuncu çevrimiçi': '{0} players online',
+
+  // save naming & rename
+  'Ad Gir': 'Enter Name',
+  'Oyunu Kaydet': 'Save Game',
+  'Kayıt adı (boş bırakırsan tarih yazılır):': 'Save name (leave empty for timestamp):',
+  'Yeniden adlandır': 'Rename',
+  'Kaydı Yeniden Adlandır': 'Rename Save',
+  'Geçerli bir ad yaz.': 'Enter a valid name.',
+  'Kayıt bulunamadı.': 'Save not found.',
+  'Kayıt adı değiştirilemedi.': 'Could not rename save.',
+
+  // bulk delete saves
+  'Tümünü Seç': 'Select All',
+  'Seçimi Kaldır': 'Deselect All',
+  'Seçilenleri Sil': 'Delete Selected',
+  'Seçilenleri Sil ({0})': 'Delete Selected ({0})',
+  'Seç': 'Select',
+  'Seçili Kayıtları Sil': 'Delete Selected Saves',
+  'Seçili {0} kayıt silinsin mi? Geri alınamaz.': 'Delete {0} selected saves? This cannot be undone.',
+  'Tüm Kayıtları Sil': 'Delete All Saves',
+  '{0} kaydın tamamı silinsin mi? Geri alınamaz.': 'Delete all {0} saves? This cannot be undone.',
+  'Buluttaki Kopyalar': 'Cloud Copies',
+  'Buluttaki kopyalar da silinsin mi?': 'Delete the cloud copies as well?',
+  'Tümünü Sil': 'Delete All',
+
+  // notification log
+  'Bildirim Geçmişi': 'Notification Log',
+  'Son bildirimleri gör; konumu olanlara tıklayıp kamerayı oraya götür.': 'View recent notifications; click ones with a location to jump the camera there.',
+  'Henüz bildirim yok.': 'No notifications yet.',
+  'Oraya git': 'Jump there',
+
+  // scoreboard click jump
+  'Köyüne git': 'Jump to village',
+  '{0} henüz keşfedilmedi.': '{0} has not been discovered yet.',
 };

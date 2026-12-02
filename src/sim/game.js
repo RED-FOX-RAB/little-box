@@ -155,7 +155,7 @@ export function effectiveRange(kind, type, p) {
   return d.range + mod;
 }
 // commands a client may send over the network (Game.execCommand); the app may wrap these on the instance
-export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell'];
+export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell', 'cmdSurrender'];
 const CMD_SET = new Set(CMD_METHODS);
 // buildings turn in quarter turns (b.rot 0..3, view only: footprints are square), except these
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
@@ -375,7 +375,7 @@ export class Game {
   // one whitelisted command on behalf of player pid; ids not owned by pid are dropped, owner args forced to pid
   execCommand(pid, method, args) {
     pid = pid | 0;
-    if (!CMD_SET.has(method) || !this.players[pid] || this.players[pid].left || this.players[pid].spectator) return false;
+    if (!CMD_SET.has(method) || !this.players[pid] || this.players[pid].left || this.players[pid].spectator || this.players[pid].defeated) return false;
     const a = Array.isArray(args) ? args.slice() : [];
     const own = id => { const e = this.entities.get(id); return !!e && e.owner === pid && !e.dead; };
     // (each id once: a repeated id queued the same order once per copy; the raw list is capped first, pop is 1000)
@@ -405,6 +405,7 @@ export class Game {
       case 'cmdRotateBuilding': a[0] = pid; if (!own(a[1])) return false; a.length = 2; break;
       case 'cmdMoveBuilding': a[0] = pid; if (!own(a[1]) || !fin(a[2]) || !fin(a[3])) return false; a[2] = a[2] | 0; a[3] = a[3] | 0; a[4] = a[4] == null ? null : rotQ(a[4]); a.length = 5; break;
       case 'cmdTownBell': a[0] = pid; a.length = 1; break;
+      case 'cmdSurrender': a[0] = pid; a.length = 1; break;
     }
     try { return this._sim(() => Game.prototype[method].apply(this, a)); } catch (err) { console.error('[execCommand ' + method + ']', err); return false; }
   }
@@ -963,6 +964,26 @@ export class Game {
     }
     return false;
   }
+  // Spawn point for a trained land unit: faces the rally point when set (on the building side closest to it),
+  // otherwise keeps the +z edge so buildings without a rally point behave identically.
+  _landSpawn(b) {
+    const r = this.rand(), half = b.size / 2 + 0.6;
+    if (b.rally) {
+      const dx = b.rally.x - b.x, dz = b.rally.z - b.z, m = Math.max(Math.abs(dx), Math.abs(dz));
+      if (m > 0.5) {
+        const j = (r - 0.5) * Math.min(2, b.size * 0.4), lim = b.size / 2;
+        if (Math.abs(dx) >= Math.abs(dz)) {
+          const sx = b.x + (dx > 0 ? half : -half);
+          const sz = b.z + Math.max(-lim, Math.min(lim, (dz / m) * lim + j));
+          return this._freeOpenNear(sx, sz, b.owner);
+        }
+        const sz = b.z + (dz > 0 ? half : -half);
+        const sx = b.x + Math.max(-lim, Math.min(lim, (dx / m) * lim + j));
+        return this._freeOpenNear(sx, sz, b.owner);
+      }
+    }
+    return this._freeOpenNear(b.x + (r - 0.5) * b.size, b.z + half, b.owner);
+  }
   _freeOpenNear(x, z, owner) {
     const cx = Math.floor(x), cz = Math.floor(z);
     if (this._isOpen(cx, cz, owner)) return { x, z };
@@ -1464,6 +1485,7 @@ export class Game {
       if (t.type === 'pasture') return this._pasCmd(us, t, queue);
       if (t.type !== 'farm') return false;
       for (const u of us) { if (u.owner !== t.owner) continue; this._setOrder(u, t.done ? { type: 'gather', targetId, res: 'food', rt: 'farm', x: t.x, z: t.z, acc: 0, tick: 0, dep: 0 } : { type: 'build', targetId }, queue); }
+      if (!queue && t.done && t.owner === this.me && this._resWorkers(t.id, t.owner) > FARM_SLOTS) this._warnFarmFull(t.owner, t);
       return true;
     }
     if (t.kind !== 'resource') return false;
@@ -1649,6 +1671,36 @@ export class Game {
       else { u.sheltered = 0; delete u.bellTask; }
     }
     this.events.emit('townBell', { owner, active: false });
+    return true;
+  }
+  // Surrender / resign: marks the player defeated, stops their units and queues, reveals the map for them,
+  // and checks victory right away. MP-safe (owner forced in execCommand).
+  cmdSurrender(owner) {
+    const p = this.players[owner];
+    if (!p || p.defeated || p.spectator || this.over || this.cfg.tutorial || this.cfg.sandbox) return false;
+    if (this.players.filter(x => !x.spectator).length < 2) return false;
+    p.defeated = true;
+    for (const b of this.buildings) {
+      if (b.owner !== owner || b.dead) continue;
+      if (b.queue && b.queue.length) b.queue.length = 0;
+    }
+    for (const u of this.units) {
+      if (u.owner !== owner || u.dead) continue;
+      u.order = null; u.queue.length = 0; u.path = null; u.pk = null; u.targetId = null; u.state = 'idle'; u.anim = 'idle';
+    }
+    const meSpec = !!(this.players[this.me] && this.players[this.me].spectator);
+    if (p.id !== this.me) {
+      this.events.emit('notify',
+        meSpec ? { text: tr('{0} teslim oldu!', p.name), type: 'info' }
+        : this.isAlly(p.id, this.me) ? { text: tr('{0} teslim oldu!', p.name), type: 'warn' }
+        : { text: tr('{0} teslim oldu!', p.name), type: 'good' });
+    } else {
+      this.reveal = true;
+      this._updateFog();
+    }
+    this.events.emit('playerDefeated', { id: p.id, team: p.team, surrendered: true });
+    this._checkWin();
+    if (p.id === this.me && !this.over) this.events.emit('notify', { text: tr('Teslim oldun — izleme modundasın.'), type: 'info' });
     return true;
   }
 
@@ -2677,7 +2729,7 @@ export class Game {
       if (!t.done) { u.order = { type: 'build', targetId: t.id }; return; }
       if (!this._approach(u, t, dt, 1.0)) return;
       // up to 8 farmers work INSIDE the plot, each on its own spot (diminishing returns)
-      t.nw++; if (t.nw > 8) return this._next(u);
+      t.nw++; if (t.nw > FARM_SLOTS) { this._warnFarmFull(u.owner, t); return this._next(u); }
       const si = t.nw - 1, FO = [-0.9, -0.9, 0.9, 0.9, 0.9, -0.9, -0.9, 0.9, 0, -0.9, 0, 0.9, -0.9, 0, 0.9, 0];
       const k = Math.max(1, t.size / 4);   // (herder spots spread with the pasture: 6x6 since 2026-11-17)
     const sx = t.x + FO[si * 2] * k + dsin(this.time * 0.12 + si * 2.1) * 0.3, sz = t.z + FO[si * 2 + 1] * k + dcos(this.time * 0.1 + si * 1.7) * 0.3;
@@ -2989,7 +3041,7 @@ export class Game {
       const ud = UNITS[q.id];
       if (p.pop + ud.pop > p.popCap) { if (b.owner === this.me && this.time > this._popWarnT) { this._popWarnT = this.time + 20; this.events.emit('notify', { text: tr('Nüfus sınırı dolu (1000)!'), type: 'warn' }); } return; }
       b.queue.shift();
-      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._freeOpenNear(b.x + (this.rand() - 0.5) * b.size, b.z + b.size / 2 + 0.6, b.owner); this._navMode = false;
+      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._landSpawn(b); this._navMode = false;
       const up = ud.upgradedBy && p.techs.has(ud.upgradedBy) ? TECHS[ud.upgradedBy].upgrade.to : q.id;   // (queued before the line's upgrade)
       const u = this._addUnit(up, b.owner, f.x, f.z); p.stats.unitsTrained++;
       this.events.emit('trained', { e: u, building: b });
@@ -3339,6 +3391,12 @@ export class Game {
     return true;
   }
   // up to 6 herders work INSIDE the pen; steady food, diminishing returns, yield scales with sheep (3..8)
+  // view-only warning when more than FARM_SLOTS villagers are sent to one farm (like the mine cap warning)
+  _warnFarmFull(owner, t) {
+    if (owner !== this.me || this.time - (this._farmMsgT != null ? this._farmMsgT : -99) <= 6) return;
+    this._farmMsgT = this.time;
+    this.events.emit('notify', { text: tr('Bu tarla dolu: bir tarlada en fazla {0} köylü çalışabilir. Yeni bir tarla kur.', FARM_SLOTS), type: 'warn', x: t.x, z: t.z });
+  }
   // The big farm: 8 plots around the granary (FARM_CELLS, ring order), one farmer each. A farmer keeps his plot
   // (farm.w[slot] = unit id), tends it while it grows (green -> golden), harvests it when ripe and carries the
   // food to the granary in the middle. Each plot grows on its own.
@@ -3352,7 +3410,7 @@ export class Game {
         const h = f.w[i] ? this.entities.get(f.w[i]) : null;
         if (!h || h.dead || !h.order || h.order.targetId !== t.id || h.order.rt !== 'farm') { si = i; break; }
       }
-      if (si < 0) return this._next(u);   // all 8 plots have a farmer
+      if (si < 0) { this._warnFarmFull(u.owner, t); return this._next(u); }   // all 8 plots have a farmer
       f.w[si] = u.id;
     }
     t.nw++;

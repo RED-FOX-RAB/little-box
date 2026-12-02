@@ -29,6 +29,13 @@ export function ask(opts = {}) {
   return p;
 }
 
+export function askInput(opts = {}) {
+  const run = () => new Promise((resolve) => showInput(opts, resolve));
+  const p = chain.then(run, run);
+  chain = p.catch(() => {});
+  return p;
+}
+
 function show(opts, resolve) {
   if (typeof document === 'undefined') { resolve(false); return; }
   const { title = tr('Emin misin?'), text = '', ok = tr('Evet'), cancel = tr('Vazgeç'), danger = false, focusOk = false } = opts;
@@ -75,6 +82,56 @@ function show(opts, resolve) {
   // (key-ups are let through: a key held when the dialog opened is released in the game's input, no stuck keys)
   root.append(ov);
   try { (danger && !focusOk ? bNo : bYes).focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+}
+
+function showInput(opts, resolve) {
+  if (typeof document === 'undefined') { resolve(null); return; }
+  const { title = tr('Ad Gir'), text = '', value = '', placeholder = '', ok = tr('Kaydet'), cancel = tr('Vazgeç'), maxLength = 60, allowEmpty = false } = opts;
+  const root = document.getElementById('ui') || document.body;
+  const ov = document.createElement('div');
+  ov.className = 'overlay askov';
+  const m = document.createElement('div');
+  m.className = 'modal panel askbox';
+  m.setAttribute('role', 'dialog');
+  m.innerHTML = `<h2>${esc(title)}</h2>` + (text ? `<div class="asktext">${esc(text).replace(/\n/g, '<br>')}</div>` : '');
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.className = 'mpinput askinp'; inp.maxLength = maxLength; inp.value = String(value || ''); inp.placeholder = String(placeholder || '');
+  const row = document.createElement('div');
+  row.className = 'askbtns';
+  const bNo = document.createElement('button');
+  bNo.type = 'button'; bNo.className = 'mbtn small'; bNo.textContent = cancel;
+  const bYes = document.createElement('button');
+  bYes.type = 'button'; bYes.className = 'mbtn small primary'; bYes.textContent = ok;
+  row.append(bNo, bYes);
+  m.append(inp, row);
+  ov.append(m);
+
+  let done = false;
+  const finish = (v) => {
+    if (done) return; done = true; open--;
+    window.removeEventListener('keydown', onKey, true);
+    ov.remove();
+    resolve(v);
+  };
+  const submit = () => {
+    const v = inp.value.replace(/\s+/g, ' ').trim().slice(0, maxLength);
+    if (!v && !allowEmpty) { inp.focus(); return; }
+    finish(v);
+  };
+  const onKey = (e) => {
+    e.stopImmediatePropagation();
+    if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+    else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+  };
+  for (const t of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel']) ov.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'contextmenu') e.preventDefault(); }, t === 'wheel' ? { passive: true } : undefined);
+  ov.addEventListener('mousedown', (e) => { if (e.target === ov) finish(null); });
+  bNo.onclick = () => finish(null);
+  bYes.onclick = submit;
+
+  open++;
+  window.addEventListener('keydown', onKey, true);
+  root.append(ov);
+  try { inp.focus({ preventScroll: true }); inp.select(); } catch (err) { /* ignore */ }
 }
 
 export default ask;

@@ -760,6 +760,7 @@ export class Input {
       return;
     }
     if (k === '.' || k === 'Tab' || k === ':') { e.preventDefault(); this.nextIdleVillager(e.shiftKey); return; }   // (with Shift: all of them, owner 2026-11-20)
+    if (k === ',' || k === ';') { e.preventDefault(); this.nextIdleMilitary(e.shiftKey); return; }   // comma: cycle idle military (Shift+,: all idle military)
     if (k === 'Delete') {
       if (e.repeat) return;
       if (app.ui && typeof app.ui.confirmDelete === 'function') app.ui.confirmDelete(app.selection);
@@ -879,6 +880,30 @@ export class Input {
       return;
     }
     const u = idle[this.idleIdx++ % idle.length];
+    this.app.select([u.id]);
+    this.app.focus(u.x, u.z);
+  }
+
+  // the next idle military unit (comma); all: every idle military unit at once (Shift+,)
+  nextIdleMilitary(all = false) {
+    const idle = this.game.unitsOf(this.me()).filter(u => {
+      if (u.dead || u.aboard || u.garrisoned || u.state !== 'idle' || u.order) return false;
+      const d = UNITS[u.type];
+      return !!d && d.cls !== 'civil' && d.cls !== 'train' && u.type !== 'fishboat' && u.type !== 'transport';
+    }).sort((a, b) => a.id - b.id);
+    if (!idle.length) {
+      this.game.events.emit('notify', { text: tr('Boşta askerî birlik yok.'), type: 'info' });
+      return;
+    }
+    if (all) {
+      let cx = 0, cz = 0; for (const v of idle) { cx += v.x; cz += v.z; } cx /= idle.length; cz /= idle.length;
+      let f = idle[0], fd = Infinity; for (const v of idle) { const d = (v.x - cx) ** 2 + (v.z - cz) ** 2; if (d < fd) { fd = d; f = v; } }
+      this.app.select(idle.map(v => v.id));
+      this.app.focus(f.x, f.z);
+      return;
+    }
+    const u = idle[(this.idleMilIdx = (this.idleMilIdx || 0)) % idle.length];
+    this.idleMilIdx++;
     this.app.select([u.id]);
     this.app.focus(u.x, u.z);
   }

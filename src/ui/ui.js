@@ -4,7 +4,7 @@ import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS } from '../data.js';
 import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE } from '../sim/game.js';
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
-import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, loginScreen, avatarEl, tpText } from './cloud-ui.js';
+import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, loginScreen, avatarEl, tpText } from './cloud-ui.js';
 import { logChat, clipChat, FB_MAX } from '../chatlog.js';
 import { withMention } from './mention.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
@@ -14,7 +14,7 @@ import { mapPreview, previewClimate } from './map-preview.js';
 import { TutorialUI } from './tutorial-ui.js';
 import { TUT_CFG } from '../sim/tutorial.js';
 import { ico, applyIcons, keepIcons, stripIcons, RES_ICONS, CAT_ICONS, NATURE_ICONS } from '../icons.js';
-import { ask, askOpen, deleteConfirmText } from './ask.js';
+import { ask, askInput, askOpen, deleteConfirmText } from './ask.js';
 import { interruptedEntry } from './notice-ui.js';
 import { tr, LANG, setLang, loc, pn } from '../i18n.js';
 import { graphPanel } from './graphs-ui.js';
@@ -189,6 +189,7 @@ export class UI {
     this.homeBtn = tb(ico('b-towncenter'), tr('Şehir Merkezine Git'), tr('Kamerayı Şehir Merkezine götür; tekrar basınca diğer Şehir Merkezleri arasında geçiş yapar. Kısayol: H / Home'), () => this.app.input?.goHome());
     this.techBtn = tb(ico('x-tech'), tr('Teknoloji'), tr('Teknoloji ağacı: tüm çağların araştırmaları. Uygun olanı tıklayıp araştır.'), () => this.showTech());
     tb(ico('x-stats'), tr('İstatistik'), tr('Oyun istatistikleri ve skor.'), () => this.showStats());
+    this.logBtn = tb('<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a2 2 0 0 0-2 2v.4A6 6 0 0 0 6 10.5v4.1l-1.6 2.1A1 1 0 0 0 5.2 18h13.6a1 1 0 0 0 .8-1.3L18 14.6v-4.1a6 6 0 0 0-4-5.6v-.4a2 2 0 0 0-2-2zm-2 17a2 2 0 0 0 4 0z"/></svg>', tr('Bildirim Geçmişi'), tr('Son bildirimleri gör; konumu olanlara tıklayıp kamerayı oraya götür.'), () => this._toggleToastLog());
     this.flareBtn = tb(ico('x-flare'), tr('İşaret Ver'), tr('Haritaya işaret bırak: takım arkadaşın mini haritada ve oyunda görür. Butona bas, sonra haritaya ya da mini haritaya tıkla. Kısayol: Alt + tık'), () => this.app.input?.armFlare());
     this.tribBtn = tb(ico('x-ally'), tr('Müttefike Kaynak Gönder'), tr('Takım arkadaşına yiyecek, odun, taş ya da altın gönder (kesinti yok).'), () => this.showTribute());
     this.tribBtn.style.display = 'none';
@@ -233,7 +234,8 @@ export class UI {
     this.idleEl.type = 'button';
     this._idleBEl = this.idleEl.querySelector('b');
     this.idleEl.onclick = (ev) => { this._click(); safe(() => this.app.input?.nextIdleVillager(!!ev?.shiftKey)); this.slowT = -99; };
-    this._tip(this.idleEl, () => ({ name: tr('Boşta köylüler'), desc: tr('Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift ile: tüm boştaki köylüleri seç.') }));
+    this.idleEl.ondblclick = (ev) => { ev?.stopPropagation?.(); this._click(); safe(() => this.app.input?.nextIdleVillager(true)); this.slowT = -99; };
+    this._tip(this.idleEl, () => ({ name: tr('Boşta köylüler'), desc: tr('Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift veya çift tık: tüm boştaki köylüleri seç.') }));
     this.bellBtn = el('button', 'tbtn bellbtn', BELL_ICO);
     this.bellBtn.onclick = () => { this._click(); safe(() => this.game?.cmdTownBell?.(this._me())); };
     this._tip(this.bellBtn, () => {
@@ -270,11 +272,14 @@ export class UI {
 
     this.placeEl = el('div', 'placehint panel hidden');
     this.toastsEl = el('div', 'toasts');
+    this.toastLog = [];
+    this.toastLogEl = el('div', 'toastlog panel hidden');
+    this.toastLogEl.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
     this.questsEl = el('div', 'quests panel hidden');   // (no quests since 2026-11-20; kept empty so the layout code stays simple)
     this.tipEl = el('div', 'tooltip panel hidden');
     this.pauseEl = el('div', 'overlay hidden');
     this.modalEl = el('div', 'overlay hidden');
-    this.hudEl.append(this.placeEl, this.toastsEl, this.questsEl, this.pauseEl, this.modalEl);
+    this.hudEl.append(this.placeEl, this.toastsEl, this.toastLogEl, this.questsEl, this.pauseEl, this.modalEl);
     this.root.append(this.tipEl);
     this.modalEl.addEventListener('mousedown', (e) => { if (e.target === this.modalEl && !this.modalLocked) this._closeModal(); });
     this._buildPause();
@@ -680,6 +685,7 @@ export class UI {
   _menuSaves(errText) {
     const box = this._menuBox(tr('<h2>Kayıtlı Oyunlar</h2><div class="mperr hidden"></div><div class="savelist">Yükleniyor...</div>'), 't3-saves');
     const list = box.querySelector('.savelist'), err = box.querySelector('.mperr');
+    const bar = el('div', 'savebar hidden'); list.before(bar);
     const fail = (t) => { err.textContent = t; err.classList.remove('hidden'); };
     if (errText) fail(errText);
     const cloudOn = !!safe(() => this.app.cloud?.loggedIn, false);
@@ -687,9 +693,59 @@ export class UI {
     Promise.resolve(safe(() => this.app.listSaves({ fresh: true }), [])).then((l) => {
       list.innerHTML = '';
       if (!l || !l.length) { list.innerHTML = tr('<div style="color:var(--dim);text-align:center;padding:20px">Kayıt bulunamadı.</div>'); return; }
+      const picked = new Set(), checks = [];
+      const selAllBtn = el('button', 'mbtn small', tr('Tümünü Seç')); selAllBtn.type = 'button';
+      const delSelBtn = el('button', 'mbtn small danger', tr('Seçilenleri Sil')); delSelBtn.type = 'button'; delSelBtn.disabled = true;
+      const syncBar = () => {
+        const n = picked.size;
+        selAllBtn.textContent = n === l.length ? tr('Seçimi Kaldır') : tr('Tümünü Seç');
+        delSelBtn.textContent = n ? tr('Seçilenleri Sil ({0})', n) : tr('Seçilenleri Sil');
+        delSelBtn.disabled = !n;
+      };
+      selAllBtn.onclick = () => {
+        this._click();
+        const on = picked.size !== l.length;
+        picked.clear();
+        for (const { s, chk, row } of checks) { chk.checked = on; row.classList.toggle('picked', on); if (on) picked.add(s); }
+        syncBar();
+      };
+      delSelBtn.onclick = async () => {
+        if (busy || !picked.size) return;
+        const items = [...picked];
+        const c = await confirmDeleteSaves(items, false); if (!c || this.mode !== 'menu') return;
+        busy = true;
+        withBusy(delSelBtn, async () => {
+          let errMsg = '';
+          for (const s of items) {
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
+          }
+          if (this.mode === 'menu') this._menuSaves(errMsg);
+        }).finally(() => { busy = false; });
+      };
+      const delAllBtn = el('button', 'mbtn small danger', tr('Tümünü Sil')); delAllBtn.type = 'button';
+      delAllBtn.onclick = async () => {
+        if (busy || !l.length) return;
+        const c = await confirmDeleteSaves(l, true); if (!c || this.mode !== 'menu') return;
+        busy = true;
+        withBusy(delAllBtn, async () => {
+          let errMsg = '';
+          for (const s of l) {
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
+          }
+          if (this.mode === 'menu') this._menuSaves(errMsg);
+        }).finally(() => { busy = false; });
+      };
+      bar.append(selAllBtn, delSelBtn, delAllBtn);
+      bar.classList.remove('hidden');
       for (const s of l) {
         // (cloud: ☁ = only in the cloud / ☁↓ = newer in the cloud; downloaded when opened)
         const d = el('div', 'saveitem', `<span>${esc(saveBadge(s) + (s.name || s.key))}</span><small>${s.time ? new Date(s.time).toLocaleString(loc()) : ''}</small>`);
+        const chk = document.createElement('input'); chk.type = 'checkbox'; chk.className = 'savechk'; chk.title = tr('Seç');
+        chk.onclick = (ev) => { ev.stopPropagation(); if (chk.checked) picked.add(s); else picked.delete(s); d.classList.toggle('picked', chk.checked); syncBar(); };
+        d.prepend(chk);
+        checks.push({ s, chk, row: d });
         if (s.cloud) d.title = saveBadgeTitle(s);
         if (s.cloud === 'only' || s.cloud === 'newer') d.classList.add('cloud-only');
         d.onclick = () => {
@@ -701,6 +757,14 @@ export class UI {
             if (!ok && this.mode === 'menu') this._menuSaves(this.app.lastLoadError || tr('Kayıt açılamadı.'));
           }, { paint: true }).finally(() => { busy = false; });
         };
+        const ren = el('button', 'lb-edit', '✎'); ren.type = 'button'; ren.title = tr('Yeniden adlandır');
+        ren.onclick = async (ev) => {
+          ev.stopPropagation();
+          const nm = await askInput({ title: tr('Kaydı Yeniden Adlandır'), value: s.name || s.key, ok: tr('Kaydet'), maxLength: 60 });
+          if (!nm || this.mode !== 'menu') return;
+          withBusy(ren, () => Promise.resolve(safe(() => this.app.renameSave(s.key, nm), null)).then((r) => this._menuSaves(r && r.ok === false ? r.error : '')).catch(() => this._menuSaves(tr('Kayıt adı değiştirilemedi.'))));
+        };
+        d.append(ren);
         if (cloudOn) {
           // (guests keep the old list without a delete button)
           const del = el('button', 'lb-x', '✕'); del.title = tr('Kaydı sil');
@@ -807,6 +871,27 @@ export class UI {
     this._settingsBody(box);
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
+  // opens the settings panel as a modal over the current screen (used in multiplayer lobbies without leaving the room)
+  openSettingsModal() {
+    if (document.querySelector('.set-ov')) return;
+    const root = document.getElementById('ui') || document.body;
+    const ov = el('div', 'overlay askov set-ov');
+    const m = el('div', 'modal panel t3-settings set-modal', `<h2>${tr('Ayarlar')}</h2>`);
+    this._settingsBody(m);
+    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+    const b = el('button', 'mbtn small', tr('Kapat')); b.type = 'button'; b.onclick = () => { this._click(); close(); };
+    m.append(b);
+    ov.addEventListener('mousedown', (ev) => { if (ev.target === ov) close(); });
+    window.addEventListener('keydown', onKey, true);
+    ov.append(m); root.append(ov);
+  }
+  _lobbySettingsBtn() {
+    const b = el('button', 'lb-setbtn', '<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.9 7.9 0 0 0 .1-1 7.9 7.9 0 0 0-.1-1l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.9 7.9 0 0 0-.1 1 7.9 7.9 0 0 0 .1 1l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5a.5.5 0 0 0 .6.2l2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6a.5.5 0 0 0 .5.4h4a.5.5 0 0 0 .5-.4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1a.5.5 0 0 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6zM12 15.4A3.4 3.4 0 1 1 15.4 12 3.4 3.4 0 0 1 12 15.4z"/></svg>');
+    b.type = 'button'; b.title = tr('Ayarlar'); b.setAttribute('aria-label', tr('Ayarlar'));
+    b.onclick = () => { this._click(); this.openSettingsModal(); };
+    return b;
+  }
   _loadSettings() {
     const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true, blockInvites: false };
     try { const o = JSON.parse(localStorage.getItem('aevum.settings')); if (o && o.vol) return { ...def, ...o, vol: { ...def.vol, ...o.vol } }; } catch (e) { /* ignore */ }
@@ -827,6 +912,8 @@ export class UI {
     this.mmTerrain = null; this.mmFog = null; this.mmFogVer = -1;
     if (this.idleEl) { this.idleEl.classList.add('hidden'); this.idleEl.classList.remove('has'); }
     this.toastsEl.innerHTML = ''; this._closeModal(true);
+    this.toastLog = []; if (this.toastLogEl) this.toastLogEl.classList.add('hidden'); if (this.logBtn) this.logBtn.classList.remove('on');
+    document.querySelector('.set-ov')?.remove();
     this._applySettings();
     const ev = game?.events; if (!ev) return;
     const on = (n, fn) => safe(() => ev.on(n, (p) => { if (this.app.game === game) safe(() => fn(p || {})); }));
@@ -1000,12 +1087,41 @@ export class UI {
     if (this._recentToasts.some((r) => r.key === key)) return;
     this._recentToasts.push({ key, t: now });
     if (this.app.net && /kaydedildi|Senkron bozuldu|ayrıldı|düştü|koptu|saved|out of sync|left the game|host left|dropped|connection lost/i.test(text)) this._chatSys(String(text));   // system line in the chat feed
+    this.toastLog.unshift({ text: String(text), type, x, z, at: this.game ? (this.game.time || 0) : 0 });
+    if (this.toastLog.length > 40) this.toastLog.length = 40;
+    if (this.toastLogEl && !this.toastLogEl.classList.contains('hidden')) this._renderToastLog();
     const t = el('div', 'toast ' + type, keepIcons(esc(text)));
     if (x != null && z != null) t.onclick = () => this.app.focus?.(x, z);
     this.toastsEl.prepend(t);
     while (this.toastsEl.children.length > 6) this.toastsEl.lastChild.remove();
-    setTimeout(() => t.classList.add('out'), 5200);
-    setTimeout(() => t.remove(), 5700);
+    setTimeout(() => t.classList.add('out'), 8500);
+    setTimeout(() => t.remove(), 9000);
+  }
+  _toggleToastLog(open) {
+    if (!this.toastLogEl) return;
+    const show = open == null ? this.toastLogEl.classList.contains('hidden') : !!open;
+    this.toastLogEl.classList.toggle('hidden', !show);
+    if (this.logBtn) this.logBtn.classList.toggle('on', show);
+    if (show) this._renderToastLog();
+  }
+  _renderToastLog() {
+    if (!this.toastLogEl) return;
+    this.toastLogEl.innerHTML = '';
+    const head = el('div', 'tl-head', `<span>${tr('Bildirimler')}</span>`);
+    const x = el('button', 'tl-x', '✕'); x.type = 'button'; x.title = tr('Kapat');
+    x.onclick = () => { this._click(); this._toggleToastLog(false); };
+    head.append(x);
+    const list = el('div', 'tl-list');
+    if (!this.toastLog.length) {
+      list.append(el('div', 'tl-empty', tr('Henüz bildirim yok.')));
+    } else {
+      for (const it of this.toastLog) {
+        const row = el('div', 'tl-row ' + (it.type || 'info') + (it.x != null && it.z != null ? ' jump' : ''), `<small class="tl-t">${fmtTime(it.at)}</small><span>${keepIcons(esc(it.text))}</span>`);
+        if (it.x != null && it.z != null) { row.title = tr('Oraya git'); row.onclick = () => { this._click(); this.app.focus?.(it.x, it.z); }; }
+        list.append(row);
+      }
+    }
+    this.toastLogEl.append(head, list);
   }
 
   // Rate limited toast: the same key is shown at most once per `gap` seconds.
@@ -1513,26 +1629,33 @@ export class UI {
       const info = el('div', 'selinfo', `<div class="selname">${esc(tr(d.name))}<small>${sub}</small>${owner}</div><div class="hpbar"><i></i></div><div class="hptxt"></div><div class="stats"></div><div class="seldesc${e.kind === 'building' && tr(d.desc) ? ' bfx' : ''}">${esc(tr(d.desc) || '')}</div>`);
       if (e.kind === 'building' && e.owner === this._me() && e.queue?.length) {
         const q = el('div', 'queue');
-        e.queue.slice(0, 8).forEach((it, i) => {
-          const qd = it.kind === 'unit' ? UNITS[it.id] : it.kind === 'tech' ? TECHS[it.id] : { icon: ico('x-ageup'), name: tr('Çağ Atlama') };
-          const b = el('div', 'qi', `${qd?.icon || ico('x-unknown')}<i></i>`);
-          this._tip(b, () => ({ name: tr(qd?.name) || it.id, desc: tr('İptal etmek için tıkla (iade edilir). Shift: 5 tanesini iptal et.') }));
+        const runs = [];
+        for (let i = 0; i < e.queue.length; i++) {
+          const it = e.queue[i], prev = runs[runs.length - 1];
+          if (prev && prev.kind === it.kind && prev.id === it.id) { prev.count++; prev.lastIdx = i; }
+          else runs.push({ kind: it.kind, id: it.id, firstIdx: i, lastIdx: i, count: 1 });
+        }
+        runs.slice(0, 8).forEach((run) => {
+          const qd = run.kind === 'unit' ? UNITS[run.id] : run.kind === 'tech' ? TECHS[run.id] : { icon: ico('x-ageup'), name: tr('Çağ Atlama') };
+          const b = el('div', 'qi', `${qd?.icon || ico('x-unknown')}${run.count > 1 ? `<b class="qcnt">${run.count}</b>` : ''}<i></i>`);
+          const label = (run.count > 1 ? `${run.count} × ` : '') + (tr(qd?.name) || run.id);
+          this._tip(b, () => ({ name: label, desc: tr('İptal etmek için tıkla (iade edilir). Shift: 5 tanesini iptal et.') }));
           b.onclick = (ev) => {
             // Shift: up to 5 entries of the same kind, from the back of the queue (so the earlier indices stay valid);
             // each one is its own cancelQueue call (a lockstep command in multiplayer)
-            let idx = [i];
+            let idx = [run.lastIdx];
             if (ev.shiftKey) {
               idx = [];
-              for (let j = e.queue.length - 1; j >= 0 && idx.length < 5; j--) { const q2 = e.queue[j]; if (q2 && q2.kind === it.kind && q2.id === it.id) idx.push(j); }
+              for (let j = e.queue.length - 1; j >= 0 && idx.length < 5; j--) { const q2 = e.queue[j]; if (q2 && q2.kind === run.kind && q2.id === run.id) idx.push(j); }
             }
             let ok = false;
-            for (const j of idx) if (safe(() => this.game.cancelQueue(e.id, j, it.id), false)) ok = true;
+            for (const j of idx) if (safe(() => this.game.cancelQueue(e.id, j, run.id), false)) ok = true;
             if (ok) this._click(); else this._error();
             this.selSig = null; this.cardSig = null; this._hideTip();
           };
           q.append(b);
         });
-        if (e.queue.length > 8) q.append(el('div', 'qi qmore', `+${e.queue.length - 8}`));   // (the rest of a long queue)
+        if (runs.length > 8) q.append(el('div', 'qi qmore', `+${runs.slice(8).reduce((n, r) => n + r.count, 0)}`));   // (the rest of a long queue)
         info.append(q);
       }
       p.append(info);
@@ -2106,7 +2229,7 @@ export class UI {
     // in the fog, so the match does not drag on with a building nobody can find
     {
       const blink = 0.5 + 0.5 * Math.sin(performance.now() / 260);
-      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map() };
+      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map(), low: new Map(), alerted: new Set() };
       const byOwner = this._mmProd || (this._mmProd = new Map());
       for (const a of byOwner.values()) a.length = 0;
       for (let i = 0; i < g.buildings.length; i++) {
@@ -2115,14 +2238,26 @@ export class UI {
         let a = byOwner.get(b.owner); if (!a) byOwner.set(b.owner, a = []);
         a.push(b);
       }
+      const gt = g.time || 0, meSpec = !!(g.players && g.players[me] && g.players[me].spectator);
       for (const p of g.players || []) {
-        if (p.defeated || p.id === me || this._ally(me, p.id)) continue;
+        if (p.defeated || p.spectator || p.id === me || this._ally(me, p.id)) continue;
         const last = byOwner.get(p.id);
         const cnt = last ? last.length : 0;
-        /* (owner 2026-11-22) only a rival that once had 3+ of them and lost them: at the start every rival has one town
-           center, and the blink gave its place away from the first second */
+        /* (owner 2026-11-22) never reveal a rival's starting town center at match start: trigger when they
+           dropped from 3+, lost their TC, lost buildings and are down to 1-2, or stayed at 1-2 late game */
         const peak = Math.max(this._prodPeak.m.get(p.id) || 0, cnt); this._prodPeak.m.set(p.id, peak);
-        if (!cnt || cnt > 2 || peak < 3) continue;
+        if (cnt > 0 && cnt <= 2) { if (!this._prodPeak.low.has(p.id)) this._prodPeak.low.set(p.id, gt); }
+        else this._prodPeak.low.delete(p.id);
+        if (!cnt || cnt > 2) continue;
+        const hasTC = last.some((b) => b.type === 'towncenter');
+        const lostB = (p.stats?.buildingsLost || 0) > 0;
+        const lowFor = gt - (this._prodPeak.low.get(p.id) ?? gt);
+        const show = peak >= 3 || (!hasTC && gt >= 60) || (lostB && gt >= 120) || (gt >= 480 && lowFor >= 120);
+        if (!show) continue;
+        if (!meSpec && !g.over && !g.cfg?.tutorial && !g.cfg?.sandbox && !this._prodPeak.alerted.has(p.id)) {
+          this._prodPeak.alerted.add(p.id);
+          this.toast(tr('{0}: son üretim binaları mini haritada işaretlendi (git: tıkla).', this._statsName(p)), 'info', last[0].x, last[0].z);
+        }
         const col = pHex(p.id);
         for (let j = 0; j < cnt; j++) {
           const b = last[j];
@@ -2213,6 +2348,7 @@ export class UI {
     btn(tr('İstatistik'), () => this.showStats());
     const sbox = el('div', 't3-set'); sbox.style.margin = '14px 0';
     this._settingsBody(sbox); m.append(sbox);
+    if (this._canSurrender()) btn(tr('Teslim Ol'), () => { this._askSurrender(); });
     if (net) btn(tr('Maçtan Ayrıl'), async () => {
       if (!(await ask({ title: tr('Maçtan Ayrıl'), text: tr('Maçtan ayrılmak istediğine emin misin?\nMaç diğerleri için sürer.'), ok: tr('Ayrıl'), danger: true }))) return;
       if (this.app.net !== net) return;   // (the match ended / was left while the dialog was open)
@@ -2226,6 +2362,20 @@ export class UI {
       safe(() => this.app.toMenu?.()); this.showMenu();
     });
     this.pauseEl.append(m);
+  }
+  _canSurrender() {
+    const g = this.game, p = g?.players?.[this._me()];
+    return !!(g && p && !p.defeated && !p.spectator && !g.over && !g.cfg?.tutorial && !g.cfg?.sandbox && (g.players || []).filter((x) => !x.spectator).length >= 2);
+  }
+  async _askSurrender() {
+    const g = this.app.game;
+    if (!this._canSurrender()) return false;
+    const ok = await ask({ title: tr('Teslim Ol'), text: tr('Teslim olmak istediğine emin misin?\nBu maçta yenilmiş sayılacaksın.'), ok: tr('Teslim Ol'), danger: true });
+    if (!ok || this.app.game !== g || !this._canSurrender()) return false;
+    if (!this.app.net) this.app.setPaused?.(false);
+    else this.toggleGameMenu(false);
+    safe(() => g.cmdSurrender?.(this._me()));
+    return true;
   }
   // is the in-game menu showing? (single player: paused; multiplayer: opened, or the match is paused)
   gameMenuVisible() {
@@ -2249,11 +2399,17 @@ export class UI {
     if (!show) this._pauseKey = null;
     this.pauseEl.classList.toggle('hidden', !show);
   }
-  _save() {
+  async _save() {
     // multiplayer: a lockstep save request; "Oyun kaydedildi (çok oyunculu)" comes when every client has saved
     if (this.app.game?.mp) { Promise.resolve(safe(() => this.app.saveGame(), false)).then((ok) => { if (!ok) this.toast(tr('Kayıt başarısız'), 'warn'); }).catch(() => this.toast(tr('Kayıt başarısız'), 'warn')); return; }
+    const g = this.app.game;
+    if (!g || g.cfg?.tutorial) { Promise.resolve(safe(() => this.app.saveGame(), null)).catch(() => this.toast(tr('Kayıt başarısız'), 'warn')); return; }
+    const now = new Date();
+    const defName = tr('Kayıt — ') + now.toLocaleDateString(loc()) + ' ' + now.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
+    const name = await askInput({ title: tr('Oyunu Kaydet'), text: tr('Kayıt adı (boş bırakırsan tarih yazılır):'), value: defName, ok: tr('Kaydet'), maxLength: 60, allowEmpty: true });
+    if (name === null || this.app.game !== g) return;
     // (saveGame itself reports "Oyun kaydedildi." / "Oyun kaydedilemedi!" through the game's notify toast: one message)
-    Promise.resolve(safe(() => this.app.saveGame(), null)).catch(() => this.toast(tr('Kayıt başarısız'), 'warn'));
+    Promise.resolve(safe(() => this.app.saveGame(undefined, name), null)).catch(() => this.toast(tr('Kayıt başarısız'), 'warn'));
   }
   _closeModal(force) { if (this.modalLocked && !force) return; this._tribOpen = false; this.modalLocked = false; this.techTiles = null; this.modalEl.classList.add('hidden'); this.modalEl.innerHTML = ''; }
   _score(p) {
@@ -2713,7 +2869,8 @@ export class UI {
       lastKey = key;
       const nmFocused = !!(document.activeElement && document.activeElement.classList?.contains('lb-myname'));
       const host = session.isHost ?? (st.hostPeer != null && st.hostPeer === me);
-      head.innerHTML = tr('<h2>Lobi</h2><div class="lb-hint">Soldaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.</div>');
+      head.innerHTML = '<div class="lb-head-row"><h2>' + tr('Lobi') + '</h2></div><div class="lb-hint">' + tr('Soldaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.') + '</div>';
+      head.querySelector('.lb-head-row').append(this._lobbySettingsBtn());
       body.innerHTML = '';
       const list = el('div', 'lb-slots');
       slots.forEach((s, i) => {
@@ -2916,6 +3073,12 @@ export class UI {
   // a line typed into the chat -> true when it was sent. Multiplayer: to everyone in the room. Single player: only
   // @claude lines go anywhere (the cloud chat log, read with tools/read-chatlog.mjs --claude)
   _chatSend(t) {
+    if (/^\/(resign|ff|surrender|teslim)\s*$/i.test(t)) {
+      this.closeChat();
+      if (!this._canSurrender()) { this.toast(tr('Şu an teslim olunamaz.'), 'warn'); return true; }
+      this._askSurrender();
+      return true;
+    }
     const s = this.app.net, fb = /@claude/i.test(t);
     // the screenshot is taken only when a @claude line is sent with 📷 on; then 📷 turns off again
     const shot = fb && this._chatShot ? safe(() => this.app.renderer?.snapshot?.()) || null : null;
@@ -3038,10 +3201,38 @@ export class UI {
     if (document.activeElement === this.chatInput) this.chatInput.blur();
     this._chatTick();
   }
+  _jumpToPlayer(pid) {
+    const g = this.game, p = g?.players?.[pid];
+    if (!g || !p) return;
+    const me = this._me(), isSpec = !!g.players?.[me]?.spectator;
+    const seeAll = pid === me || this._ally(me, pid) || isSpec || !!g.reveal || !!g.over || g.cfg?.fog === 'explored';
+    const blds = (g.buildings || []).filter((b) => !b.dead && b.owner === pid);
+    const explored = (b) => {
+      if (seeAll) return true;
+      if (!g.fog || !g.map) return false;
+      const N = g.map.size, tx = Math.min(N - 1, Math.max(0, b.x | 0)), tz = Math.min(N - 1, Math.max(0, b.z | 0));
+      return g.fog[tz * N + tx] > 0;
+    };
+    const vis = blds.filter(explored);
+    const target = vis.find((b) => b.type === 'towncenter') || vis[0];
+    if (target) { this._click(); this.app.focus?.(target.x, target.z); return; }
+    if (seeAll && p.startX != null && p.startZ != null) { this._click(); this.app.focus?.(p.startX, p.startZ); return; }
+    this.toast(tr('{0} henüz keşfedilmedi.', this._pname(pid)), 'info');
+  }
   _refreshScore() {
     const g = this.game;
     if (!this.app.net || !g?.mp) { if (this.scoreEl && !this.scoreEl.classList.contains('hidden')) { this.scoreEl.classList.add('hidden'); this._chatPosDirty = true; } return; }
-    if (!this.scoreEl) { this.scoreEl = el('div', 'scoreboard panel'); this.hudEl.append(this.scoreEl); this._chatPosDirty = true; }
+    if (!this.scoreEl) {
+      this.scoreEl = el('div', 'scoreboard panel');
+      this.scoreEl.onclick = (ev) => {
+        const row = ev.target && ev.target.closest ? ev.target.closest('.sbrow[data-pid]') : null;
+        if (!row) return;
+        const pid = Number(row.getAttribute('data-pid'));
+        if (Number.isInteger(pid)) this._jumpToPlayer(pid);
+      };
+      this.hudEl.append(this.scoreEl);
+      this._chatPosDirty = true;
+    }
     if (this.scoreEl.classList.contains('hidden')) { this.scoreEl.classList.remove('hidden'); this._chatPosDirty = true; }
     const me = this._me(), isSpec = !!g.players?.[me]?.spectator;
     const rows = (g.players || []).map((p, i) => ({ p, id: p.id ?? i })).filter(({ p }) => !p.spectator).sort((a, b) => this._teamOf(a.id) - this._teamOf(b.id) || a.id - b.id);
@@ -3049,7 +3240,7 @@ export class UI {
     for (const { p, id } of rows) {
       const ally = this._ally(me, id), you = id === me;
       const res = ((ally && !you) || isSpec) ? `<span class="sbres">${RES_LIST.map((r) => `${RES_ICON[r]}${Math.floor(p.res?.[r] || 0)}`).join(' ')}</span>` : '';
-      h += `<div class="sbrow${you ? ' you' : ally ? ' ally' : ''}${p.defeated || p.left ? ' out' : ''}"><span class="dot" style="background:${pHex(id)}"></span><span class="sbn">${esc(this._pname(id))}${p.kind === 'ai' ? ' 🤖' : ''}${p.defeated ? ' ☠' : p.left ? ' ⏏' : ''}</span><span class="sbt team${this._teamOf(id)}">T${this._teamOf(id)}</span><span class="sba">${esc((tr(AGES[p.age]?.name) || '').split(' ')[0])}</span>${res}</div>`;
+      h += `<div class="sbrow${you ? ' you' : ally ? ' ally' : ''}${p.defeated || p.left ? ' out' : ''}" data-pid="${id}" title="${esc(tr('Köyüne git'))}"><span class="dot" style="background:${pHex(id)}"></span><span class="sbn">${esc(this._pname(id))}${p.kind === 'ai' ? ' 🤖' : ''}${p.defeated ? ' ☠' : p.left ? ' ⏏' : ''}</span><span class="sbt team${this._teamOf(id)}">T${this._teamOf(id)}</span><span class="sba">${esc((tr(AGES[p.age]?.name) || '').split(' ')[0])}</span>${res}</div>`;
     }
     if (h !== this.scoreSig) { this.scoreSig = h; this.scoreEl.innerHTML = h; this._chatPosDirty = true; }
   }

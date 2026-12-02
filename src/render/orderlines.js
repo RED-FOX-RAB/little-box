@@ -9,7 +9,7 @@
 //    reach (measured from the footprint's edge, as the sim does: a rounded square), a temple its healing circle.
 //    A selected own / allied healer (Büyücü) shows her healing circle round her.
 import * as THREE from 'three';
-import { BUILDINGS } from '../data.js';
+import { BUILDINGS, UNITS } from '../data.js';
 import { effectiveRange, HEALER_R, healerStats } from '../sim/game.js';
 
 const MAX_Q = 1600;          // quads per ribbon mesh (rally / waypoints)
@@ -154,6 +154,16 @@ export class OrderLines {
     for (const [cx, cz, a0] of [[h, h, 0], [-h, h, 0.5], [-h, -h, 1], [h, -h, 1.5]]) for (let i = 0; i <= 12; i++) { const a = (a0 + i / 24) * Math.PI; pts.push([e.x + cx + Math.cos(a) * R, e.z + cz + Math.sin(a) * R]); }
     this._loop(this.rAtk, pts, hf); return true;
   }
+  // attack range circle of a selected ranged / siege / warship unit
+  _unitRange(game, e, hf) {
+    const d = UNITS[e.type]; if (!d || !(d.range > 0) || !(d.atk > 0)) return false;
+    const p = game.players && game.players[e.owner];
+    const R = effectiveRange('unit', e.type, p);
+    if (!(R > 0)) return false;
+    const pts = [], segs = 48;
+    for (let i = 0; i < segs; i++) { const a = i / segs * Math.PI * 2; pts.push([e.x + Math.cos(a) * R, e.z + Math.sin(a) * R]); }
+    this._loop(this.rAtk, pts, hf); return true;
+  }
 
   // point of an order on the ground, or null (orders without a place: explore, trade, ...)
   _pt(game, o) {
@@ -167,7 +177,7 @@ export class OrderLines {
     return o.x != null && o.z != null ? [o.x, o.z] : null;
   }
 
-  update(dt, game, selected, hf, colorOf) {
+  update(dt, game, selected, hf, colorOf, ghost = null) {
     // the healer halo runs every frame (smooth follow / fade); the rest below is rebuilt every REFRESH
     {
       let he = null;
@@ -181,7 +191,10 @@ export class OrderLines {
     this._t -= dt;
     if (this._t > 0) return;
     this._t = REFRESH;
-    if (!game || !selected || !selected.size) { if (this.rally.mesh.visible || this.way.mesh.visible || this.marks.visible || this.rAtk.mesh.visible || this.rHeal.mesh.visible) this.clear(); return; }
+    const hasSel = !!(selected && selected.size);
+    const gDef = ghost && ghost.type ? BUILDINGS[ghost.type] : null;
+    const hasGhost = !!(gDef && gDef.atk > 0 && ghost.type !== 'towncenter' && Number.isFinite(ghost.tx) && Number.isFinite(ghost.tz));
+    if (!game || (!hasSel && !hasGhost)) { if (this.rally.mesh.visible || this.way.mesh.visible || this.marks.visible || this.rAtk.mesh.visible || this.rHeal.mesh.visible) this.clear(); return; }
     const me = game.me;
     this.rally.begin(); this.way.begin(); this.rAtk.begin(); this.rHeal.begin();
     let nb = 0, nu = 0, nm = 0, rc = null, nr = 0;
@@ -191,10 +204,16 @@ export class OrderLines {
       const k = Math.round(x * 2) * 100003 + Math.round(z * 2); if (seen.has(k)) return; seen.add(k);
       this._m.makeTranslation(x, hf(x, z) + LIFT + 0.01, z); this.marks.setMatrixAt(nm++, this._m);
     };
-    for (const id of selected) {
+    if (hasGhost) {
+      const sz = ghost.size || gDef.size || 1;
+      if (this._range(game, { type: ghost.type, owner: me, done: true, size: sz, x: ghost.tx + sz / 2, z: ghost.tz + sz / 2 }, hf)) nr++;
+    }
+    const showUnitR = hasSel && selected.size <= 4;
+    if (hasSel) for (const id of selected) {
       const e = game.getEntity(id);
       if (!e || e.dead) continue;
       if (e.kind === 'building' && nr < MAX_RALLY && (e.owner === me || (game.isAlly && game.isAlly(e.owner, me))) && this._range(game, e, hf)) nr++;
+      else if (showUnitR && e.kind === 'unit' && !e.aboard && !e.garrisoned && nr < MAX_RALLY && (e.owner === me || (game.isAlly && game.isAlly(e.owner, me))) && this._unitRange(game, e, hf)) nr++;
       if (e.owner !== me) continue;
       if (e.kind === 'building') {
         const r = e.rally; if (!r || nb >= MAX_RALLY) continue;

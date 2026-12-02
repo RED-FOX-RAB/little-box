@@ -148,7 +148,9 @@ export function buildMenuChat(ui, opts = {}) {
     const ttl = head.querySelector('.gc-title');
     if (ttl) {
       const wrap = h('span', opts.titleWrapCls || '');
+      const on = head.querySelector('.gc-online');
       wrap.append(htmlEl('span', opts.icoCls || '', SVG_CHAT), ttl);
+      if (on) wrap.append(on);
       head.prepend(wrap);
     }
     const wb = head.querySelector('.gc-wbtn');
