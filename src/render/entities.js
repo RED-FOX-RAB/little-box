@@ -1098,7 +1098,7 @@ function towerH1() {
 // the dock model pushed out along its water side (owner 2026-11-25: on a pond edge and on an open coast alike the
 // pier has to stand over the water): stepped out until the tile under the pier tip is water, but never so far that the
 // back of the hut leaves the land by more than about a tile
-function dockPush(map, e, U, size) {
+function dockPush(map, e, U, size, k = 1) {
   // (by the ground height, not the tile type: shallow water down to about -1 still reads as beach on screen)
   const h = (x, z) => { try { return map.heightAt(x, z); } catch (err) { return 0; } };
   // (a pond is shallow all over: then the first shallower depth any side reaches)
@@ -1135,7 +1135,7 @@ function dockPush(map, e, U, size) {
   }
   if (best < 0) { ry = U.dockRy; sk = SEA_K; }
   if (sk !== SEA_K) U.dockM.scale.multiplyScalar(sk / SEA_K);
-  const off = size * .1 * Math.max(0, best);
+  const off = size * .1 * Math.max(0, best) / (k || 1);
   U.dockM.rotation.y = ry;
   U.dockM.position.x += Math.sin(ry) * off; U.dockM.position.z += Math.cos(ry) * off;
 }
@@ -2200,8 +2200,11 @@ export class EntityView {
     const bs = (BUILDINGS[e.type] && BUILDINGS[e.type].baseSize) || e.size || 1;
     v.bs = bs; v.k = (e.size || bs) / bs;
     v.root = makeBuilding(e.type, bs, v.age, this._color(e.owner), v.mask | 0, (e.tx | 0) * 92821 + (e.tz | 0) * 68917);   // (seed: wall logs vary per tile)
-    if (v.k !== 1) v.root.scale.setScalar(v.k);
-    if (v.root.userData.dockM) dockPush(this.game.map, e, v.root.userData, bs);
+    if (v.k !== 1) {
+      v.root.scale.setScalar(v.k);
+      if (v.root.userData.dockM) { v.root.userData.dockM.scale.divideScalar(v.k); v.root.userData.dockM.position.y /= v.k; }
+    }
+    if (v.root.userData.dockM) dockPush(this.game.map, e, v.root.userData, bs, v.k || 1);
     if (v.ry == null) v.ry = bYaw(e.type, e.rot);   // (a remade model keeps the turn it is drawn at; _updBuilding eases it)
     v.root.rotation.y = v.ry;
     const quiet = v.quiet; v.quiet = false;
@@ -3011,12 +3014,25 @@ export class EntityView {
     }
     _hits.length = 0;
     raycaster.intersectObjects(this.proxies, false, _hits);
+    let bestId = null, bestD = 1e18;
     for (let i = 0; i < _hits.length; i++) {
-      const v = _hits[i].object.userData.view;
-      if (v && v.vis && !v.culled && v.e && !v.e.dead) { const id = v.id; _hits.length = 0; return id; }
+      const h = _hits[i], v = h.object.userData.view;
+      if (!v || !v.vis || v.culled || !v.e || v.e.dead) continue;
+      if (h.distance >= bestD) break;
+      // For a finished dock GLB, test the ray against the actual 3D dock mesh so empty corners/air inside its
+      // bounding box never steal clicks from soldiers standing next to the dock.
+      const dm = v.e.type === 'dock' && v.e.done && v.root && v.root.userData && v.root.userData.dockM;
+      if (dm && dm.geometry) {
+        dm.updateWorldMatrix(true, false);
+        const dh = raycaster.intersectObject(dm, false);
+        if (!dh.length) continue;
+        if (dh[0].distance < bestD) { bestD = dh[0].distance; bestId = v.id; }
+        continue;
+      }
+      bestD = h.distance; bestId = v.id;
     }
     _hits.length = 0;
-    return null;
+    return bestId;
   }
 
   setSelection(ids) {
@@ -3092,7 +3108,10 @@ export class EntityView {
         Object.assign(cur, { mill: 3, lumbercamp: 2, minecamp: 2, temple: 3, academy: 3, bank: 3, dock: 3, pasture: 3, station: 3, rail: 1 });
         const size = sp.size || (def && def.size) || cur[sp.type] || 2, bs = (def && def.baseSize) || size;
         const root = makeBuilding(sp.type, bs, age, this._color(meId), mask);
-        if (size !== bs) root.scale.setScalar(size / bs);   // (the model at its design size, scaled to the footprint)
+        if (size !== bs) {
+          root.scale.setScalar(size / bs);   // (the model at its design size, scaled to the footprint)
+          if (root.userData.dockM) { root.userData.dockM.scale.divideScalar(size / bs); root.userData.dockM.position.y /= size / bs; }
+        }
         // (a pasture's sheep as big as in the placed pen: see pastureSheepK)
         if (root.userData.live && root.userData.live.userData.sheep) { const shk = pastureSheepK(size / bs); for (const sh of root.userData.live.userData.sheep) sh.scale.setScalar(shk); }
         root.userData.size = size; root.userData.scaf.visible = false;

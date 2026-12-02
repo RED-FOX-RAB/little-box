@@ -85,7 +85,7 @@ export const BUILDINGS = {
   minecamp: B('minecamp', 'Maden Ocağı', 0, { wood: 70 }, 18, 600, 2, 0, [], ['pickaxe', 'shaft', 'blasting', 'steampump'], ['stone', 'gold'], 0, 0, 5, '⛏️', 'Taş ve altın teslim noktası. Madencilik geliştirmeleri.'),
   temple: B('temple', 'Tapınak', 0, { wood: 150, stone: 75 }, 35, 1100, 3, 0, ['healer'], ['herbs', 'townwatch', 'medicine', 'hospital'], null, 0, 0, 7, '⛩️', '7 kare içindeki birliklerini yavaşça iyileştirir (savaş dışında 1 can/sn).'),
   academy: B('academy', 'Harp Akademisi', 3, { wood: 250, stone: 150, gold: 200 }, 50, 1500, 3, 0, [], ['formation', 'corning', 'conscription', 'siegeeng', 'mobilization', 'smokeless'], null, 0, 0, 6, '🎖️', 'İleri askeri araştırmalar.'),
-  dock: B('dock', 'İskele', 0, { wood: 150 }, 35, 1200, 3, 0, ['fishboat', 'transport', 'galley', 'galleon', 'ironclad'], ['nets', 'trawl', 'shipwright', 'gunnery', 'careening', 'copper', 'turret'], null, 0, 0, 6, '⚓', 'Kıyıya kurulur (en az 2 su, 3 kara karesi). Gemi üretir, balıkçı teknelerinin teslim noktası.'),
+  dock: B('dock', 'İskele', 0, { wood: 150 }, 35, 1200, 3, 0, ['fishboat', 'transport', 'galley', 'galleon', 'ironclad'], ['nets', 'trawl', 'shipwright', 'gunnery', 'careening', 'copper', 'turret'], null, 0, 0, 6, '⚓', 'Kıyıya kurulur (7x7 alanda en az 6 su, 7 kara karesi; ağaç, taş veya balık olmamalı). Gemi üretir, balıkçı teknelerinin teslim noktası.'),
   bank: B('bank', 'Banka', 3, { wood: 200, stone: 200, gold: 150 }, 50, 1400, 3, 0, [], ['banking', 'guilds', 'centralbank'], null, 0, 0, 6, '🏦', 'Her banka 3 saniyede +1 altın kazandırır (en fazla 3 banka sayılır). Finans araştırmaları.'),
   pasture: B('pasture', 'Ağıl', 0, { wood: 130 }, 25, 500, 3, 0, [], ['breeding', 'clover', 'winterfold', 'fodder', 'dairy'], null, 0, 0, 3, '🐑', 'Koyun ağılı: koyunlar otlayıp yavaşça 8\'e çoğalır ve kimse çalışmasa da az ama düzenli yiyecek verir. En fazla 6 köylü içeride çalışıp çok daha fazlasını toplar.'),
   station: B('station', 'İstasyon', 4, { wood: 250, stone: 150, gold: 100 }, 45, 1600, 3, 0, [], [], null, 0, 0, 6, '🚉', 'İki istasyonu ray hattıyla bağla: aralarında bir tren gidip gelir ve her varışta altın getirir.'),
@@ -101,7 +101,7 @@ export const BUILDINGS = {
 // the blocking all match the building: 6 -> 9, 5 -> 7, 3 -> 4, the stable 5 -> 9. The bank keeps 5 (the owner asked
 // for a smaller bank: its model now fills its 5x5), the tower 3 (wall lines), the farm 12.)
 export const BUILDING_SIZES = { towncenter: 9, castle: 9, factory: 9, house: 4, tower: 3, storage: 4, lumbercamp: 4, minecamp: 4, farm: 12, pasture: 9,
-  barracks: 7, archery: 7, stable: 9, blacksmith: 7, market: 7, university: 7, siege: 7, mill: 7, temple: 7, academy: 7, bank: 5 };   // (station: rails and trains are laid out around its 3x3)
+  barracks: 7, archery: 7, stable: 9, blacksmith: 7, market: 7, university: 7, siege: 7, mill: 7, temple: 7, academy: 7, bank: 5, dock: 7 };   // (station: rails and trains are laid out around its 3x3)
 for (const [k, b] of Object.entries(BUILDINGS)) { b.baseSize = b.size; if (BUILDING_SIZES[k]) b.size = BUILDING_SIZES[k]; }
 // The mill (2026-11-14, owner meeting): its farm radius bonus is gone and its farming techs moved to the farm's granary.
 // Kept only so old saves load (a standing mill still takes food); it cannot be placed any more (legacy).

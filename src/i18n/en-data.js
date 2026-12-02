@@ -109,7 +109,7 @@ export default {
   'Harp Akademisi': 'War Academy',
   'İleri askeri araştırmalar.': 'Advanced military research.',
   'İskele': 'Dock',
-  'Kıyıya kurulur (en az 2 su, 3 kara karesi). Gemi üretir, balıkçı teknelerinin teslim noktası.': 'Built on the shore (at least 2 water and 3 land tiles). Builds ships, drop-off point for fishing boats.',
+  'Kıyıya kurulur (7x7 alanda en az 6 su, 7 kara karesi; ağaç, taş veya balık olmamalı). Gemi üretir, balıkçı teknelerinin teslim noktası.': 'Built on the shore (its 7x7 plot needs at least 6 water and 7 land tiles, with no trees, rocks or fish). Builds ships, drop-off point for fishing boats.',
   'Banka': 'Bank',
   'Her banka 3 saniyede +1 altın kazandırır (en fazla 3 banka sayılır). Finans araştırmaları.': 'Each bank earns +1 gold every 3 seconds (at most 3 banks count). Finance research.',
   'Ağıl': 'Pasture',

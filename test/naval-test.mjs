@@ -33,7 +33,7 @@ const dockId = g.placeBuilding(0, 'dock', spot[0], spot[1], vil);
 ok(dockId, 'dock placed');
 const dock = g.getEntity(dockId);
 const N = g.map.size; let landB = 0, waterB = 0;
-for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const k = (spot[1] + j) * N + spot[0] + i; const t = g.map.tiles[k]; if (t === 3 || t === 4) waterB += g.map.blocked[k]; else landB += g.map.blocked[k] ? 1 : 0; }
+for (let j = 0; j < dock.size; j++) for (let i = 0; i < dock.size; i++) { const k = (spot[1] + j) * N + spot[0] + i; const t = g.map.tiles[k]; if (t === 3 || t === 4) waterB += g.map.blocked[k]; else landB += g.map.blocked[k] ? 1 : 0; }
 ok(landB >= 3 && waterB === 0, 'dock blocks land tiles only');
 run(g, 120);
 ok(dock.done, 'dock built');

@@ -57,6 +57,10 @@ function showError(err) {
       'font:14px/1.5 monospace;padding:12px 16px;white-space:pre-wrap;max-height:50vh;overflow:auto;pointer-events:auto';
     document.body.appendChild(el);
   }
+  if (err && (err.code === 'WEBGL_UNAVAILABLE' || /Error creating WebGL context/i.test(err.message || ''))) {
+    el.textContent = tr('Aevum başlatılamadı: Tarayıcında grafik hızlandırma (WebGL) kapalı veya desteklenmiyor.\nTarayıcı ayarlarından "Donanım hızlandırma" (Hardware Acceleration) seçeneğini açıp tarayıcıyı yeniden başlat veya tarayıcını güncelle.');
+    return;
+  }
   el.textContent = tr('Aevum bir hatayla karşılaştı:\n') + (err && (err.stack || err.message) || String(err));
 }
 
@@ -840,8 +844,10 @@ function boot() {
     if (app.net) { try { app.net.close('unload'); } catch (err) { /* ignore */ } }
   });
   const resume = () => { try { app.audio.resume(); } catch (err) { /* ignore */ } };
-  window.addEventListener('pointerdown', resume);
-  window.addEventListener('keydown', resume);
+  // iOS Safari & standalone home-screen web apps require audio unlock inside touchstart/touchend/click gestures
+  for (const ev of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) {
+    window.addEventListener(ev, resume, { capture: true, passive: true });
+  }
   window.addEventListener('error', ev => { if (!app.game) showError(ev.error || ev.message); });
   window.addEventListener('unhandledrejection', ev => console.warn('[unhandled]', ev.reason));
 

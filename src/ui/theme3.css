@@ -190,18 +190,19 @@ html.theme3 {
 }
 
 /* ---------- Yeni Oyun ---------- */
-.theme3 .menu-box.setup { width: min(1180px, 96vw); padding: 26px 34px; background: none; }
-.theme3 .menu-box.setup > h2 { margin-bottom: 20px; }
+.theme3 .menu-box.setup { width: min(1180px, 96vw); box-sizing: border-box; padding: 18px 30px; background: none; }
+html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
+.theme3 .menu-box.setup > h2 { margin-bottom: 12px; }
 /* the map panel is as tall as the settings column and the picture fills it (container units: the panel sizes the picture) */
-.theme3 .su-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 30px; align-items: stretch; }
+.theme3 .su-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 26px; align-items: stretch; }
 .theme3 .su-left { display: flex; flex-direction: column; }
-.theme3 .su-big { flex: 1 1 auto; min-height: 250px; container-type: size; gap: 20px; padding: 14px; border-radius: 14px; }
+.theme3 .su-big { flex: 1 1 auto; min-height: 220px; container-type: size; gap: 18px; padding: 12px; border-radius: 14px; }
 .theme3 .su-bigpic { width: min(100cqh, max(45cqw, 100cqw - 200px)); height: min(100cqh, max(45cqw, 100cqw - 200px)); border-radius: 10px; background: #101112; box-shadow: 0 0 0 1px var(--edge), 0 4px 10px rgba(0, 0, 0, .5); }
 .theme3 .su-bigtxt { align-self: stretch; gap: 9px; padding: 4px 0; }
 .theme3 .su-name { font-family: var(--serif); font-size: 27px; font-weight: 600; line-height: 1.1; letter-spacing: 0; color: var(--ink); }
 .theme3 .su-desc, .theme3 .su-left .su-desc { font-size: 14.5px; line-height: 1.5; color: #d9d2c0; }
 .theme3 .su-facts { margin-top: auto; padding-top: 9px; border-top: 1px solid rgba(201, 160, 86, .2); font-size: 12.5px; color: var(--muted); }
-.theme3 .su-h { margin: 18px 0 9px; font-size: 12px; }
+.theme3 .su-h { margin: 14px 0 7px; font-size: 12px; }
 .theme3 .su-types { gap: 7px; }
 .theme3 .su-card { padding: 5px 4px 7px; border: 1px solid var(--t3-card-edge); border-radius: 10px; background: var(--t3-card); transition: border-color .12s; }
 .theme3 .su-card:hover { border-color: var(--edge-hi); background: var(--t3-card-hot); }
@@ -210,26 +211,36 @@ html.theme3 {
 .theme3 .su-cname { font-size: 12.5px; font-weight: 700; }
 .theme3 .su-card.on .su-cname { color: var(--gold-hi); }
 .theme3 .su-rand { font-family: var(--serif); font-weight: 600; background: repeating-linear-gradient(45deg, rgba(242, 197, 82, .07) 0 10px, rgba(255, 255, 255, .015) 10px 20px); }
-.theme3 .su-right { gap: 12px; }
-.theme3 .su-row { gap: 7px; }
-.theme3 .su-row > label { font-size: 12px; }
-.theme3 .su-seg { padding: 3px; gap: 3px; border-radius: 11px; }
-.theme3 .su-seg button { padding: 8px 2px; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 13.5px !important; font-weight: 700; transition: color .12s, background-color .12s; }
+.theme3 .su-right { gap: 7px; }
+.theme3 .su-row { gap: 4px; }
+.theme3 .su-row > label { font-size: 11px; line-height: 1.2; }
+.theme3 .su-seg { padding: 2px; gap: 3px; border-radius: 10px; }
+.theme3 .su-seg button { padding: 6px 2px; border: 1px solid transparent; border-radius: 8px; background: none; font-size: 13px !important; font-weight: 700; line-height: 1.2; transition: color .12s, background-color .12s; }
 .theme3 .su-seg button:hover:not(.on) { border-color: transparent; background: rgba(255, 255, 255, .05); color: var(--ink) !important; }
 .theme3 .su-seg button.on { border-color: rgba(201, 160, 86, .6); background: var(--t3-on); color: var(--gold-hi) !important; font-weight: 800; }
-.theme3 .devrow { font-size: 13.5px; font-weight: 700; }
-.theme3 .devrow small { font-size: 12px; font-weight: 600; color: var(--muted); }
-.theme3 .su-acts { gap: 12px; margin-top: 6px; }
-.theme3 .su-acts .mbtn { padding: 13px 16px; font-size: 16.5px; }
-.theme3 .su-acts .mbtn.primary { font-size: 23px; line-height: 1; }
+.theme3 .devrow { font-size: 13px; font-weight: 700; }
+.theme3 .devrow small { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.theme3 .su-acts { gap: 12px; margin-top: 4px; }
+.theme3 .su-acts .mbtn { padding: 10px 16px; font-size: 16px; }
+.theme3 .su-acts .mbtn.primary { font-size: 21px; line-height: 1; }
 @media (max-width: 900px) { .theme3 .su-grid { grid-template-columns: 1fr; } }
-@media (max-height: 800px) {
-  .theme3 .menu-box.setup { padding: 18px 30px 20px; }
-  .theme3 .menu-box.setup > h2 { margin-bottom: 14px; }
-  .theme3 .su-right { gap: 8px; }
-  .theme3 .su-row { gap: 5px; }
-  .theme3 .su-seg button { padding: 6px 2px; }
-  .theme3 .su-acts .mbtn { padding: 10px 16px; }
+@media (max-height: 760px) {
+  .theme3 .menu-box.setup { padding: 12px 24px; }
+  html:not(.touch).theme3 .menu-box.setup { max-height: 96vh; }
+  .theme3 .menu-box.setup > h2 { font-size: 22px; margin-bottom: 8px; }
+  .theme3 .menu-box.setup > h2::after { margin-top: 6px; }
+  .theme3 .su-big { min-height: 170px; padding: 10px; gap: 14px; }
+  .theme3 .su-h { margin: 10px 0 6px; }
+  .theme3 .su-right { gap: 5px; }
+  .theme3 .su-row { gap: 2px; }
+  .theme3 .su-row > label { font-size: 10.5px; line-height: 1.1; }
+  .theme3 .su-seg button { padding: 4px 2px; font-size: 12px !important; line-height: 1.15; }
+  .theme3 .su-acts { margin-top: 2px; }
+  .theme3 .su-acts .mbtn { padding: 8px 14px; font-size: 14.5px; }
+  .theme3 .su-acts .mbtn.primary { font-size: 18px; }
+}
+@media (max-height: 520px) {
+  html.touch.theme3 .menu-box.setup { max-height: none; }
 }
 
 /* ---------- Kayıtlı Oyunlar ---------- */

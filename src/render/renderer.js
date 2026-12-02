@@ -199,7 +199,19 @@ export class Renderer {
     this.entityView = null;
     this.N = 96;
 
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
+    let r;
+    try {
+      r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
+    } catch (err) {
+      try {
+        r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false }));
+      } catch (err2) {
+        const e = new Error('WebGL context could not be created');
+        e.code = 'WEBGL_UNAVAILABLE';
+        e.cause = err2;
+        throw e;
+      }
+    }
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     r.outputColorSpace = THREE.SRGBColorSpace;

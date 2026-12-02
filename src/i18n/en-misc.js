@@ -684,4 +684,8 @@ export default {
   // scoreboard click jump
   'Köyüne git': 'Jump to village',
   '{0} henüz keşfedilmedi.': '{0} has not been discovered yet.',
+  'Aevum başlatılamadı: Tarayıcında grafik hızlandırma (WebGL) kapalı veya desteklenmiyor.\nTarayıcı ayarlarından "Donanım hızlandırma" (Hardware Acceleration) seçeneğini açıp tarayıcıyı yeniden başlat veya tarayıcını güncelle.': 'Aevum could not start: Graphics acceleration (WebGL) is turned off or unsupported in your browser.\nEnable "Hardware Acceleration" in your browser settings and restart, or update your browser.',
+  'Maç Bitti': 'Match Over',
+  'Maç sona erdi.': 'The match has ended.',
+  'Sonuç Ekranı': 'Result Screen',
 };

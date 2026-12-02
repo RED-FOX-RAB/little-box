@@ -445,13 +445,13 @@ export class Game {
     const fr = [[0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]];
     let starts = []; for (let i = 0; i < 4; i++) starts.push([Math.round(fr[i][0] * N), Math.round(fr[i][1] * N)]);
     const startByPid = new Array(np);
-    if (cp) {
+    if (cp && !cfg.spFfa) {
       const activeIdx = [], activeCp = [];
       for (let i = 0; i < np; i++) if (!(cp[i] && cp[i].spectator && cp[i].kind !== 'ai')) { activeIdx.push(i); activeCp.push(cp[i]); }
       starts = activeCp.length ? this._mpStarts(activeCp, N) : [];
       activeIdx.forEach((pid, k) => { startByPid[pid] = starts[k]; });
     } else for (let i = 0; i < np; i++) startByPid[i] = starts[i];
-    const na = cp ? starts.length : np;
+    const na = cp && !cfg.spFfa ? starts.length : np;
     const ph = (seed % 7);
     const rx = z => N / 2 + dsin(z * 0.07 + ph) * N * 0.07 + dsin(z * 0.023 + ph * 2) * N * 0.04;
     const sDist = (x, z) => { let m = 1e9; for (const s of starts) { const d = dhypot(x - s[0], z - s[1]); if (d < m) m = d; } return m; };
@@ -1094,7 +1094,7 @@ export class Game {
       const cx = tx + i, cz = tz + j, k = cz * N + cx, t = m.tiles[k];
       if ((t === 3 && edge) || t === 4 || t === 5) return false;
       const own = !!ignore && cx >= ignore.tx && cx < ignore.tx + ignore.size && cz >= ignore.tz && cz < ignore.tz + ignore.size;
-      if (own ? !!this.resAt[k] : m.blocked[k] !== 0) return false;
+      if (own ? !!this.resAt[k] : (m.blocked[k] !== 0 || (this._bAt && this._bAt[k] && this._bAt[k] !== ignore))) return false;
     }
     return true;
   }
@@ -1200,19 +1200,22 @@ export class Game {
       const s = Math.floor(i * n / k);
       // start at own segment, continue forward, then wrap to the rest (already-done ones are skipped)
       const order = ids.slice(s).concat(ids.slice(0, s));
-      this._setOrder(u, { type: 'build', targetId: order[0], line }, queue); // queue: whole line is appended after current jobs
-      for (let j = 1; j < order.length; j++) u.queue.push({ type: 'build', targetId: order[j], line });
+      const resume = this._buildResume(u, queue);
+      const mk = id => { const ord = { type: 'build', targetId: id, line }; if (resume) ord.resume = this._cloneOrder(resume); return ord; };
+      this._setOrder(u, mk(order[0]), queue); // queue: whole line is appended after current jobs
+      for (let j = 1; j < order.length; j++) u.queue.push(mk(order[j]));
     });
     return ids;
   }
-  // after a build job: next queued order, else the nearest unfinished own foundation (<=14 tiles), else idle
+  // after a build job: next queued order, else the nearest unfinished own foundation (<=14 tiles), else resume previous gather task, else idle
   _nextBuild(u, o) {
+    const res = o && o.resume ? o.resume : null;
     // a wall / gate line is one job (owner 2026-11-15: a builder on a wall left it for a Shift-queued tower): while
     // pieces of the same line are unfinished, the builder goes on with them before the queued orders
     if (u.queue.length && o && o.line && !u.queue.some(q => q.type === 'build' && q.line === o.line)) {
       let lb = null, ld = 1e9;
       for (const b of this.buildings) { if (b.dead || b.done || b.owner !== u.owner || b.line !== o.line) continue; const dd = this._edge(u, b); if (dd < ld) { ld = dd; lb = b; } }
-      if (lb && ld <= 40) { u.order = { type: 'build', targetId: lb.id, line: o.line }; u.targetId = lb.id; u.path = null; u.pk = null; u.rpT = 0; return; }
+      if (lb && ld <= 40) { const ord = { type: 'build', targetId: lb.id, line: o.line }; if (res) ord.resume = res; u.order = ord; u.targetId = lb.id; u.path = null; u.pk = null; u.rpT = 0; return; }
     }
     if (u.queue.length) return this._next(u);
     const line = o && o.line, cnt = new Map();
@@ -1224,8 +1227,13 @@ export class Game {
       const s = dd + (cnt.get(b.id) || 0) * 4 - (line && b.line === line ? 20 : 0);
       if (s < bs) { bs = s; best = b; }
     }
-    if (!best) return this._next(u);
-    u.order = { type: 'build', targetId: best.id, line: best.line || null }; u.targetId = best.id; u.path = null; u.pk = null; u.rpT = 0;
+    if (!best) {
+      if (res) { u.order = this._cloneOrder(res); u.targetId = u.order.targetId || null; u.path = null; u.pk = null; u.rpT = 0; return; }
+      return this._next(u);
+    }
+    const ord = { type: 'build', targetId: best.id, line: best.line || null };
+    if (res) ord.resume = res;
+    u.order = ord; u.targetId = best.id; u.path = null; u.pk = null; u.rpT = 0;
   }
   // rot: quarter turns (0..3); a number given as the 6th argument (where the Shift queue flag goes) is taken as rot
   placeBuilding(owner, type, tx, tz, builderIds = [], queue = false, rot = 0) {
@@ -1357,7 +1365,14 @@ export class Game {
       }
       if (lo < Infinity && hi > lo + 1e-9) vmax = lo;
     }
-    const mv = (u, o, cap) => { const d = UNITS[u.type]; if ((mode === 'am' || mode === 'pat') && d.cls !== 'civil' && d.atk > 0) { o.am = 1; if (mode === 'pat') o.pat = 1; } if (cap) o.vmax = cap; return o; };
+    const amFighters = mode === 'am' ? land.filter(u => { const d = UNITS[u.type]; return d.cls !== 'civil' && d.atk > 0; }).map(u => u.id) : null;
+    const mv = (u, o, cap) => {
+      const d = UNITS[u.type];
+      if ((mode === 'am' || mode === 'pat') && d.cls !== 'civil' && d.atk > 0) { o.am = 1; if (mode === 'pat') o.pat = 1; }
+      else if (u.type === 'healer' && amFighters && amFighters.length) { o.follow = amFighters.slice(); }
+      if (cap) o.vmax = cap;
+      return o;
+    };
     // a flow field pays off for a crowd, or a few units on a long trip; a lone unit (scouts, explorers: often sent
     // at unreachable tiles, where a field costs two whole-map sweeps) and a few units going a short way keep plain A*
     let mx = 0, mz = 0; for (const u of land) { mx += u.x; mz += u.z; }
@@ -1471,10 +1486,15 @@ export class Game {
       if (us.some(u => u.owner === this.me)) this.events.emit('notify', { text: tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), type: 'warn' });
       return false;
     }
-    let ok = false; const hl = [];
-    for (const u of us) { if (u.type === 'healer') { if (this.isEnemy(u.owner, t.owner)) hl.push(u.id); continue; }   /* (a healer never attacks: she walks there) */
-      if (!this._foe(u.owner, t) || UNITS[u.type].atk <= 0) continue; if (u.type === 'ram' && t.kind !== 'building') continue; if (t.naval && !(UNITS[u.type].range > 0)) continue; this._setOrder(u, { type: 'attack', targetId }, queue); ok = true; }
-    if (hl.length && this.cmdMove(hl, t.x, t.z, queue)) ok = true;
+    let ok = false; const hl = [], fighters = [];
+    for (const u of us) { if (u.type === 'healer') { if (this.isEnemy(u.owner, t.owner)) hl.push(u); continue; }
+      if (!this._foe(u.owner, t) || UNITS[u.type].atk <= 0) continue; if (u.type === 'ram' && t.kind !== 'building') continue; if (t.naval && !(UNITS[u.type].range > 0)) continue; this._setOrder(u, { type: 'attack', targetId }, queue); fighters.push(u.id); ok = true; }
+    if (hl.length) {
+      if (fighters.length) {
+        for (const h of hl) this._setOrder(h, { type: 'escort', follow: fighters.slice(), targetId, et: 0 }, queue);
+        ok = true;
+      } else if (this.cmdMove(hl.map(h => h.id), t.x, t.z, queue)) ok = true;
+    }
     return ok;
   }
   cmdGather(ids, targetId, queue = false) {
@@ -1493,10 +1513,24 @@ export class Game {
     for (const u of us) this._setOrder(u, { type: 'gather', targetId, res: RES_OF[t.type], rt: t.type, x: t.x, z: t.z, acc: 0, tick: 0 }, queue);
     return true;
   }
+  // remember a villager's active gather task so finishing a construction job resumes it
+  _buildResume(u, queue) {
+    if (queue || !u.order) return null;
+    let r = null;
+    if (u.order.type === 'gather') r = this._cloneOrder(u.order);
+    else if ((u.order.type === 'return' || u.order.type === 'build') && u.order.resume && u.order.resume.type === 'gather') r = this._cloneOrder(u.order.resume);
+    if (r && r.haul) r.haul = false;
+    return r;
+  }
   cmdBuild(ids, buildingId, queue = false) {
     const b = this.entities.get(buildingId); if (!b || b.dead || b.kind !== 'building') return false;
     const us = this._live(ids).filter(u => u.type === 'villager' && u.owner === b.owner); if (!us.length) return false;
-    for (const u of us) this._setOrder(u, { type: 'build', targetId: buildingId, line: b.line || null }, queue);   // (a wall piece: the builder knows its line)
+    for (const u of us) {
+      const resume = this._buildResume(u, queue);
+      const ord = { type: 'build', targetId: buildingId, line: b.line || null };
+      if (resume) ord.resume = resume;
+      this._setOrder(u, ord, queue);   // (a wall piece: the builder knows its line)
+    }
     return true;
   }
   cmdFormation(ids, form) {
@@ -1723,10 +1757,39 @@ export class Game {
     }
     this._pay(b.owner, d.cost); p.pending.push(techId); b.queue.push({ kind: 'tech', id: techId, t: 0, total: d.time }); return true;
   }
+  // true when the map has buildable coastal water where a dock can stand (cached once per map)
+  hasDockWater() {
+    if (this._hasDockWater !== undefined) return this._hasDockWater;
+    const m = this.map, N = m.size, T = m.tiles, sz = BUILDINGS.dock.size;
+    const minW = Math.max(2, sz - 1), minL = Math.max(3, sz);
+    const sail = this._navSailMask();
+    let found = false;
+    outer: for (let tz = 1; tz <= N - 1 - sz; tz += 2) {
+      for (let tx = 1; tx <= N - 1 - sz; tx += 2) {
+        let w = 0, l = 0, bad = false;
+        for (let j = 0; j < sz && !bad; j++) for (let i = 0; i < sz; i++) {
+          const t = T[(tz + j) * N + tx + i];
+          if (t === 5) { bad = true; break; }
+          if (t === 3 || t === 4) w++; else l++;
+        }
+        if (bad || w < minW || l < minL) continue;
+        for (let j = -2; j <= sz + 1; j++) for (let i = -2; i <= sz + 1; i++) {
+          if (i >= 0 && i < sz && j >= 0 && j < sz) continue;
+          const nx = tx + i, nz = tz + j;
+          if (nx >= 0 && nz >= 0 && nx < N && nz < N && sail[nz * N + nx]) { found = true; break outer; }
+        }
+      }
+    }
+    this._hasDockWater = found;
+    return found;
+  }
   // the named buildings the next age still needs (finished ones count)
   ageMissingTypes(owner) {
     const p = this.players[owner], a = p && AGES[p.age + 1]; if (!a || !a.reqTypes) return [];
-    return a.reqTypes.filter(t => !this.buildings.some(b => b.owner === owner && b.type === t && b.done && !b.dead));
+    return a.reqTypes.filter(t => {
+      if (t === 'dock' && !this.hasDockWater()) return false;
+      return !this.buildings.some(b => b.owner === owner && b.type === t && b.done && !b.dead);
+    });
   }
   // seconds left before the next age-up may start (the minimum stay in the current age)
   ageWait(owner) {
@@ -1739,7 +1802,15 @@ export class Game {
     if (p.age >= 4) return { ok: false, reason: 'Zaten son çağdasın' };
     if (this.buildings.some(b => b.owner === owner && b.queue.some(q => q.kind === 'age'))) return { ok: false, reason: 'Çağ atlama sürüyor' };
     const a = AGES[p.age + 1];
-    if (this._typesOwned(owner) < a.reqBuildings) return { ok: false, reason: tr('En az {0} farklı bina türü gerekli (ev ve sur hariç)', a.reqBuildings) };
+    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1 };
+    let avail = 0;
+    for (const [id, b] of Object.entries(BUILDINGS)) {
+      if (excl[id] || b.legacy || (b.age | 0) > (p.age | 0)) continue;
+      if (id === 'dock' && !this.hasDockWater()) continue;
+      avail++;
+    }
+    const reqB = Math.min(a.reqBuildings, avail);
+    if (this._typesOwned(owner) < reqB) return { ok: false, reason: tr('En az {0} farklı bina türü gerekli (ev ve sur hariç)', reqB) };
     const miss = this.ageMissingTypes(owner);
     if (miss.length) return { ok: false, reason: tr('{0} gerekli', miss.map(t => tr(BUILDINGS[t].name)).join(', ')) };
     const wait = this.ageWait(owner);
@@ -2017,9 +2088,13 @@ export class Game {
     out.push(p[p.length - 2], p[p.length - 1]);
     return out;
   }
-  // budgeted path request: null when this tick's A* budget is spent (caller steers straight and retries)
-  _reqPath(u, gx, gz, half) {
-    if ((this._pn || 0) > 5000) return null;
+  // budgeted path request: null when this tick's A* budget is spent (caller steers straight and retries);
+  // force grants a starved waiter at most one turn per tick so late-game units never walk in place forever
+  _reqPath(u, gx, gz, half, force = false) {
+    if ((this._pn || 0) > 5000) {
+      if (!force || (this._pnS || 0) >= 1) return null;
+      this._pnS = (this._pnS || 0) + 1;
+    }
     return this._smooth(this._findPath(u.x, u.z, gx, gz, half, u.owner), u.x, u.z, u.owner);
   }
   // ---- flow field for move orders (2026-11-14: 300 soldiers stalled mid-route). A* stops after a node cap and then
@@ -2244,11 +2319,21 @@ export class Game {
   _speed(u) { let s = this._baseSpeed(u); if (u.order && u.order.type === 'move' && u.order.vmax > 0 && s > u.order.vmax) s = u.order.vmax; const t = this.map.tiles[(u.z | 0) * this.map.size + (u.x | 0)]; if (t === 3 && !u.naval) s *= 0.6; return s; }
   _step(u, dt) {
     if (!u.path || u.pi >= u.path.length) return true;
+    const land = !this._navMode && !u.naval && !u.train;
     let d = this._speed(u) * dt;
     while (d > 0 && u.pi < u.path.length) {
       const px = u.path[u.pi], pz = u.path[u.pi + 1], dx = px - u.x, dz = pz - u.z, L = dhypot(dx, dz);
-      if (L <= d) { u.x = px; u.z = pz; d -= L; u.pi += 2; }
-      else { u.x += dx / L * d; u.z += dz / L * d; u.rot = datan2(dx, dz); d = 0; }
+      const reach = L <= d, nx = reach ? px : u.x + dx / L * d, nz = reach ? pz : u.z + dz / L * d;
+      if (land && this._pass(u.x | 0, u.z | 0, u.owner) && !this._canStep(u.x, u.z, nx, nz, u.owner)) {
+        const ax = u.x | 0, az = u.z | 0, bx = nx | 0, bz = nz | 0;
+        const isW = (tx, tz) => { const b = this.buildingAt(tx, tz); return !!(b && (b.type === 'wall' || b.type === 'gate' || b.type === 'tower')); };
+        if ((!this._pass(bx, bz, u.owner) && isW(bx, bz)) || (ax !== bx && az !== bz && (isW(bx, az) || isW(ax, bz)))) {
+          u.path = null; u.pk = null; return false;
+        }
+      }
+      u.x = nx; u.z = nz;
+      if (reach) { d -= L; u.pi += 2; }
+      else { u.rot = datan2(dx, dz); d = 0; }
     }
     return u.pi >= u.path.length;
   }
@@ -2277,23 +2362,32 @@ export class Game {
   }
   // walk toward entity t until within reach; true when in reach
   _approach(u, t, dt, reach) {
-    if (this._edge(u, t) <= reach) { u.path = null; u.pk = null; return true; }
+    const edge = this._edge(u, t);
+    if (edge <= reach) { u.path = null; u.pk = null; if (u.order && u.order.apE != null) delete u.order.apE; return true; }
     u.state = 'move'; u.anim = 'walk';
     const half = t.kind === 'building' ? t.size / 2 : (t.kind === 'resource' && !PREY[t.type]) ? 0.5 : 0;
     const key = t.id + ':' + (t.x | 0) + ':' + (t.z | 0);
     if (!u.path || (u.pk !== key && this.time >= u.rpT)) {
-      const p = this._reqPath(u, t.x, t.z, half);
-      if (p) { u.path = p; u.pi = 0; u.pk = key; u.rpT = this.time + 0.6; }
+      const o = u.order;
+      const p = this._reqPath(u, t.x, t.z, half, !!(o && (o.st || 0) >= 0.3));
+      if (p) { u.path = p; u.pi = 0; u.pk = key; u.rpT = this.time + 0.6; if (o) { if (o.st) o.st = 0; if (p.length && o.apE != null) delete o.apE; } }
       else if (!u.path) {
-        // no path this tick (search budget spent, or none): steer; an auto attack that keeps steering gives up
-        const o = u.order; if (o && o.auto) { o.st = (o.st || 0) + dt; if (o.st > 6) { this._giveUp(u); return false; } }
+        // no path this tick (search budget spent, or none): steer; give up if unable to get a path for too long
+        if (o) { o.st = (o.st || 0) + dt; if (o.st > (o.auto ? 6 : 10)) { this._giveUp(u); return false; } }
         this._steer(u, t.x, t.z, dt); return false;
       }
     }
     if (this._step(u, dt)) {
-      // end of path but not in reach: steer directly if close, else fail
-      const dx = t.x - u.x, dz = t.z - u.z, L = dhypot(dx, dz);
-      if (L < 3.5 && L > 0.01) { const s = this._speed(u) * dt, nx = u.x + dx / L * s, nz = u.z + dz / L * s; if (this._pass(nx | 0, nz | 0, u.owner)) { u.x = nx; u.z = nz; u.rot = datan2(dx, dz); return false; } }
+      // end of path but not in reach: steer directly if close to the edge (works for large buildings too), else fail
+      const dx = t.x - u.x, dz = t.z - u.z, L = dhypot(dx, dz), curE = this._edge(u, t);
+      if (curE < 3.5 && L > 0.01) {
+        const s = this._speed(u) * dt, nx = u.x + dx / L * s, nz = u.z + dz / L * s;
+        if (this._canStep(u.x, u.z, nx, nz, u.owner)) {
+          u.x = nx; u.z = nz; u.rot = datan2(dx, dz);
+          const ne = this._edge(u, t), o = u.order;
+          if (!o || ne < (o.apE != null ? o.apE : 1e9) - 0.15) { if (o) { o.apE = ne; o.fail = 0; } u.rpT = this.time + 0.6; return false; }
+        }
+      }
       if (this.time >= u.rpT) { u.path = null; const o = u.order; if (o) { o.fail = (o.fail || 0) + 1; if (o.fail > 5) this._giveUp(u); } }
     }
     return false;
@@ -2557,15 +2651,15 @@ export class Game {
   }
   _wRange(u) { return effectiveRange('unit', u.type, this.players[u.owner]); }
   _uLos(u) { const d = UNITS[u.type]; return d.cls === 'siege' && d.range > 0 ? Math.max(d.los, this._wRange(u) + 1) : d.los; }
-  // a finished wall, gate or tower (other than ign) on the straight line between two points: shooters stand behind it
-  _walled(x0, z0, x1, z1, ign) {
+  // a finished wall, gate or tower (other than ign; if owner is given, only enemy ones) on the straight line between two points: shooters stand behind it
+  _walled(x0, z0, x1, z1, ign, owner = null) {
     const dx = x1 - x0, dz = z1 - z0, n = Math.ceil(dhypot(dx, dz) / 0.25), N = this.map.size, bl = this.map.blocked;
     let last = -1;
     for (let i = 1; i < n; i++) {
       const x = (x0 + dx * i / n) | 0, z = (z0 + dz * i / n) | 0; if (x < 0 || z < 0 || x >= N || z >= N) continue;
       const k = z * N + x; if (k === last) continue; last = k;
       const v = bl[k]; if (!(v === 1 || v >= 10) || this.resAt[k]) continue;
-      const b = this.buildingAt(x, z); if (b && b !== ign && b.done && (b.type === 'wall' || b.type === 'gate' || b.type === 'tower')) return true;
+      const b = this.buildingAt(x, z); if (b && b !== ign && b.done && (b.type === 'wall' || b.type === 'gate' || b.type === 'tower') && (owner == null || this.isEnemy(owner, b.owner))) return true;
     }
     return false;
   }
@@ -2573,6 +2667,21 @@ export class Game {
   // ---------- unit update ----------
   _updateUnit(u, dt) {
     if (u.cd > 0) u.cd -= dt;
+    // rescue any land unit stranded in deep water or mountain (tile 4 or 5) onto nearest open passable land
+    if (!u.naval && !u.train) {
+      const N = this.map.size, ux = Math.min(N - 1, Math.max(0, u.x | 0)), uz = Math.min(N - 1, Math.max(0, u.z | 0));
+      const mt = this.map.tiles[uz * N + ux];
+      if (mt === 4 || mt === 5) {
+        let f = this._freeOpenNear(u.x, u.z, u.owner);
+        if (!this._pass(f.x | 0, f.z | 0, u.owner)) {
+          outer: for (let r = 16; r < 40; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+            if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+            if (this._pass(ux + i, uz + j, u.owner)) { f = { x: ux + i + 0.5, z: uz + j + 0.5 }; break outer; }
+          }
+        }
+        if (this._pass(f.x | 0, f.z | 0, u.owner)) { u.x = f.x; u.z = f.z; u.path = null; u.pk = null; }
+      }
+    }
     const o = u.order;
     if (!o) {
       u.state = 'idle'; u.anim = 'idle';
@@ -2583,6 +2692,7 @@ export class Game {
     }
     switch (o.type) {
       case 'move': {
+        if (u.type === 'healer' && o.follow && this._uHealerHold(u, o, dt)) break;
         u.state = 'move'; u.anim = 'walk';
         if (o.am) {
           // attack-move / patrol: the idle soldier's scan (buildings too, rams and warships as well), fought through
@@ -2600,9 +2710,10 @@ export class Game {
         if (!u.path) {
           let p = o.grp ? this._fieldPath(u, o) : null;
           if (p === false) break;   // the group's field is being rebuilt (see _flowField): wait a moment
-          if (!p) p = this._reqPath(u, o.x, o.z, -1);
+          if (!p) p = this._reqPath(u, o.x, o.z, -1, (o.st || 0) >= 0.3);
           // no path this tick (search budget spent): wait, unless the way ahead is clear (walking straight into trees wedges units)
-          if (!p) { if (this._los(u.x, u.z, o.x, o.z, u.owner)) this._steer(u, o.x, o.z, dt); break; }
+          if (!p) { o.st = (o.st || 0) + dt; if (o.st > 10) { this._next(u); break; } if (this._los(u.x, u.z, o.x, o.z, u.owner)) this._steer(u, o.x, o.z, dt); break; }
+          if (o.st) o.st = 0;
           u.path = p; u.pi = 0;
         }
         if (this._step(u, dt)) {
@@ -2618,6 +2729,7 @@ export class Game {
         break;
       }
       case 'attack': this._uAttack(u, o, dt); break;
+      case 'escort': this._uEscort(u, o, dt); break;
       case 'gather': this._uGather(u, o, dt); break;
       case 'return': this._uReturn(u, o, dt); break;
       case 'build': this._uBuild(u, o, dt); break;
@@ -2680,6 +2792,109 @@ export class Game {
     const L = Math.sqrt(bd), k = (L - healerStop(R)) / L;   /* (L > R > the stop distance) */
     if (!this.cmdMove([u.id], u.x + (best.x - u.x) * k, u.z + (best.z - u.z) * k)) return;
     if (u.order && u.order.type === 'move') { u.order.hs = 1; u.hsId = best.id; }
+  }
+  _healerLiveFollow(u, o) {
+    const out = [], keep = [];
+    if (Array.isArray(o.follow)) for (let i = 0; i < o.follow.length; i++) {
+      const f = this.entities.get(o.follow[i]);
+      if (f && !f.dead && !f.aboard && !f.garrisoned && this.isAlly(u.owner, f.owner)) { out.push(f); keep.push(f.id); }
+    }
+    o.follow = keep;
+    return out;
+  }
+  _healerRearSpot(u, live, tx, tz, tHalf) {
+    let fx = 0, fz = 0;
+    for (let i = 0; i < live.length; i++) { fx += live[i].x; fz += live[i].z; }
+    fx /= live.length; fz /= live.length;
+    let dx = tx != null ? tx - fx : fx - u.x, dz = tz != null ? tz - fz : fz - u.z;
+    const L = dhypot(dx, dz);
+    if (L > 0.1) { dx /= L; dz /= L; } else { dx = 0; dz = 1; }
+    const p = this.players[u.owner], R = healerStats(p ? p.age : 0).r;
+    const BACK = 3.5;
+    let rx = fx - dx * BACK, rz = fz - dz * BACK;
+    if (tx != null && tz != null) {
+      const minD = Math.max(4.5, (tHalf || 0) + 4.5);
+      const td = dhypot(rx - tx, rz - tz);
+      if (td < minD) {
+        const push = Math.min(minD - td, Math.max(0, R - 1.0 - BACK));
+        rx -= dx * push; rz -= dz * push;
+      }
+    }
+    const N = this.map.size;
+    rx = Math.min(N - 1.01, Math.max(1, rx)); rz = Math.min(N - 1.01, Math.max(1, rz));
+    const sp = this._freeNear(rx, rz, u.owner);
+    return { x: sp.x, z: sp.z, fx, fz, dx, dz };
+  }
+  _healerStepTo(u, o, rx, rz, dt) {
+    if (dhypot(u.x - rx, u.z - rz) <= 1.6) {
+      u.state = 'idle'; u.anim = 'idle'; u.path = null; u.pk = null;
+      return;
+    }
+    u.state = 'move'; u.anim = 'walk';
+    const moved = dhypot((o.px || 0) - rx, (o.pz || 0) - rz) > 2.0;
+    if (!u.path || moved) {
+      // (a rear spot she cannot reach: repath at most every 0.6 s, like _approach, not on every tick)
+      if (!moved && this.time < (u.rpT || 0)) { u.state = 'idle'; u.anim = 'idle'; return; }
+      const p = this._reqPath(u, rx, rz, -1);
+      if (p) { u.path = p; u.pi = 0; o.px = rx; o.pz = rz; u.rpT = this.time + 0.6; }
+      else if (this._los(u.x, u.z, rx, rz, u.owner)) { this._steer(u, rx, rz, dt); return; }
+      else return;
+    }
+    if (this._step(u, dt)) { u.path = null; u.pk = null; }
+  }
+  _uEscort(u, o, dt) {
+    const live = this._healerLiveFollow(u, o);
+    if (!live.length) return this._next(u);
+    const t = o.targetId != null ? this.entities.get(o.targetId) : null;
+    const tLive = !!(t && !t.dead && !t.aboard && !t.garrisoned);
+    let active = false, ft = null;
+    for (let i = 0; i < live.length; i++) {
+      const fo = live[i].order;
+      if (fo && (fo.type === 'attack' || fo.type === 'move')) {
+        active = true;
+        if (!ft && fo.type === 'attack') { const e = this.entities.get(fo.targetId); if (e && !e.dead) ft = e; }
+      }
+    }
+    if (!tLive && !active) return this._next(u);
+    o.et = (o.et || 0) - dt;
+    if (o.et <= 0 || o.rx == null) {
+      const th = tLive ? t : ft;
+      const tx = th ? th.x : null, tz = th ? th.z : null, half = th && th.kind === 'building' ? th.size / 2 : 0;
+      const sp = this._healerRearSpot(u, live, tx, tz, half);
+      o.rx = sp.x; o.rz = sp.z; o.et = 0.4;
+    }
+    this._healerStepTo(u, o, o.rx, o.rz, dt);
+  }
+  _uHealerHold(u, o, dt) {
+    const live = this._healerLiveFollow(u, o);
+    if (!live.length) { this._next(u); return true; }
+    let fx = 0, fz = 0, ft = null;
+    for (let i = 0; i < live.length; i++) {
+      const f = live[i]; fx += f.x; fz += f.z;
+      if (!ft && f.order && f.order.type === 'attack') { const e = this.entities.get(f.order.targetId); if (e && !e.dead) ft = e; }
+    }
+    if (!ft && !live.some(f => f.order && (f.order.type === 'move' || f.order.type === 'attack'))) {
+      delete o.follow; delete o.held; u.path = null; u.pk = null;
+      return false;
+    }
+    fx /= live.length; fz /= live.length;
+    const tx = ft ? ft.x : o.x, tz = ft ? ft.z : o.z, half = ft && ft.kind === 'building' ? ft.size / 2 : 0;
+    let dx = tx - fx, dz = tz - fz;
+    const L = dhypot(dx, dz);
+    if (L > 0.1) { dx /= L; dz /= L; } else { dx = 0; dz = 1; }
+    const ahead = (u.x - fx) * dx + (u.z - fz) * dz;
+    if (!ft && ahead <= -1.5) {
+      if (o.held) { delete o.held; u.path = null; u.pk = null; }
+      return false;
+    }
+    o.held = 1;
+    o.et = (o.et || 0) - dt;
+    if (o.et <= 0 || o.rx == null) {
+      const sp = this._healerRearSpot(u, live, tx, tz, half);
+      o.rx = sp.x; o.rz = sp.z; o.et = 0.4;
+    }
+    this._healerStepTo(u, o, o.rx, o.rz, dt);
+    return true;
   }
   _uAttack(u, o, dt) {
     const t = this.entities.get(o.targetId), d = UNITS[u.type];
@@ -3083,7 +3298,7 @@ export class Game {
     const pt = this.cfg.peaceTime || 0;
     const wasPeace = pt > 0 && this.time < pt * 60;
     this.tick++;
-    this.time += dt; this._pn = 0; this._fpn = 0;
+    this.time += dt; this._pn = 0; this._pnS = 0; this._fpn = 0;
     if (wasPeace && this.time >= pt * 60) {
       this.events.emit('peaceEnded', { time: this.time });
       this.events.emit('notify', { text: tr('⚔ Barış süresi sona erdi! Artık saldırılabilir.'), type: 'warn' });
@@ -3379,9 +3594,11 @@ export class Game {
       }
     }
     // a team is out when none of its players has a building that trains units; the match ends when one team remains
-    const alive = new Set(); for (const p of this.players) if (!p.defeated && !p.spectator) alive.add(p.team);
-    if (alive.size <= 1) { const winnerTeam = alive.size ? [...alive][0] : -1; this.over = { won: myTeam >= 0 && winnerTeam === myTeam, winnerTeam }; }
-    else if (!this.mp && this.players.every(p => p.isAI || p.defeated || p.spectator)) this.over = { won: false, winnerTeam: -1 }; // single player: the human lost
+    if (!this.over) {
+      const alive = new Set(); for (const p of this.players) if (!p.defeated && !p.spectator) alive.add(p.team);
+      if (alive.size <= 1) { const winnerTeam = alive.size ? [...alive][0] : -1; this.over = { won: myTeam >= 0 && winnerTeam === myTeam, winnerTeam }; }
+      else if (!this.mp && this.players.every(p => p.isAI || p.defeated || p.spectator)) this.over = { won: false, winnerTeam: -1 }; // single player: the human lost
+    }
     if (this.over && !this._overSent) { this._overSent = true; this.reveal = true; this._updateFog(); this.events.emit('gameOver', { won: this.over.won, winnerTeam: this.over.winnerTeam }); }
   }
 
@@ -3660,20 +3877,21 @@ export class Game {
   _navNearPass(x, z, r) { let best = null, bd = 1e9; const cx = x | 0, cz = z | 0; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { if (!this._navPass(cx + i, cz + j)) continue; const d = i * i + j * j; if (d < bd) { bd = d; best = { x: cx + i + 0.5, z: cz + j + 0.5 }; } } return best; }
   _navWater(tx, tz) { const m = this.map, N = m.size; if (tx < 0 || tz < 0 || tx >= N || tz >= N) return false; const t = m.tiles[tz * N + tx]; return t === 3 || t === 4; }
   _navLandPass(tx, tz, owner) { const nm = this._navMode; this._navMode = false; const r = this._pass(tx, tz, owner); this._navMode = nm; return r; }
-  // dock: only the land tiles of the 3x3 footprint get blocked, water stays sailable
+  // dock: only the land tiles of the footprint get blocked, water stays sailable
   _navBlockDock(b, v, quiet) { const N = this.map.size; for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) { const k = (b.tz + j) * N + b.tx + i, t = this.map.tiles[k]; if (t !== 3 && t !== 4) this.map.blocked[k] = v; } if (!quiet) this._blkMark(b.tx, b.tz, b.size, b.size); }
   _navCanPlaceDock(tx, tz, ignore = null) {
-    const m = this.map, N = m.size; let w = 0, l = 0;
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const m = this.map, N = m.size, size = (ignore && ignore.size) || BUILDINGS.dock.size; let w = 0, l = 0;
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
       const cx = tx + i, cz = tz + j, k = cz * N + cx, t = m.tiles[k];
       if (t === 5) return false;
       const own = !!ignore && cx >= ignore.tx && cx < ignore.tx + ignore.size && cz >= ignore.tz && cz < ignore.tz + ignore.size;
-      if ((!own && m.blocked[k] !== 0) || this.resAt[k]) return false;
+      if ((!own && (m.blocked[k] !== 0 || (this._bAt && this._bAt[k] && this._bAt[k] !== ignore))) || this.resAt[k]) return false;
       if (t === 3 || t === 4) w++; else l++;
     }
-    if (w < 2 || l < 3) return false;
+    const minW = Math.max(2, size - 1), minL = Math.max(3, size);
+    if (w < minW || l < minL) return false;
     // ships need a sailable tile just outside the footprint to spawn on
-    for (let j = -2; j <= 4; j++) for (let i = -2; i <= 4; i++) { if (i >= 0 && i <= 2 && j >= 0 && j <= 2) continue; if (this._navPass(tx + i, tz + j)) return true; }
+    for (let j = -2; j <= size + 1; j++) for (let i = -2; i <= size + 1; i++) { if (i >= 0 && i < size && j >= 0 && j < size) continue; if (this._navPass(tx + i, tz + j)) return true; }
     return false;
   }
   _navShoals() { if (!this._navFishC) { this._navFishC = []; for (const e of this.entities.values()) if (e.kind === 'resource' && e.type === 'fish' && !e.dead) this._navFishC.push(e); } return this._navFishC; }
@@ -3862,16 +4080,18 @@ export class Game {
     if (!u.cargo || !u.cargo.length) return this._next(u);
     const arrived = this._navPt(u, o.wx, o.wz, dt, 0.5);
     if (!arrived && dhypot(o.wx - u.x, o.wz - u.z) > 2.2) return;
-    // free land tiles around the ship, nearest first
+    // free land tiles around the ship, nearest first (never teleport cargo across an enemy coastal wall / tower)
     const cx = Math.floor(u.x), cz = Math.floor(u.z), spots = [];
-    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const tx = cx + i, tz = cz + j; if (!this._navLandPass(tx, tz, u.owner)) continue; const w = this._navWater(tx, tz); spots.push({ x: tx + 0.5, z: tz + 0.5, d: dhypot(i, j) + (w ? 3 : 0) }); }
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const tx = cx + i, tz = cz + j; if (!this._navLandPass(tx, tz, u.owner)) continue; if (this._walled(u.x, u.z, tx + 0.5, tz + 0.5, null, u.owner)) continue; const w = this._navWater(tx, tz); spots.push({ x: tx + 0.5, z: tz + 0.5, d: dhypot(i, j) + (w ? 3 : 0) }); }
     if (!spots.length) { if (arrived) this._next(u); return; }
     spots.sort((a, b) => a.d - b.d);
     const n = Math.min(spots.length, 6), out = [];
     u.cargo.forEach((id, k) => {
       const e = this.entities.get(id); if (!e || e.dead) return;
-      const s = spots[k % n], r = Math.floor(k / n) * 0.3;
-      e.aboard = null; delete e.aboard; e.x = s.x + dcos(k * 2.4) * r; e.z = s.z + dsin(k * 2.4) * r;
+      const s = spots[k % n], r = Math.min(0.35, Math.floor(k / n) * 0.15);
+      const nx = s.x + dcos(k * 2.4) * r, nz = s.z + dsin(k * 2.4) * r;
+      const okSpot = this._navLandPass(nx | 0, nz | 0, e.owner);
+      e.aboard = null; delete e.aboard; e.x = okSpot ? nx : s.x; e.z = okSpot ? nz : s.z;
       e.order = null; e.queue.length = 0; e.path = null; e.pk = null; e.targetId = null; e.state = 'idle'; e.anim = 'idle';
       out.push(e);
     });

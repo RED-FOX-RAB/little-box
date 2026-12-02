@@ -19,6 +19,8 @@ export function withMention(input) {
     if (!input.isConnected) return;
     const cs = getComputedStyle(input);
     for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'textIndent', 'boxSizing']) mirror.style[k] = cs[k];
+    const innerH = input.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    if (innerH > 0) mirror.style.lineHeight = innerH + 'px';
     if (!styled) {
       mirror.style.color = (cs.color && cs.color !== 'transparent' && cs.color !== 'rgba(0, 0, 0, 0)') ? cs.color : 'var(--ink)';
       styled = true;
@@ -30,7 +32,7 @@ export function withMention(input) {
     const on = v.includes('@');
     if (on) {
       copyStyle();
-      mirror.innerHTML = esc(v).replace(/@claude/gi, '<span class="mn-hit">$&</span>') + ' ';
+      mirror.innerHTML = esc(v.replace(/[\r\n]+/g, ' ')).replace(/@claude/gi, '<span class="mn-hit">$&</span>') + ' ';
       requestAnimationFrame(sync);
     } else mirror.textContent = '';
     wrap.classList.toggle('mn-on', on);
