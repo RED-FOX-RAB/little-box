@@ -46,6 +46,10 @@ export class Input {
     const c = this.canvas;
     c.addEventListener('mousedown', e => this.onDown(e));
     window.addEventListener('mousemove', e => this.onMove(e));
+    window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && this.touchMode) this.touchMode = false; });
+    const markTouch = () => { this._lastTouchT = performance.now(); };
+    window.addEventListener('touchstart', markTouch, { capture: true, passive: true });
+    window.addEventListener('touchend', markTouch, { capture: true, passive: true });
     window.addEventListener('mouseup', e => this.onUp(e));
     c.addEventListener('dblclick', e => this.onDbl(e));
     c.addEventListener('wheel', e => this.onWheel(e), { passive: false });
@@ -400,12 +404,11 @@ export class Input {
   }
 
   onMove(e) {
-    if (this._lastTouchT && performance.now() - this._lastTouchT < 500) return;
-    if (this.touchMode) this.touchMode = false;
+    if (e.isTrusted && this._lastTouchT && performance.now() - this._lastTouchT < 500) return;
     const cr = this._viewRect();
     const lx = e.clientX - cr.left, ly = e.clientY - cr.top;
     this.mouse.x = e.clientX; this.mouse.y = e.clientY;
-    this.mouse.inside = lx >= 0 && ly >= 0 && lx <= cr.width && ly <= cr.height;
+    this.mouse.inside = !this.touchMode && lx >= 0 && ly >= 0 && lx <= cr.width && ly <= cr.height;
     this.shift = e.shiftKey;
     // (the placement ghost follows in update(), once per frame: it was computed here and there again, twice a frame)
     if (this.targeting && this.tgtLbl) { this.tgtLbl.style.left = (e.clientX + 16) + 'px'; this.tgtLbl.style.top = (e.clientY + 18) + 'px'; }

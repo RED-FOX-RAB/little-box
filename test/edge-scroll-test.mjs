@@ -24,6 +24,7 @@ doc.documentElement = { clientWidth: 1248, clientHeight: 800, classList: { conta
 doc.body = makeTarget();
 doc.createElement = () => makeTarget();
 doc.getElementById = () => canvas;
+doc.querySelector = () => null;
 win.innerWidth = 1280; win.innerHeight = 820;
 globalThis.window = win;
 globalThis.document = doc;
@@ -90,6 +91,31 @@ inp.fdrag = { x0: 100, y0: 100, x: 10, z: 10, units: [1], active: true };
 inp.fline.style.display = 'block';
 win.dispatch('mousemove', { clientX: 200, clientY: 200, buttons: 0, shiftKey: false, target: canvas });
 ok(!inp.fdrag && inp.fline.style.display === 'none', 'formation drag arrow clears if right button released off-window');
+
+// 5) Touch mode stays on across synthetic/compat mousemove and HUD touches; only real mouse pointermove exits it
+inp.touchMode = true;
+inp.mouse.inside = false;
+// Simulate touch box-select internal fake() call (not trusted) even >500ms after touchstart
+inp._lastTouchT = performance.now() - 1000;
+inp.drag = { x0: 100, y0: 100, active: true };
+inp.onMove({ clientX: 48 + 5, clientY: 400, shiftKey: false, target: canvas });
+ok(inp.touchMode === true && inp.mouse.inside === false, 'synthetic box-select onMove keeps touchMode on and does not arm edge scroll');
+pans.length = 0; inp.update(0.1);
+ok(pans.length === 0, 'touch device does not edge-scroll after box-select near edge');
+inp.endDrag();
+// HUD touch on window suppresses trusted compat mousemove within 500ms
+win.dispatch('touchstart', {});
+inp.mouse.x = 500; inp.mouse.y = 500;
+win.dispatch('mousemove', { isTrusted: true, clientX: 55, clientY: 55, shiftKey: false, target: canvas });
+ok(inp.touchMode === true && inp.mouse.x === 500, 'trusted compat mousemove after window touchstart is suppressed');
+// Internal fake() call within 500ms still updates mouse position (needed for touch box-select)
+inp.onMove({ isTrusted: false, clientX: 222, clientY: 333, shiftKey: false, target: canvas });
+ok(inp.mouse.x === 222 && inp.mouse.y === 333 && inp.touchMode === true, 'internal fake() onMove still runs within 500ms of touch');
+// Real touch/pen pointermove keeps touchMode on; real mouse pointermove exits touchMode
+win.dispatch('pointermove', { pointerType: 'touch' });
+ok(inp.touchMode === true, 'touch pointermove keeps touchMode on');
+win.dispatch('pointermove', { pointerType: 'mouse' });
+ok(inp.touchMode === false, 'real mouse pointermove exits touchMode');
 
 if (fails.length) { console.log('FAIL', fails); process.exit(1); }
 console.log('ALL OK');
