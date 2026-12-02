@@ -52,7 +52,7 @@ export function menuResume(ui, errText) {
       withBusy(delSelBtn, async () => {
         let errMsg = '';
         for (const s of items) {
-          const r = await Promise.resolve(safe(() => app.deleteSave(s.key, c))).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+          const r = await Promise.resolve(safe(() => app.deleteSave(s.key, s.cloud === 'only' ? { cloud: true } : c))).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
           if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
         }
         menuResume(ui, errMsg);
@@ -66,7 +66,7 @@ export function menuResume(ui, errText) {
       withBusy(delAllBtn, async () => {
         let errMsg = '';
         for (const s of l) {
-          const r = await Promise.resolve(safe(() => app.deleteSave(s.key, c))).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+          const r = await Promise.resolve(safe(() => app.deleteSave(s.key, s.cloud === 'only' ? { cloud: true } : c))).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
           if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
         }
         menuResume(ui, errMsg);

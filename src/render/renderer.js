@@ -5,7 +5,7 @@ import { Fx } from './fx.js';
 import { EntityView } from './entities.js';
 import { Floaters } from './floaters.js';
 import { OrderLines } from './orderlines.js';
-import { PLAYER_COLORS } from '../data.js';
+import { PLAYER_COLORS, BUILDINGS } from '../data.js';
 import { loadTrees, treeVersion, treeGeo, glbWarm } from './glb-models.js';
 
 const HORIZON = 0xc4dcee;
@@ -1426,8 +1426,13 @@ export class Renderer {
   }
 
   setGhost(spec) {
-    this._ghostSpec = (!spec || Array.isArray(spec)) ? null : spec;
-    if (this.orderLines) this.orderLines._t = 0;
+    // placement calls this every frame: the order lines skip their refresh throttle only when the ghost's type
+    // changes, or a tower-like ghost (range ring) moves to another tile
+    const s = (!spec || Array.isArray(spec)) ? null : spec, o = this._ghostSpec;
+    this._ghostSpec = s;
+    const ringy = (t) => { const d = t && BUILDINGS[t]; return !!(d && d.atk > 0 && t !== 'towncenter'); };
+    const st = s && s.type, ot = o && o.type;
+    if (this.orderLines && (st !== ot || (ringy(st) && (o.tx !== s.tx || o.tz !== s.tz || o.size !== s.size)))) this.orderLines._t = 0;
     if (this.entityView && this.entityView.setGhost) { try { this.entityView.setGhost(spec); } catch (e) { /* ignore */ } }
   }
 

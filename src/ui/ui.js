@@ -455,6 +455,7 @@ export class UI {
   clearInvites() { (this.root || document.body)?.querySelector('.invites')?.remove(); }
   // close any open lobby session when navigating away (unless keeping `keep` for the lobby itself)
   _closeLobby(keep = null) {
+    this._setOvClose?.(); document.querySelector('.set-ov')?.remove();   // the lobby settings modal and its Escape listener
     const s = this.lobbySession;
     if (!s || s === keep) return;
     this.lobbySession = null;
@@ -732,7 +733,7 @@ export class UI {
         withBusy(delSelBtn, async () => {
           let errMsg = '';
           for (const s of items) {
-            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, s.cloud === 'only' ? { cloud: true } : c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
             if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
           }
           if (this.mode === 'menu') this._menuSaves(errMsg);
@@ -746,7 +747,7 @@ export class UI {
         withBusy(delAllBtn, async () => {
           let errMsg = '';
           for (const s of l) {
-            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, s.cloud === 'only' ? { cloud: true } : c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
             if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
           }
           if (this.mode === 'menu') this._menuSaves(errMsg);
@@ -813,7 +814,8 @@ export class UI {
     const tutBtn = this._mbtn(box, tr('Öğretici Savaşı Başlat'), () => withBusy(tutBtn, () => { try { this.app.newGame({ ...TUT_CFG }); } catch (err) { console.error(err); } }, { paint: true }), 'primary');
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
-  _settingsBody(parent) {
+  // opts.noLang: no language row (the lobby modal: switching the language reloads the page and leaves the room)
+  _settingsBody(parent, opts = {}) {
     const vols = [['master', tr('Ana Ses')], ['sfx', tr('Efektler')], ['ambient', tr('Ortam')], ['music', tr('Müzik')], ['ui', tr('Arayüz')]];
     for (const [cat, label] of vols) {
       const cur = Math.round((this.settings.vol[cat] ?? 0.8) * 100);
@@ -872,6 +874,7 @@ export class UI {
       iseg.append(b);
     }
     irow.append(iseg); parent.append(irow);
+    if (opts.noLang) return;
     const lrow = el('div', 'frow', `<label>${tr('Dil')}</label>`);
     const lseg = el('div', 'seg');
     for (const [v, t] of [['tr', 'Türkçe'], ['en', 'English']]) {
@@ -892,13 +895,14 @@ export class UI {
     const root = document.getElementById('ui') || document.body;
     const ov = el('div', 'overlay askov set-ov');
     const m = el('div', 'modal panel t3-settings set-modal', `<h2>${tr('Ayarlar')}</h2>`);
-    this._settingsBody(m);
-    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
+    this._settingsBody(m, { noLang: true });
+    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); this._setOvClose = null; };
     const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
     const b = el('button', 'mbtn small', tr('Kapat')); b.type = 'button'; b.onclick = () => { this._click(); close(); };
     m.append(b);
     ov.addEventListener('mousedown', (ev) => { if (ev.target === ov) close(); });
     window.addEventListener('keydown', onKey, true);
+    this._setOvClose = close;
     ov.append(m); root.append(ov);
   }
   _lobbySettingsBtn() {
@@ -928,7 +932,7 @@ export class UI {
     if (this.idleEl) { this.idleEl.classList.add('hidden'); this.idleEl.classList.remove('has'); }
     this.toastsEl.innerHTML = ''; this._closeModal(true);
     this.toastLog = []; if (this.toastLogEl) this.toastLogEl.classList.add('hidden'); if (this.logBtn) this.logBtn.classList.remove('on');
-    document.querySelector('.set-ov')?.remove();
+    this._setOvClose?.(); document.querySelector('.set-ov')?.remove();
     this._applySettings();
     const ev = game?.events; if (!ev) return;
     const on = (n, fn) => safe(() => ev.on(n, (p) => { if (this.app.game === game) safe(() => fn(p || {})); }));
@@ -2254,7 +2258,7 @@ export class UI {
     // in the fog, so the match does not drag on with a building nobody can find
     {
       const blink = 0.5 + 0.5 * Math.sin(performance.now() / 260);
-      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map(), low: new Map(), alerted: new Set() };
+      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map(), low: new Map(), alerted: new Set(), prev: new Map(), lost: new Set() };
       const byOwner = this._mmProd || (this._mmProd = new Map());
       for (const a of byOwner.values()) a.length = 0;
       for (let i = 0; i < g.buildings.length; i++) {
@@ -2264,6 +2268,7 @@ export class UI {
         a.push(b);
       }
       const gt = g.time || 0, meSpec = !!(g.players && g.players[me] && g.players[me].spectator);
+      const peaceEnd = (g.cfg?.peaceTime || 0) * 60;
       for (const p of g.players || []) {
         if (p.defeated || p.spectator || p.id === me || this._ally(me, p.id)) continue;
         const last = byOwner.get(p.id);
@@ -2271,13 +2276,16 @@ export class UI {
         /* (owner 2026-11-22) never reveal a rival's starting town center at match start: trigger when they
            dropped from 3+, lost their TC, lost buildings and are down to 1-2, or stayed at 1-2 late game */
         const peak = Math.max(this._prodPeak.m.get(p.id) || 0, cnt); this._prodPeak.m.set(p.id, peak);
+        // a production building lost (count went down): deleted foundations (progress 0) and houses, walls etc. do not count
+        const prevCnt = this._prodPeak.prev.get(p.id); this._prodPeak.prev.set(p.id, cnt);
+        if (prevCnt !== undefined && cnt < prevCnt) this._prodPeak.lost.add(p.id);
         if (cnt > 0 && cnt <= 2) { if (!this._prodPeak.low.has(p.id)) this._prodPeak.low.set(p.id, gt); }
         else this._prodPeak.low.delete(p.id);
-        if (!cnt || cnt > 2) continue;
+        if (!cnt || cnt > 2 || gt < peaceEnd) continue;
         const hasTC = last.some((b) => b.type === 'towncenter');
-        const lostB = (p.stats?.buildingsLost || 0) > 0;
+        const lostB = this._prodPeak.lost.has(p.id);
         const lowFor = gt - (this._prodPeak.low.get(p.id) ?? gt);
-        const show = peak >= 3 || (!hasTC && gt >= 60) || (lostB && gt >= 120) || (gt >= 480 && lowFor >= 120);
+        const show = peak >= 3 || (!hasTC && gt >= 60) || (lostB && gt >= 120) || (gt >= peaceEnd + 480 && lowFor >= 120);
         if (!show) continue;
         if (!meSpec && !g.over && !g.cfg?.tutorial && !g.cfg?.sandbox && !this._prodPeak.alerted.has(p.id)) {
           this._prodPeak.alerted.add(p.id);
@@ -3240,10 +3248,14 @@ export class UI {
     const g = this.game, p = g?.players?.[pid];
     if (!g || !p) return;
     const me = this._me(), isSpec = !!g.players?.[me]?.spectator;
-    const seeAll = pid === me || this._ally(me, pid) || isSpec || !!g.reveal || !!g.over || g.cfg?.fog === 'explored';
+    const own = pid === me || this._ally(me, pid) || isSpec || !!g.reveal || !!g.over;
+    const seeAll = own || g.cfg?.fog === 'explored';
     const blds = (g.buildings || []).filter((b) => !b.dead && b.owner === pid);
+    // a rival's building is a target only when this player may see it (the same rule as the map and minimap: the
+    // known starting town center, a building on explored ground, on an explored map only one the team has seen)
     const explored = (b) => {
-      if (seeAll) return true;
+      if (own) return true;
+      if (typeof g.isEntityVisible === 'function') return !!safe(() => g.isEntityVisible(b), false);
       if (!g.fog || !g.map) return false;
       const N = g.map.size, tx = Math.min(N - 1, Math.max(0, b.x | 0)), tz = Math.min(N - 1, Math.max(0, b.z | 0));
       return g.fog[tz * N + tx] > 0;

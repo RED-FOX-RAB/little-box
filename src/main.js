@@ -307,12 +307,18 @@ const app = {
     if (!clean) return { ok: false, error: tr('Geçerli bir ad yaz.') };
     try {
       const it = saveIndex.get(key);
-      let rec = (it && it.cloud === 'only') ? await app.getSave(key) : await storage.getRaw(key);
+      // a newer cloud copy is downloaded first: renaming the stale local record would upload it over the cloud's
+      // newer state, so a failed download is an error here (getSave would fall back to the local copy)
+      let rec;
+      if (it && it.cloud === 'newer' && cloudOn()) {
+        try { rec = await cloud.downloadSave(it.ck, key); saveIndex.set(key, Object.assign({}, it, { cloud: 'synced' })); }
+        catch (err) { return { ok: false, error: tr('Buluttaki kayıt indirilemedi: {0}', (err && err.message) || err) }; }
+      } else rec = (it && it.cloud === 'only') ? await app.getSave(key) : await storage.getRaw(key);
       if (!rec) return { ok: false, error: tr('Kayıt bulunamadı.') };
       const next = Object.assign({}, rec, { name: clean });
       const ok = await storage.put(key, next);
       if (!ok) return { ok: false, error: tr('Kayıt adı değiştirilemedi.') };
-      if (it) saveIndex.set(key, Object.assign({}, it, { name: clean }));
+      if (it) saveIndex.set(key, Object.assign({}, saveIndex.get(key) || it, { name: clean }));
       cloudSafe(c => c.onSaved(key, { auto: key === 'auto', game: next.matchId || next.code, rec: next }));
       return { ok: true, error: '' };
     } catch (err) {
@@ -387,7 +393,8 @@ function wrapNetCommands(game) {
     if (typeof orig !== 'function') continue;
     game[m] = function (...args) {
       if (game.__inSim || !app.net || app.game !== game) return orig.apply(game, args);
-      if (game.players && game.players[game.me] && game.players[game.me].spectator) return false;
+      const mp = game.players && game.players[game.me];
+      if (mp && (mp.spectator || mp.defeated)) return false;   // a defeated (surrendered) player's orders are refused on every peer anyway
       app.net.issue(m, args);
       return true;
     };
