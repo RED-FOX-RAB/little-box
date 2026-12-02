@@ -422,6 +422,11 @@ export class UI {
     this.menuEl.classList.remove('hidden');
     this.hudEl.classList.add('hidden');
     this._hideTip();
+    // Leave fullscreen when returning to the main menu
+    safe(() => {
+      const d = document, fs = d.fullscreenElement || d.webkitFullscreenElement;
+      if (fs) { const ex = d.exitFullscreen || d.webkitExitFullscreen; if (ex) { const p = ex.call(d); if (p && p.catch) p.catch(() => {}); } }
+    });
     this._syncInvitePos();
     this._menuMain();
   }
