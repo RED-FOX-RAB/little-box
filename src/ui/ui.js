@@ -383,9 +383,11 @@ export class UI {
       if (b.done && !b.dead && !excl[b.type]) owned.add(b.type);
     }
     const req = new Set(na.reqTypes || []);
+    const hasWater = safe(() => this.game.hasDockWater(), true);
     const items = [];
     for (const [id, b] of Object.entries(BUILDINGS)) {
       if (excl[id] || (b.legacy && !owned.has(id))) continue;
+      if (id === 'dock' && !hasWater && !owned.has(id)) continue;
       if ((b.age | 0) > (p.age | 0) && !owned.has(id)) continue;
       items.push({ id, name: tr(b.name), has: owned.has(id), req: req.has(id) });
     }

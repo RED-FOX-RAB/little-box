@@ -1669,10 +1669,39 @@ export class Game {
     }
     this._pay(b.owner, d.cost); p.pending.push(techId); b.queue.push({ kind: 'tech', id: techId, t: 0, total: d.time }); return true;
   }
+  // true when the map has buildable coastal water where a dock can stand (cached once per map)
+  hasDockWater() {
+    if (this._hasDockWater !== undefined) return this._hasDockWater;
+    const m = this.map, N = m.size, T = m.tiles, sz = BUILDINGS.dock.size;
+    const minW = Math.max(2, sz - 1), minL = Math.max(3, sz);
+    const sail = this._navSailMask();
+    let found = false;
+    outer: for (let tz = 1; tz <= N - 1 - sz; tz += 2) {
+      for (let tx = 1; tx <= N - 1 - sz; tx += 2) {
+        let w = 0, l = 0, bad = false;
+        for (let j = 0; j < sz && !bad; j++) for (let i = 0; i < sz; i++) {
+          const t = T[(tz + j) * N + tx + i];
+          if (t === 5) { bad = true; break; }
+          if (t === 3 || t === 4) w++; else l++;
+        }
+        if (bad || w < minW || l < minL) continue;
+        for (let j = -2; j <= sz + 1; j++) for (let i = -2; i <= sz + 1; i++) {
+          if (i >= 0 && i < sz && j >= 0 && j < sz) continue;
+          const nx = tx + i, nz = tz + j;
+          if (nx >= 0 && nz >= 0 && nx < N && nz < N && sail[nz * N + nx]) { found = true; break outer; }
+        }
+      }
+    }
+    this._hasDockWater = found;
+    return found;
+  }
   // the named buildings the next age still needs (finished ones count)
   ageMissingTypes(owner) {
     const p = this.players[owner], a = p && AGES[p.age + 1]; if (!a || !a.reqTypes) return [];
-    return a.reqTypes.filter(t => !this.buildings.some(b => b.owner === owner && b.type === t && b.done && !b.dead));
+    return a.reqTypes.filter(t => {
+      if (t === 'dock' && !this.hasDockWater()) return false;
+      return !this.buildings.some(b => b.owner === owner && b.type === t && b.done && !b.dead);
+    });
   }
   // seconds left before the next age-up may start (the minimum stay in the current age)
   ageWait(owner) {
@@ -1685,7 +1714,15 @@ export class Game {
     if (p.age >= 4) return { ok: false, reason: 'Zaten son çağdasın' };
     if (this.buildings.some(b => b.owner === owner && b.queue.some(q => q.kind === 'age'))) return { ok: false, reason: 'Çağ atlama sürüyor' };
     const a = AGES[p.age + 1];
-    if (this._typesOwned(owner) < a.reqBuildings) return { ok: false, reason: tr('En az {0} farklı bina türü gerekli (ev ve sur hariç)', a.reqBuildings) };
+    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1 };
+    let avail = 0;
+    for (const [id, b] of Object.entries(BUILDINGS)) {
+      if (excl[id] || b.legacy || (b.age | 0) > (p.age | 0)) continue;
+      if (id === 'dock' && !this.hasDockWater()) continue;
+      avail++;
+    }
+    const reqB = Math.min(a.reqBuildings, avail);
+    if (this._typesOwned(owner) < reqB) return { ok: false, reason: tr('En az {0} farklı bina türü gerekli (ev ve sur hariç)', reqB) };
     const miss = this.ageMissingTypes(owner);
     if (miss.length) return { ok: false, reason: tr('{0} gerekli', miss.map(t => tr(BUILDINGS[t].name)).join(', ')) };
     const wait = this.ageWait(owner);
