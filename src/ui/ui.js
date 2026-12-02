@@ -14,7 +14,7 @@ import { mapPreview, previewClimate } from './map-preview.js';
 import { TutorialUI } from './tutorial-ui.js';
 import { TUT_CFG } from '../sim/tutorial.js';
 import { ico, applyIcons, keepIcons, stripIcons, RES_ICONS, CAT_ICONS, NATURE_ICONS } from '../icons.js';
-import { ask, askOpen, deleteConfirmText } from './ask.js';
+import { ask, askInput, askOpen, deleteConfirmText } from './ask.js';
 import { interruptedEntry } from './notice-ui.js';
 import { tr, LANG, setLang, loc, pn } from '../i18n.js';
 import { graphPanel } from './graphs-ui.js';
@@ -702,6 +702,14 @@ export class UI {
             if (!ok && this.mode === 'menu') this._menuSaves(this.app.lastLoadError || tr('Kayıt açılamadı.'));
           }, { paint: true }).finally(() => { busy = false; });
         };
+        const ren = el('button', 'lb-edit', '✎'); ren.type = 'button'; ren.title = tr('Yeniden adlandır');
+        ren.onclick = async (ev) => {
+          ev.stopPropagation();
+          const nm = await askInput({ title: tr('Kaydı Yeniden Adlandır'), value: s.name || s.key, ok: tr('Kaydet'), maxLength: 60 });
+          if (!nm || this.mode !== 'menu') return;
+          withBusy(ren, () => Promise.resolve(safe(() => this.app.renameSave(s.key, nm), null)).then((r) => this._menuSaves(r && r.ok === false ? r.error : '')).catch(() => this._menuSaves(tr('Kayıt adı değiştirilemedi.'))));
+        };
+        d.append(ren);
         if (cloudOn) {
           // (guests keep the old list without a delete button)
           const del = el('button', 'lb-x', '✕'); del.title = tr('Kaydı sil');
@@ -2299,11 +2307,17 @@ export class UI {
     if (!show) this._pauseKey = null;
     this.pauseEl.classList.toggle('hidden', !show);
   }
-  _save() {
+  async _save() {
     // multiplayer: a lockstep save request; "Oyun kaydedildi (çok oyunculu)" comes when every client has saved
     if (this.app.game?.mp) { Promise.resolve(safe(() => this.app.saveGame(), false)).then((ok) => { if (!ok) this.toast(tr('Kayıt başarısız'), 'warn'); }).catch(() => this.toast(tr('Kayıt başarısız'), 'warn')); return; }
+    const g = this.app.game;
+    if (!g || g.cfg?.tutorial) { Promise.resolve(safe(() => this.app.saveGame(), null)).catch(() => this.toast(tr('Kayıt başarısız'), 'warn')); return; }
+    const now = new Date();
+    const defName = tr('Kayıt — ') + now.toLocaleDateString(loc()) + ' ' + now.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
+    const name = await askInput({ title: tr('Oyunu Kaydet'), text: tr('Kayıt adı (boş bırakırsan tarih yazılır):'), value: defName, ok: tr('Kaydet'), maxLength: 60, allowEmpty: true });
+    if (name === null || this.app.game !== g) return;
     // (saveGame itself reports "Oyun kaydedildi." / "Oyun kaydedilemedi!" through the game's notify toast: one message)
-    Promise.resolve(safe(() => this.app.saveGame(), null)).catch(() => this.toast(tr('Kayıt başarısız'), 'warn'));
+    Promise.resolve(safe(() => this.app.saveGame(undefined, name), null)).catch(() => this.toast(tr('Kayıt başarısız'), 'warn'));
   }
   _closeModal(force) { if (this.modalLocked && !force) return; this._tribOpen = false; this.modalLocked = false; this.techTiles = null; this.modalEl.classList.add('hidden'); this.modalEl.innerHTML = ''; }
   _score(p) {

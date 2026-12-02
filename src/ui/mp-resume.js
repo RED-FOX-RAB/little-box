@@ -3,7 +3,7 @@
 import { PLAYER_COLORS } from '../data.js';
 import { withMention } from './mention.js';
 import { saveBadge, saveBadgeTitle, confirmDeleteSave } from './cloud-ui.js';
-import { ask } from './ask.js';
+import { ask, askInput } from './ask.js';
 import { tr, loc, pn } from '../i18n.js';
 import { withBusy, showBusy, isBusy } from './busy.js';
 
@@ -33,13 +33,20 @@ export function menuResume(ui, errText) {
       // (☁: the save is in the account's cloud only / newer there; downloaded when it is opened, e.g. on another PC)
       const d = el('div', 'saveitem', `<span>${esc(saveBadge(s) + (s.name || s.key))}<br><small>${ppl}</small></span><small>${s.time ? new Date(s.time).toLocaleString(loc()) : ''}</small>`);
       if (s.cloud) d.title = saveBadgeTitle(s);
+      const ren = el('button', 'lb-edit', '✎'); ren.type = 'button'; ren.title = tr('Yeniden adlandır');
+      ren.onclick = async (ev) => {
+        ev.stopPropagation();
+        const nm = await askInput({ title: tr('Kaydı Yeniden Adlandır'), value: s.name || s.key, ok: tr('Kaydet'), maxLength: 60 });
+        if (!nm) return;
+        withBusy(ren, () => Promise.resolve(safe(() => app.renameSave(s.key, nm))).then((r) => menuResume(ui, r && r.ok === false ? r.error : '')));
+      };
       const del = el('button', 'lb-x', '✕'); del.title = tr('Kaydı sil');
       del.onclick = async (ev) => {
         ev.stopPropagation();
         const c = await confirmDeleteSave(s); if (!c) return;
         withBusy(del, () => Promise.resolve(safe(() => app.deleteSave(s.key, c))).then((r) => menuResume(ui, r && r.ok === false ? r.error : '')));
       };
-      d.append(del);
+      d.append(ren, del);
       d.onclick = () => {
         if (busy) return; busy = true; safe(() => ui._click());
         err.classList.add('hidden');

@@ -216,7 +216,7 @@ const app = {
     return ran;
   },
 
-  async saveGame(key) {
+  async saveGame(key, customName) {
     // multiplayer: a lockstep save request; every client saves when it executes (see saveMpRecord)
     if (app.game && app.game.mp) return !!(app.net && app.net.phase === 'game' && app.net.requestSave(key === 'auto'));
     if (!app.game || app.demo || app.game.mp) return false;
@@ -227,13 +227,14 @@ const app = {
     const k = key || ('manual-' + time);
     const d = new Date(time);
     const stamp = d.toLocaleDateString(loc()) + ' ' + d.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
+    const cleanName = !auto && typeof customName === 'string' ? customName.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
     let ok = false;
     try {
       const hc = histCtx.get(app.game);
       // the autosave slot still holds another match that has not reached the cloud yet: keep it (see keepAutoSlot)
       if (auto && cloudOn()) { try { await cloud.keepAutoSlot(hc && hc.matchId); } catch (err) { console.warn('[save]', err); } }
       // (the state as JSON text: see Game.serializeText and storage.get; the cloud upload gets this record, not a re-read)
-      const rec = { name: (auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp, time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serializeText() };
+      const rec = { name: cleanName || ((auto ? tr('Otomatik Kayıt — ') : tr('Kayıt — ')) + stamp), time, matchId: hc && hc.matchId, owner: ownerUid(), data: app.game.serializeText() };
       ok = await storage.put(k, rec);
       if (ok) cloudSafe(c => c.onSaved(k, { auto, game: hc && hc.matchId, rec }));
     } catch (err) { console.warn('[save]', err); }
@@ -295,6 +296,24 @@ const app = {
     cloudSafe(c => c.forgetSaved(key));
     saveIndex.delete(key);
     return { ok: true, error: '' };
+  },
+  // rename a local or cloud save record -> {ok, error}
+  async renameSave(key, newName) {
+    const clean = typeof newName === 'string' ? newName.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (!clean) return { ok: false, error: tr('Geçerli bir ad yaz.') };
+    try {
+      const it = saveIndex.get(key);
+      let rec = (it && it.cloud === 'only') ? await app.getSave(key) : await storage.getRaw(key);
+      if (!rec) return { ok: false, error: tr('Kayıt bulunamadı.') };
+      const next = Object.assign({}, rec, { name: clean });
+      const ok = await storage.put(key, next);
+      if (!ok) return { ok: false, error: tr('Kayıt adı değiştirilemedi.') };
+      if (it) saveIndex.set(key, Object.assign({}, it, { name: clean }));
+      cloudSafe(c => c.onSaved(key, { auto: key === 'auto', game: next.matchId || next.code, rec: next }));
+      return { ok: true, error: '' };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || tr('Kayıt adı değiştirilemedi.') };
+    }
   },
 
   async continueLast() {

@@ -643,4 +643,14 @@ export default {
   'Kayıtlı Maça Devam': 'Continue Saved Match',
   'Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the right; whoever accepts joins your lobby.',
   '{0} oyuncu çevrimiçi': '{0} players online',
+
+  // save naming & rename
+  'Ad Gir': 'Enter Name',
+  'Oyunu Kaydet': 'Save Game',
+  'Kayıt adı (boş bırakırsan tarih yazılır):': 'Save name (leave empty for timestamp):',
+  'Yeniden adlandır': 'Rename',
+  'Kaydı Yeniden Adlandır': 'Rename Save',
+  'Geçerli bir ad yaz.': 'Enter a valid name.',
+  'Kayıt bulunamadı.': 'Save not found.',
+  'Kayıt adı değiştirilemedi.': 'Could not rename save.',
 };

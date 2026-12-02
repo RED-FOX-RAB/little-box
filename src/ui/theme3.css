@@ -241,6 +241,8 @@ html.theme3 {
 .theme3 .saveitem.cloud-only span { color: var(--gold-hi); }
 .theme3 #ui .saveitem .lb-x { width: 30px; height: 30px; margin-left: 2px; padding: 0; border: 1px solid rgba(255, 107, 94, .35); border-radius: 8px; background: rgba(0, 0, 0, .25); color: #ff9d94; font-size: 13px; transition: border-color .12s, background-color .12s; }
 .theme3 #ui .saveitem .lb-x:hover { border-color: var(--red); background: rgba(255, 107, 94, .16); color: #fff; }
+.theme3 #ui .saveitem .lb-edit { width: 30px; height: 30px; margin-left: 2px; padding: 0; border: 1px solid var(--t3-card-edge); border-radius: 8px; background: rgba(0, 0, 0, .25); color: var(--gold); font-size: 14px; transition: border-color .12s, background-color .12s; }
+.theme3 #ui .saveitem .lb-edit:hover { border-color: var(--edge-hi); background: var(--t3-on); color: var(--gold-hi); }
 .theme3 .menu-box.t3-saves > .mperr { margin: 0 0 12px; padding: 9px 14px; border: 1px solid rgba(255, 107, 94, .4); border-radius: 10px; background: rgba(255, 107, 94, .08); font-size: 13.5px; }
 .theme3 .menu-box.t3-saves > .mbtn, .theme3 .menu-box.t3-settings > .mbtn, .theme3 .menu-box.stats > .mbtn { margin: 16px 0 0; }
 
