@@ -359,6 +359,7 @@ export class Renderer {
   setGame(game) {
     this._disposeWorld();
     this.game = game;
+    this._ghostSpec = null;
     if (this.orderLines) this.orderLines.clear();
     this._atmoAge = -1; this._sunBoost = 0; this._celebrate = [];
     if (!game) return;
@@ -1413,6 +1414,8 @@ export class Renderer {
   }
 
   setGhost(spec) {
+    this._ghostSpec = (!spec || Array.isArray(spec)) ? null : spec;
+    if (this.orderLines) this.orderLines._t = 0;
     if (this.entityView && this.entityView.setGhost) { try { this.entityView.setGhost(spec); } catch (e) { /* ignore */ } }
   }
 
@@ -1589,8 +1592,8 @@ export class Renderer {
         try { this.entityView.update(dt, this.time, camFr, shFr); }
         catch (err) { if (!this._warnedEV) { this._warnedEV = true; console.error('[Renderer] entityView.update', err); } }
       }
-      // rally flag line / shift waypoint line of the selection (view only)
-      try { this.orderLines.update(dt, this.game, this.entityView && this.entityView.selected, this._olH, this._olC); }
+      // rally flag line / shift waypoint line / range outline of the selection or placement ghost (view only)
+      try { this.orderLines.update(dt, this.game, this.entityView && this.entityView.selected, this._olH, this._olC, this._ghostSpec); }
       catch (err) { if (!this._warnedOL) { this._warnedOL = true; console.error('[Renderer] orderLines', err); } }
     }
     this._updateMarkers(dt);
