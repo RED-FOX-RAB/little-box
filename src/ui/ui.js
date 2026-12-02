@@ -641,7 +641,14 @@ export class UI {
     // (building the match freezes the page: the pressed button and its ring are painted first, src/ui/busy.js)
     const startBtn = this._mbtn(acts, tr('Başla'), () => withBusy(startBtn, () => {
       const d = !!this.devOn && !dev.classList.contains('hidden');
-      this.app.newGame({ ...this.setup, sandbox: !!sandbox || d, dev: d, seed: (Math.random() * 1e9) | 0 });
+      const cfg = { ...this.setup, sandbox: !!sandbox || d, dev: d, seed: (Math.random() * 1e9) | 0 };
+      // Multi-enemy single-player starts as free-for-all so AIs fight each other too instead of teaming up against the player
+      if ((cfg.enemies | 0) >= 2 && !cfg.players) {
+        const pn = safe(() => this.app.getProfile?.()?.name, null) || tr('Oyuncu 1');
+        cfg.players = [{ kind: 'human', team: 1, name: pn }];
+        for (let i = 1; i <= (cfg.enemies | 0); i++) cfg.players.push({ kind: 'ai', team: i + 1, difficulty: cfg.difficulty });
+      }
+      this.app.newGame(cfg);
     }, { paint: true }), 'primary');
     redraw();
   }

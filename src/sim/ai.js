@@ -310,13 +310,69 @@ export class AIController {
     if (e.kind === 'building') { m.done = !!e.done; m.size = e.size; }
     else { m.cls = ud ? ud.cls : 'civil'; m.mil = !!ud && ud.cls !== 'civil' && ud.atk > 0; m.naval = !!e.naval; }
   }
+  // Deterministic war-target selection among ALL living enemies (nearest / weakest mix, not biased to player 0).
+  // Returns the chosen enemy owner id (or null if no enemy buildings are in memory yet).
+  _warTarget() {
+    const g = this.game, now = g.time, me = this.me();
+    const hx = this._homeX != null ? this._homeX : me.startX, hz = this._homeZ != null ? this._homeZ : me.startZ;
+    const byOwner = new Map();
+    for (const m of this.mem.values()) {
+      const o = m.owner;
+      if (!this.foe(o)) continue;
+      const p = g.players[o];
+      if (!p || p.defeated || p.spectator) continue;
+      let s = byOwner.get(o);
+      if (!s) { s = { owner: o, tc: null, tcD: Infinity, bx: 0, bz: 0, bn: 0, strength: 0 }; byOwner.set(o, s); }
+      if (m.kind === 'building') {
+        if (m.type === 'towncenter') {
+          const dd = d2(m.x, m.z, hx, hz);
+          if (dd < s.tcD) { s.tcD = dd; s.tc = m; }
+        }
+        if (m.type !== 'wall' && m.type !== 'rail') { s.bx += m.x; s.bz += m.z; s.bn++; }
+        if (m.type === 'tower') s.strength += 6;
+        else if (m.type === 'castle') s.strength += 16;
+        else if (m.type !== 'wall' && m.type !== 'rail' && m.type !== 'house') s.strength += 1.5;
+      } else if (m.kind === 'unit' && m.mil && !m.gone && now - m.t < 180) {
+        s.strength += 3;
+      }
+    }
+    const cands = [];
+    for (const s of byOwner.values()) if (s.tc || s.bn > 0) cands.push(s);
+    if (!cands.length) { this.warTarget = null; return null; }
+    if (cands.length === 1) { this.warTarget = cands[0].owner; return this.warTarget; }
+    // Keep the current war target for ~45 s while it is still alive and known, to avoid oscillating.
+    if (this.warTarget != null && now - (this.warT || -999) < 45 && cands.some(s => s.owner === this.warTarget)) {
+      return this.warTarget;
+    }
+    let best = null, bestSc = Infinity;
+    for (const s of cands) {
+      const x = s.tc ? s.tc.x : s.bx / s.bn, z = s.tc ? s.tc.z : s.bz / s.bn;
+      const dist = Math.sqrt(d2(x, z, hx, hz));
+      // Deterministic spread so equidistant AIs in FFA do not all tie-break onto player 0.
+      const spread = (((this.pid * 7 + s.owner * 13 + ((g.cfg && g.cfg.seed) | 0)) & 0x7fffffff) % 11) * 1.4;
+      const sticky = s.owner === this.warTarget ? -15 : 0;
+      const sc = dist + s.strength * 1.4 + spread + sticky;
+      if (sc < bestSc || (sc === bestSc && best && s.owner > best.owner)) { bestSc = sc; best = s; }
+    }
+    this.warTarget = best.owner;
+    this.warT = now;
+    return this.warTarget;
+  }
   enemyBase() {
+    const wt = this._warTarget();
     let best = null, bd = Infinity;
     const me = this.me();
     const hx = this._homeX != null ? this._homeX : me.startX, hz = this._homeZ != null ? this._homeZ : me.startZ;
-    for (const m of this.mem.values()) if (m.kind === 'building' && m.type === 'towncenter') { const dd = d2(m.x, m.z, hx, hz); if (dd < bd) { bd = dd; best = m; } }
+    for (const m of this.mem.values()) {
+      if (m.kind === 'building' && m.type === 'towncenter' && (wt == null || m.owner === wt)) {
+        const dd = d2(m.x, m.z, hx, hz);
+        if (dd < bd) { bd = dd; best = m; }
+      }
+    }
     if (best) return { x: best.x, z: best.z, tc: best };
     let n = 0, sx = 0, sz = 0;
+    for (const m of this.mem.values()) if (m.kind === 'building' && m.type !== 'wall' && m.type !== 'rail' && (wt == null || m.owner === wt)) { n++; sx += m.x; sz += m.z; }
+    if (n) return { x: sx / n, z: sz / n, tc: null };
     for (const m of this.mem.values()) if (m.kind === 'building' && m.type !== 'wall' && m.type !== 'rail') { n++; sx += m.x; sz += m.z; }
     return n ? { x: sx / n, z: sz / n, tc: null } : null;
   }
@@ -1876,7 +1932,16 @@ export class AIController {
       f.ids = cargo.slice();
       const eb = this.enemyBase(), me = c.me;
       let bx = eb ? eb.x : null, bz = eb ? eb.z : null;
-      if (bx == null) { let bd = Infinity; g.players.forEach((p, i) => { if (i !== this.pid && p && this.foe(i)) { const dd = d2(p.startX, p.startZ, me.startX, me.startZ); if (dd < bd) { bd = dd; bx = p.startX; bz = p.startZ; } } }); }
+      if (bx == null) {
+        let bs = Infinity;
+        g.players.forEach((p, i) => {
+          if (i !== this.pid && p && !p.defeated && !p.spectator && this.foe(i)) {
+            const spread = (((this.pid * 7 + i * 13 + ((g.cfg && g.cfg.seed) | 0)) & 0x7fffffff) % 11) * 1.4;
+            const sc = Math.sqrt(d2(p.startX, p.startZ, me.startX, me.startZ)) + spread;
+            if (sc < bs) { bs = sc; bx = p.startX; bz = p.startZ; }
+          }
+        });
+      }
       if (bx == null) { this.ferry = null; return; }
       let s = null; for (const R of [16, 28, 40]) { s = g._navShore(bx, bz, this.pid, R, true); if (s) break; }
       if (!s || !g.cmdUnload(tp.id, s.wx, s.wz)) { this.ferry = null; return; }
@@ -2186,7 +2251,7 @@ export class AIController {
 
   // weakest defended production / eco building on the perimeter, then towers, then the town center
   _pushTarget(from) {
-    const now = this.game.time, eb = this.enemyBase();
+    const now = this.game.time, wt = this._warTarget(), eb = this.enemyBase();
     const defOf = (x, z) => {
       let s = 0;
       for (const m of this.mem.values()) {
@@ -2199,19 +2264,23 @@ export class AIController {
       }
       return s;
     };
-    let best = null, bs = Infinity, tower = null, tws = Infinity, tc = null;
-    for (const m of this.mem.values()) {
-      if (m.kind !== 'building' || m.type === 'wall' || m.type === 'rail' || m.type === 'gate') continue;
-      if (m.type === 'towncenter') { if (!tc || d2(m.x, m.z, from.x, from.z) < d2(tc.x, tc.z, from.x, from.z)) tc = m; continue; }
-      if (m.type === 'tower' || m.type === 'castle') { const s = Math.sqrt(d2(m.x, m.z, from.x, from.z)) + (m.type === 'castle' ? 40 : 0); if (s < tws) { tws = s; tower = m; } continue; }
-      const per = eb ? Math.sqrt(d2(m.x, m.z, eb.x, eb.z)) : 10;
-      const s = defOf(m.x, m.z) * 300 + (m.hp || 500) * 0.15 + Math.sqrt(d2(m.x, m.z, from.x, from.z)) * 3 - Math.min(per, 20) * 8;
-      if (s < bs) { bs = s; best = m; }
-    }
-    if (best && (bs < 300 || !tower)) return best;
-    if (tower) return tower;
-    if (best) return best;
-    return tc;
+    const pick = (onlyOwner) => {
+      let best = null, bs = Infinity, tower = null, tws = Infinity, tc = null;
+      for (const m of this.mem.values()) {
+        if (m.kind !== 'building' || m.type === 'wall' || m.type === 'rail' || m.type === 'gate') continue;
+        if (onlyOwner != null && m.owner !== onlyOwner) continue;
+        if (m.type === 'towncenter') { if (!tc || d2(m.x, m.z, from.x, from.z) < d2(tc.x, tc.z, from.x, from.z)) tc = m; continue; }
+        if (m.type === 'tower' || m.type === 'castle') { const s = Math.sqrt(d2(m.x, m.z, from.x, from.z)) + (m.type === 'castle' ? 40 : 0); if (s < tws) { tws = s; tower = m; } continue; }
+        const per = eb ? Math.sqrt(d2(m.x, m.z, eb.x, eb.z)) : 10;
+        const s = defOf(m.x, m.z) * 300 + (m.hp || 500) * 0.15 + Math.sqrt(d2(m.x, m.z, from.x, from.z)) * 3 - Math.min(per, 20) * 8;
+        if (s < bs) { bs = s; best = m; }
+      }
+      if (best && (bs < 300 || !tower)) return best;
+      if (tower) return tower;
+      if (best) return best;
+      return tc;
+    };
+    return (wt != null ? pick(wt) : null) || pick(null);
   }
 
   _retreat(gr, c, keep) {
