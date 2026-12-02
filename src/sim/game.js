@@ -1660,21 +1660,14 @@ export class Game {
     this.events.emit('townBell', { owner, active: false });
     return true;
   }
-  // Surrender / resign: marks the player defeated, stops their units and queues, reveals the map for them,
-  // and checks victory right away. MP-safe (owner forced in execCommand).
+  // Surrender / resign: marks the player defeated, removes their buildings and units deterministically on every peer,
+  // reveals the map for them, and checks victory right away. MP-safe (owner forced in execCommand).
   cmdSurrender(owner) {
     const p = this.players[owner];
     if (!p || p.defeated || p.spectator || this.over || this.cfg.tutorial || this.cfg.sandbox) return false;
     if (this.players.filter(x => !x.spectator).length < 2) return false;
     p.defeated = true;
-    for (const b of this.buildings) {
-      if (b.owner !== owner || b.dead) continue;
-      if (b.queue && b.queue.length) b.queue.length = 0;
-    }
-    for (const u of this.units) {
-      if (u.owner !== owner || u.dead) continue;
-      u.order = null; u.queue.length = 0; u.path = null; u.pk = null; u.targetId = null; u.state = 'idle'; u.anim = 'idle';
-    }
+    for (const e of [...this.buildings, ...this.units]) if (e.owner === owner && !e.dead) this._kill(e, null);
     const meSpec = !!(this.players[this.me] && this.players[this.me].spectator);
     if (p.id !== this.me) {
       this.events.emit('notify',
