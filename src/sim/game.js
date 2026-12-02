@@ -964,6 +964,26 @@ export class Game {
     }
     return false;
   }
+  // Spawn point for a trained land unit: faces the rally point when set (on the building side closest to it),
+  // otherwise keeps the +z edge so buildings without a rally point behave identically.
+  _landSpawn(b) {
+    const r = this.rand(), half = b.size / 2 + 0.6;
+    if (b.rally) {
+      const dx = b.rally.x - b.x, dz = b.rally.z - b.z, m = Math.max(Math.abs(dx), Math.abs(dz));
+      if (m > 0.5) {
+        const j = (r - 0.5) * Math.min(2, b.size * 0.4), lim = b.size / 2;
+        if (Math.abs(dx) >= Math.abs(dz)) {
+          const sx = b.x + (dx > 0 ? half : -half);
+          const sz = b.z + Math.max(-lim, Math.min(lim, (dz / m) * lim + j));
+          return this._freeOpenNear(sx, sz, b.owner);
+        }
+        const sz = b.z + (dz > 0 ? half : -half);
+        const sx = b.x + Math.max(-lim, Math.min(lim, (dx / m) * lim + j));
+        return this._freeOpenNear(sx, sz, b.owner);
+      }
+    }
+    return this._freeOpenNear(b.x + (r - 0.5) * b.size, b.z + half, b.owner);
+  }
   _freeOpenNear(x, z, owner) {
     const cx = Math.floor(x), cz = Math.floor(z);
     if (this._isOpen(cx, cz, owner)) return { x, z };
@@ -3007,7 +3027,7 @@ export class Game {
       const ud = UNITS[q.id];
       if (p.pop + ud.pop > p.popCap) { if (b.owner === this.me && this.time > this._popWarnT) { this._popWarnT = this.time + 20; this.events.emit('notify', { text: tr('Nüfus sınırı dolu (1000)!'), type: 'warn' }); } return; }
       b.queue.shift();
-      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._freeOpenNear(b.x + (this.rand() - 0.5) * b.size, b.z + b.size / 2 + 0.6, b.owner); this._navMode = false;
+      this._navMode = !!ud.naval; const f = ud.naval ? this._navSpawn(b) : this._landSpawn(b); this._navMode = false;
       const up = ud.upgradedBy && p.techs.has(ud.upgradedBy) ? TECHS[ud.upgradedBy].upgrade.to : q.id;   // (queued before the line's upgrade)
       const u = this._addUnit(up, b.owner, f.x, f.z); p.stats.unitsTrained++;
       this.events.emit('trained', { e: u, building: b });
