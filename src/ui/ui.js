@@ -233,7 +233,8 @@ export class UI {
     this.idleEl.type = 'button';
     this._idleBEl = this.idleEl.querySelector('b');
     this.idleEl.onclick = (ev) => { this._click(); safe(() => this.app.input?.nextIdleVillager(!!ev?.shiftKey)); this.slowT = -99; };
-    this._tip(this.idleEl, () => ({ name: tr('Boşta köylüler'), desc: tr('Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift ile: tüm boştaki köylüleri seç.') }));
+    this.idleEl.ondblclick = (ev) => { ev?.stopPropagation?.(); this._click(); safe(() => this.app.input?.nextIdleVillager(true)); this.slowT = -99; };
+    this._tip(this.idleEl, () => ({ name: tr('Boşta köylüler'), desc: tr('Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift veya çift tık: tüm boştaki köylüleri seç.') }));
     this.bellBtn = el('button', 'tbtn bellbtn', BELL_ICO);
     this.bellBtn.onclick = () => { this._click(); safe(() => this.game?.cmdTownBell?.(this._me())); };
     this._tip(this.bellBtn, () => {

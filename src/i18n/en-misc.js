@@ -638,4 +638,5 @@ export default {
   '{0}: son üretim binaları mini haritada işaretlendi (git: tıkla).': '{0}: last production buildings marked on the minimap (click to jump).',
   'Bu tarla dolu: bir tarlada en fazla {0} köylü çalışabilir. Yeni bir tarla kur.': 'This farm is full: at most {0} villagers can work one farm. Build a new farm.',
   'Boşta askerî birlik yok.': 'No idle military units.',
+  'Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift veya çift tık: tüm boştaki köylüleri seç.': 'Select and jump to the next idle villager. Hotkey: Tab or dot (.). Shift or double-click: select all idle villagers.',
 };
