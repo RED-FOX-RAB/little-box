@@ -1452,6 +1452,7 @@ export class Game {
       if (t.type === 'pasture') return this._pasCmd(us, t, queue);
       if (t.type !== 'farm') return false;
       for (const u of us) { if (u.owner !== t.owner) continue; this._setOrder(u, t.done ? { type: 'gather', targetId, res: 'food', rt: 'farm', x: t.x, z: t.z, acc: 0, tick: 0, dep: 0 } : { type: 'build', targetId }, queue); }
+      if (!queue && t.done && t.owner === this.me && this._resWorkers(t.id, t.owner) > FARM_SLOTS) this._warnFarmFull(t.owner, t);
       return true;
     }
     if (t.kind !== 'resource') return false;
@@ -2694,7 +2695,7 @@ export class Game {
       if (!t.done) { u.order = { type: 'build', targetId: t.id }; return; }
       if (!this._approach(u, t, dt, 1.0)) return;
       // up to 8 farmers work INSIDE the plot, each on its own spot (diminishing returns)
-      t.nw++; if (t.nw > 8) return this._next(u);
+      t.nw++; if (t.nw > FARM_SLOTS) { this._warnFarmFull(u.owner, t); return this._next(u); }
       const si = t.nw - 1, FO = [-0.9, -0.9, 0.9, 0.9, 0.9, -0.9, -0.9, 0.9, 0, -0.9, 0, 0.9, -0.9, 0, 0.9, 0];
       const k = Math.max(1, t.size / 4);   // (herder spots spread with the pasture: 6x6 since 2026-11-17)
     const sx = t.x + FO[si * 2] * k + dsin(this.time * 0.12 + si * 2.1) * 0.3, sz = t.z + FO[si * 2 + 1] * k + dcos(this.time * 0.1 + si * 1.7) * 0.3;
@@ -3356,6 +3357,12 @@ export class Game {
     return true;
   }
   // up to 6 herders work INSIDE the pen; steady food, diminishing returns, yield scales with sheep (3..8)
+  // view-only warning when more than FARM_SLOTS villagers are sent to one farm (like the mine cap warning)
+  _warnFarmFull(owner, t) {
+    if (owner !== this.me || this.time - (this._farmMsgT != null ? this._farmMsgT : -99) <= 6) return;
+    this._farmMsgT = this.time;
+    this.events.emit('notify', { text: tr('Bu tarla dolu: bir tarlada en fazla {0} köylü çalışabilir. Yeni bir tarla kur.', FARM_SLOTS), type: 'warn', x: t.x, z: t.z });
+  }
   // The big farm: 8 plots around the granary (FARM_CELLS, ring order), one farmer each. A farmer keeps his plot
   // (farm.w[slot] = unit id), tends it while it grows (green -> golden), harvests it when ripe and carries the
   // food to the granary in the middle. Each plot grows on its own.
@@ -3369,7 +3376,7 @@ export class Game {
         const h = f.w[i] ? this.entities.get(f.w[i]) : null;
         if (!h || h.dead || !h.order || h.order.targetId !== t.id || h.order.rt !== 'farm') { si = i; break; }
       }
-      if (si < 0) return this._next(u);   // all 8 plots have a farmer
+      if (si < 0) { this._warnFarmFull(u.owner, t); return this._next(u); }   // all 8 plots have a farmer
       f.w[si] = u.id;
     }
     t.nw++;

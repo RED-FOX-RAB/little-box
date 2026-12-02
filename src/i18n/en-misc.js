@@ -636,4 +636,5 @@ export default {
   'Teslim oldun — izleme modundasın.': 'You surrendered — now spectating.',
   'Şu an teslim olunamaz.': 'Cannot surrender right now.',
   '{0}: son üretim binaları mini haritada işaretlendi (git: tıkla).': '{0}: last production buildings marked on the minimap (click to jump).',
+  'Bu tarla dolu: bir tarlada en fazla {0} köylü çalışabilir. Yeni bir tarla kur.': 'This farm is full: at most {0} villagers can work one farm. Build a new farm.',
 };
