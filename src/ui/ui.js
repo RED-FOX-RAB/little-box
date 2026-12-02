@@ -2907,7 +2907,7 @@ export class UI {
           ev.preventDefault();
           const t = clipChat(i.value.trim());
           if (!t) { this.closeChat(); return; }
-          if (this._chatSend(t)) i.value = '';
+          if (this._chatSend(t)) { i.value = ''; this.closeChat(); }
         } else if (ev.key === 'Escape') { ev.preventDefault(); this.closeChat(); }
       };
       i.onblur = () => setTimeout(() => { if (this.chatOpen && document.activeElement !== i && !this._chatHover) this.closeChat(); }, 150);
