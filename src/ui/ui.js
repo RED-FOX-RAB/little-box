@@ -869,9 +869,7 @@ export class UI {
       if (game.time - this.lastAttackToast > 8) { this.lastAttackToast = game.time; this._attackAlert(p.x, p.z); }
     });
     on('ageUp', (p) => {
-      if (p.owner === this._me()) { if (!p.dev) this.showAgeUp(p.age); }   // (developer mode switches skip the cinematic)
-      else if (this.game?.mp && this._ally(this._me(), p.owner)) this.toast(`${ico('x-ally')} ${tr("{0} {1}'na ulaştı", this._pname(p.owner), tr(AGES[p.age]?.name) || tr('yeni çağ'))}`, 'info');
-      else this.toast(tr("Bir rakip {0}'na ulaştı", tr(AGES[p.age]?.name) || tr('yeni çağ')), 'warn');
+      if (p.owner === this._me()) { if (!p.dev) this.showAgeUp(p.age); }   // (developer mode switches skip the cinematic; game.js emits the single notify toast for allies/rivals)
       this.cardSig = null;
     });
     on('gameOver', (p) => this.showGameOver(!!p.won));
