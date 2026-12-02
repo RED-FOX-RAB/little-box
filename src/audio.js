@@ -151,26 +151,30 @@ export class AudioManager {
 
   async init() {
     try {
-      const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
-      if (!AC) return;
-      this.ctx = new AC();
-      const ctx = this.ctx;
-      this.gains.master = ctx.createGain();
-      // Gentle limiter so big moments (age up, explosions) do not clip.
-      let out = ctx.destination;
-      try {
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 6;
-        comp.attack.value = 0.003; comp.release.value = 0.2;
-        comp.connect(ctx.destination);
-        out = comp;
-      } catch (e) { /* ignore */ }
-      this.gains.master.connect(out);
-      for (const c of ['sfx', 'ambient', 'ui', 'music']) {
-        this.gains[c] = ctx.createGain();
-        this.gains[c].connect(this.gains.master);
+      if (!this.ctx) {
+        const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+        if (!AC) return;
+        this.ctx = new AC();
+        const ctx = this.ctx;
+        this.gains.master = ctx.createGain();
+        // Gentle limiter so big moments (age up, explosions) do not clip.
+        let out = ctx.destination;
+        try {
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 6;
+          comp.attack.value = 0.003; comp.release.value = 0.2;
+          comp.connect(ctx.destination);
+          out = comp;
+        } catch (e) { /* ignore */ }
+        this.gains.master.connect(out);
+        for (const c of ['sfx', 'ambient', 'ui', 'music']) {
+          this.gains[c] = ctx.createGain();
+          this.gains[c].connect(this.gains.master);
+        }
+        for (const c of CATS) this.gains[c].gain.value = this.volumes[c];
       }
-      for (const c of CATS) this.gains[c].gain.value = this.volumes[c];
+      if (this._initStarted) return;
+      this._initStarted = true;
 
       // only the menu's own sounds now; everything else after the menu had its head start (see MENU_SOUNDS)
       const names = new Set();
@@ -245,11 +249,30 @@ export class AudioManager {
 
   resume() {
     try {
-      if (!this.ctx) return;
-      if (this.ctx.state === 'suspended') { const p = this.ctx.resume(); if (p && p.then) p.then(() => this._menuApply(), () => {}); }
+      if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
+        try { navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
+      }
+      if (!this.ctx) { Promise.resolve(this.init()).catch(() => {}); }
+      const ctx = this.ctx;
+      if (!ctx) return;
+      if (!this._unlocked && ctx.createBuffer && ctx.createBufferSource) {
+        try {
+          const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();
+          s.buffer = b; s.connect(ctx.destination); s.start(0);
+          this._unlocked = true;
+        } catch (e) { /* ignore */ }
+      }
       this._wantAmbient = true;
-      if (this._ready) this._startAmbient();
-      this._menuApply();   // (the browser lets music start only after the first click or key)
+      const after = () => {
+        if (this._ready) this._startAmbient();
+        this._menuApply();
+      };
+      // iOS Safari / standalone home-screen web apps use 'interrupted' as well as 'suspended'
+      if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+        const p = ctx.resume();
+        if (p && p.then) p.then(after, () => {});
+      }
+      after();   // (the browser lets music start only after the first click, tap or key)
     } catch (e) { /* ignore */ }
   }
 
@@ -276,7 +299,8 @@ export class AudioManager {
   // ---------- battle music ----------
   _streamTrack(rel) {
     const urls = assetUrls(rel);
-    const el = new Audio(); el.crossOrigin = 'anonymous'; el.loop = true; el.preload = 'auto';
+    const el = new Audio(); el.crossOrigin = 'anonymous'; el.loop = true; el.preload = 'auto'; el.playsInline = true;
+    try { el.setAttribute('playsinline', ''); } catch (e) { /* ignore */ }
     let i = 0;
     el.addEventListener('error', () => { if (i + 1 < urls.length) { if (i === 0 && urls.length > 1) cdnFailed(); el.src = urls[++i]; } });
     el.src = urls[0];

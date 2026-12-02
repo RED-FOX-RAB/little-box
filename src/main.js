@@ -825,8 +825,10 @@ function boot() {
     if (app.net) { try { app.net.close('unload'); } catch (err) { /* ignore */ } }
   });
   const resume = () => { try { app.audio.resume(); } catch (err) { /* ignore */ } };
-  window.addEventListener('pointerdown', resume);
-  window.addEventListener('keydown', resume);
+  // iOS Safari & standalone home-screen web apps require audio unlock inside touchstart/touchend/click gestures
+  for (const ev of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) {
+    window.addEventListener(ev, resume, { capture: true, passive: true });
+  }
   window.addEventListener('error', ev => { if (!app.game) showError(ev.error || ev.message); });
   window.addEventListener('unhandledrejection', ev => console.warn('[unhandled]', ev.reason));
 
