@@ -2229,7 +2229,7 @@ export class UI {
     // in the fog, so the match does not drag on with a building nobody can find
     {
       const blink = 0.5 + 0.5 * Math.sin(performance.now() / 260);
-      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map(), low: new Map(), alerted: new Set() };
+      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map(), low: new Map(), alerted: new Set(), prev: new Map(), lost: new Set() };
       const byOwner = this._mmProd || (this._mmProd = new Map());
       for (const a of byOwner.values()) a.length = 0;
       for (let i = 0; i < g.buildings.length; i++) {
@@ -2239,6 +2239,7 @@ export class UI {
         a.push(b);
       }
       const gt = g.time || 0, meSpec = !!(g.players && g.players[me] && g.players[me].spectator);
+      const peaceEnd = (g.cfg?.peaceTime || 0) * 60;
       for (const p of g.players || []) {
         if (p.defeated || p.spectator || p.id === me || this._ally(me, p.id)) continue;
         const last = byOwner.get(p.id);
@@ -2246,13 +2247,16 @@ export class UI {
         /* (owner 2026-11-22) never reveal a rival's starting town center at match start: trigger when they
            dropped from 3+, lost their TC, lost buildings and are down to 1-2, or stayed at 1-2 late game */
         const peak = Math.max(this._prodPeak.m.get(p.id) || 0, cnt); this._prodPeak.m.set(p.id, peak);
+        // a production building lost (count went down): deleted foundations (progress 0) and houses, walls etc. do not count
+        const prevCnt = this._prodPeak.prev.get(p.id); this._prodPeak.prev.set(p.id, cnt);
+        if (prevCnt !== undefined && cnt < prevCnt) this._prodPeak.lost.add(p.id);
         if (cnt > 0 && cnt <= 2) { if (!this._prodPeak.low.has(p.id)) this._prodPeak.low.set(p.id, gt); }
         else this._prodPeak.low.delete(p.id);
-        if (!cnt || cnt > 2) continue;
+        if (!cnt || cnt > 2 || gt < peaceEnd) continue;
         const hasTC = last.some((b) => b.type === 'towncenter');
-        const lostB = (p.stats?.buildingsLost || 0) > 0;
+        const lostB = this._prodPeak.lost.has(p.id);
         const lowFor = gt - (this._prodPeak.low.get(p.id) ?? gt);
-        const show = peak >= 3 || (!hasTC && gt >= 60) || (lostB && gt >= 120) || (gt >= 480 && lowFor >= 120);
+        const show = peak >= 3 || (!hasTC && gt >= 60) || (lostB && gt >= 120) || (gt >= peaceEnd + 480 && lowFor >= 120);
         if (!show) continue;
         if (!meSpec && !g.over && !g.cfg?.tutorial && !g.cfg?.sandbox && !this._prodPeak.alerted.has(p.id)) {
           this._prodPeak.alerted.add(p.id);
