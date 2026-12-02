@@ -1077,6 +1077,18 @@ export class UI {
     this.idleEl.classList.toggle('has', idle > 0);
     if (this.bellBtn) this.bellBtn.classList.toggle('on', !!p.bell);
     const demo = !!this.app.demo;
+    if (!demo && !g.over) {
+      // record rivals as soon as they are actually spotted (not only if visible at the instant Stats is opened)
+      const me = this._me(), met = this._met && this._met.g === g ? this._met : (this._met = { g, s: new Set() });
+      const need = (g.players || []).some((pl) => pl && !pl.spectator && pl.id !== me && !this._ally(me, pl.id) && !met.s.has(pl.id));
+      if (need) {
+        for (const pl of g.players || []) if (pl && pl.defeated && pl.id !== me && !pl.spectator) met.s.add(pl.id);
+        for (const e of g.entities.values()) {
+          if (e.dead || !(e.owner >= 0) || e.owner === me || met.s.has(e.owner) || this._ally(me, e.owner)) continue;
+          if (!(e.known && this._fogged(e)) && safe(() => g.isEntityVisible(e), false)) met.s.add(e.owner);
+        }
+      }
+    }
     // hints
     if (!demo && !g.over) {
       if (p.pop >= p.popCap && p.popCap > 0) this.hint('popcap', ico('x-pop') + tr(' Nüfus sınırına ulaştın (1000)'), 'warn', 60);
@@ -2320,6 +2332,7 @@ export class UI {
     // a rival stays listed)
     const met = this._met && this._met.g === g ? this._met : (this._met = { g, s: new Set() });
     if (met.s.has(p.id)) return true;
+    if (p.defeated) { met.s.add(p.id); return true; }
     for (const e of g.entities.values()) if (e.owner === p.id && !e.dead && !(e.known && this._fogged(e)) && safe(() => g.isEntityVisible(e), false)) { met.s.add(p.id); return true; }
     return false;
   }
