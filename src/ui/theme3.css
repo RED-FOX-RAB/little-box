@@ -621,7 +621,8 @@ html.theme3 {
 .theme3 .quest { border-top-color: rgba(201, 160, 86, .16); }
 .theme3 .quest .qt { font-weight: 800; }
 .theme3 .scoreboard { font-size: 13px; }
-.theme3 .sbrow { padding: 3px 0; }
+.theme3 .sbrow { padding: 3px 5px; margin: 0 -5px; border-radius: 6px; transition: background-color .12s; }
+.theme3 .sbrow:hover { background: var(--t3-on); }
 .theme3 .sbrow.you .sbn { color: var(--gold-hi); font-weight: 800; }
 
 /* ---------- banners ---------- */

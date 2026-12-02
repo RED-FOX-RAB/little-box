@@ -385,8 +385,9 @@ table.st th { color: var(--gold); font-weight: 600; }
 .lb-foot .lb-myname { flex: 0 1 180px; padding: 7px 9px; }
 .lb-foot .mbtn.on { border-color: var(--green); color: var(--green); }
 .lb-why { font-size: 12.5px; color: var(--dim); }
-.scoreboard { position: absolute; left: 10px; top: 56px; padding: 6px 8px; font-size: 12px; min-width: 180px; max-width: 300px; pointer-events: none; }
-.sbrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 0; }
+.scoreboard { position: absolute; left: 10px; top: 56px; padding: 6px 8px; font-size: 12px; min-width: 180px; max-width: 300px; pointer-events: auto; }
+.sbrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; }
+.sbrow:hover { background: rgba(255,255,255,.08); }
 .sbrow.you .sbn { color: var(--gold); font-weight: 600; }
 .sbrow.ally .sbn { color: #8cc8ff; }
 .sbrow.out { opacity: .45; }

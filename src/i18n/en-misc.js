@@ -673,4 +673,8 @@ export default {
   'Son bildirimleri gör; konumu olanlara tıklayıp kamerayı oraya götür.': 'View recent notifications; click ones with a location to jump the camera there.',
   'Henüz bildirim yok.': 'No notifications yet.',
   'Oraya git': 'Jump there',
+
+  // scoreboard click jump
+  'Köyüne git': 'Jump to village',
+  '{0} henüz keşfedilmedi.': '{0} has not been discovered yet.',
 };

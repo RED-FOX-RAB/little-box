@@ -3195,10 +3195,38 @@ export class UI {
     if (document.activeElement === this.chatInput) this.chatInput.blur();
     this._chatTick();
   }
+  _jumpToPlayer(pid) {
+    const g = this.game, p = g?.players?.[pid];
+    if (!g || !p) return;
+    const me = this._me(), isSpec = !!g.players?.[me]?.spectator;
+    const seeAll = pid === me || this._ally(me, pid) || isSpec || !!g.reveal || !!g.over || g.cfg?.fog === 'explored';
+    const blds = (g.buildings || []).filter((b) => !b.dead && b.owner === pid);
+    const explored = (b) => {
+      if (seeAll) return true;
+      if (!g.fog || !g.map) return false;
+      const N = g.map.size, tx = Math.min(N - 1, Math.max(0, b.x | 0)), tz = Math.min(N - 1, Math.max(0, b.z | 0));
+      return g.fog[tz * N + tx] > 0;
+    };
+    const vis = blds.filter(explored);
+    const target = vis.find((b) => b.type === 'towncenter') || vis[0];
+    if (target) { this._click(); this.app.focus?.(target.x, target.z); return; }
+    if (seeAll && p.startX != null && p.startZ != null) { this._click(); this.app.focus?.(p.startX, p.startZ); return; }
+    this.toast(tr('{0} henüz keşfedilmedi.', this._pname(pid)), 'info');
+  }
   _refreshScore() {
     const g = this.game;
     if (!this.app.net || !g?.mp) { if (this.scoreEl && !this.scoreEl.classList.contains('hidden')) { this.scoreEl.classList.add('hidden'); this._chatPosDirty = true; } return; }
-    if (!this.scoreEl) { this.scoreEl = el('div', 'scoreboard panel'); this.hudEl.append(this.scoreEl); this._chatPosDirty = true; }
+    if (!this.scoreEl) {
+      this.scoreEl = el('div', 'scoreboard panel');
+      this.scoreEl.onclick = (ev) => {
+        const row = ev.target && ev.target.closest ? ev.target.closest('.sbrow[data-pid]') : null;
+        if (!row) return;
+        const pid = Number(row.getAttribute('data-pid'));
+        if (Number.isInteger(pid)) this._jumpToPlayer(pid);
+      };
+      this.hudEl.append(this.scoreEl);
+      this._chatPosDirty = true;
+    }
     if (this.scoreEl.classList.contains('hidden')) { this.scoreEl.classList.remove('hidden'); this._chatPosDirty = true; }
     const me = this._me(), isSpec = !!g.players?.[me]?.spectator;
     const rows = (g.players || []).map((p, i) => ({ p, id: p.id ?? i })).filter(({ p }) => !p.spectator).sort((a, b) => this._teamOf(a.id) - this._teamOf(b.id) || a.id - b.id);
@@ -3206,7 +3234,7 @@ export class UI {
     for (const { p, id } of rows) {
       const ally = this._ally(me, id), you = id === me;
       const res = ((ally && !you) || isSpec) ? `<span class="sbres">${RES_LIST.map((r) => `${RES_ICON[r]}${Math.floor(p.res?.[r] || 0)}`).join(' ')}</span>` : '';
-      h += `<div class="sbrow${you ? ' you' : ally ? ' ally' : ''}${p.defeated || p.left ? ' out' : ''}"><span class="dot" style="background:${pHex(id)}"></span><span class="sbn">${esc(this._pname(id))}${p.kind === 'ai' ? ' 🤖' : ''}${p.defeated ? ' ☠' : p.left ? ' ⏏' : ''}</span><span class="sbt team${this._teamOf(id)}">T${this._teamOf(id)}</span><span class="sba">${esc((tr(AGES[p.age]?.name) || '').split(' ')[0])}</span>${res}</div>`;
+      h += `<div class="sbrow${you ? ' you' : ally ? ' ally' : ''}${p.defeated || p.left ? ' out' : ''}" data-pid="${id}" title="${esc(tr('Köyüne git'))}"><span class="dot" style="background:${pHex(id)}"></span><span class="sbn">${esc(this._pname(id))}${p.kind === 'ai' ? ' 🤖' : ''}${p.defeated ? ' ☠' : p.left ? ' ⏏' : ''}</span><span class="sbt team${this._teamOf(id)}">T${this._teamOf(id)}</span><span class="sba">${esc((tr(AGES[p.age]?.name) || '').split(' ')[0])}</span>${res}</div>`;
     }
     if (h !== this.scoreSig) { this.scoreSig = h; this.scoreEl.innerHTML = h; this._chatPosDirty = true; }
   }
