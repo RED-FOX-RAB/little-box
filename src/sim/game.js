@@ -444,13 +444,13 @@ export class Game {
     const fr = [[0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]];
     let starts = []; for (let i = 0; i < 4; i++) starts.push([Math.round(fr[i][0] * N), Math.round(fr[i][1] * N)]);
     const startByPid = new Array(np);
-    if (cp) {
+    if (cp && !cfg.spFfa) {
       const activeIdx = [], activeCp = [];
       for (let i = 0; i < np; i++) if (!(cp[i] && cp[i].spectator && cp[i].kind !== 'ai')) { activeIdx.push(i); activeCp.push(cp[i]); }
       starts = activeCp.length ? this._mpStarts(activeCp, N) : [];
       activeIdx.forEach((pid, k) => { startByPid[pid] = starts[k]; });
     } else for (let i = 0; i < np; i++) startByPid[i] = starts[i];
-    const na = cp ? starts.length : np;
+    const na = cp && !cfg.spFfa ? starts.length : np;
     const ph = (seed % 7);
     const rx = z => N / 2 + dsin(z * 0.07 + ph) * N * 0.07 + dsin(z * 0.023 + ph * 2) * N * 0.04;
     const sDist = (x, z) => { let m = 1e9; for (const s of starts) { const d = dhypot(x - s[0], z - s[1]); if (d < m) m = d; } return m; };

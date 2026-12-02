@@ -97,5 +97,36 @@ const ok = (c, m) => { if (!c) fails.push(m); console.log((c ? '  ok   ' : '  FA
   ok(h1 === h2, 'FFA 4-player game is deterministic (' + h1 + ')');
 }
 
+// 4) 2-enemy SP FFA (cfg.spFfa=true) keeps legacy corner starts (matching map preview) and AIs do not both gang up on human
+{
+  const ffa = new Game({
+    mapSize: 320, mapType: 'river', seed: 5, difficulty: 'normal', enemies: 2, spFfa: true,
+    players: [
+      { kind: 'human', team: 1, name: 'Human' },
+      { kind: 'ai', team: 2, difficulty: 'normal' },
+      { kind: 'ai', team: 3, difficulty: 'normal' },
+    ],
+  });
+  const preview = new Game({ mapSize: 320, mapType: 'river', seed: 5, difficulty: 'normal', enemies: 2 });
+  const sameStarts = ffa.players.every((p, i) => p.startX === preview.players[i].startX && p.startZ === preview.players[i].startZ);
+  ok(sameStarts, 'spFfa start spots match legacy map preview corners');
+  // Seed both AIs with real TC positions (start of game) and verify both do NOT pick player 0
+  ffa.time = 120;
+  const picks = [];
+  for (const ai of ffa.ais) {
+    const me = ffa.players[ai.pid];
+    ai._homeX = me.startX; ai._homeZ = me.startZ;
+    ai.mem.clear();
+    for (const p of ffa.players) {
+      if (p.id === ai.pid) continue;
+      const tc = ffa.buildingsOf(p.id).find(b => b.type === 'towncenter');
+      ai.mem.set(tc.id, { id: tc.id, kind: 'building', type: 'towncenter', owner: p.id, x: tc.x, z: tc.z, t: 100, st: 1, hp: tc.hp, maxHp: tc.maxHp });
+    }
+    const wt = ai._warTarget();
+    picks.push(wt == null ? -1 : wt);
+  }
+  ok(picks.every(owner => owner >= 0) && picks.some(owner => owner !== 0), '2-enemy SP FFA AIs do not both pick human player 0 (picks: ' + picks.join(',') + ')');
+}
+
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 process.exit(fails.length ? 1 : 0);

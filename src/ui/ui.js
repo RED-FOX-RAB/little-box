@@ -652,6 +652,7 @@ export class UI {
       // Multi-enemy single-player starts as free-for-all so AIs fight each other too instead of teaming up against the player
       if ((cfg.enemies | 0) >= 2 && !cfg.players) {
         const pn = safe(() => this.app.getProfile?.()?.name, null) || tr('Oyuncu 1');
+        cfg.spFfa = true;
         cfg.players = [{ kind: 'human', team: 1, name: pn }];
         for (let i = 1; i <= (cfg.enemies | 0); i++) cfg.players.push({ kind: 'ai', team: i + 1, difficulty: cfg.difficulty });
       }
