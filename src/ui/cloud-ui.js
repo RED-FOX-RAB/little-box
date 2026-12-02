@@ -250,16 +250,15 @@ export async function confirmDeleteSave(s) {
   if (s && (s.cloud === 'synced' || s.cloud === 'newer')) return { cloud: await ask({ title: tr('Buluttaki Kopya'), text: tr('Bu kaydın buluttaki kopyası da silinsin mi?'), ok: tr('Buluttan da sil'), cancel: tr('Yalnızca bu bilgisayardan'), danger: true }) };
   return { cloud: false };
 }
-// bulk delete confirmation for several saves -> Promise: null (cancelled) or {cloud: bool}
+// bulk delete confirmation for several saves -> Promise: null (cancelled) or {cloud: bool}; the choice is for saves
+// with a local copy: a cloud-only save is always deleted from the cloud (callers pass {cloud: true} for those)
 export async function confirmDeleteSaves(items, all = false) {
   const n = items ? items.length : 0;
   if (!n) return null;
   const title = all ? tr('Tüm Kayıtları Sil') : tr('Seçili Kayıtları Sil');
   const text = all ? tr('{0} kaydın tamamı silinsin mi? Geri alınamaz.', n) : tr('Seçili {0} kayıt silinsin mi? Geri alınamaz.', n);
   if (!(await ask({ title, text, ok: tr('Sil'), danger: true }))) return null;
-  const hasCloud = items.some((s) => s && (s.cloud === 'synced' || s.cloud === 'newer' || s.cloud === 'only'));
-  const allCloudOnly = hasCloud && items.every((s) => s && s.cloud === 'only');
-  if (allCloudOnly) return { cloud: true };
+  const hasCloud = items.some((s) => s && (s.cloud === 'synced' || s.cloud === 'newer'));
   if (hasCloud) return { cloud: await ask({ title: tr('Buluttaki Kopyalar'), text: tr('Buluttaki kopyalar da silinsin mi?'), ok: tr('Buluttan da sil'), cancel: tr('Yalnızca bu bilgisayardan'), danger: true }) };
   return { cloud: false };
 }

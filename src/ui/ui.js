@@ -718,7 +718,7 @@ export class UI {
         withBusy(delSelBtn, async () => {
           let errMsg = '';
           for (const s of items) {
-            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, s.cloud === 'only' ? { cloud: true } : c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
             if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
           }
           if (this.mode === 'menu') this._menuSaves(errMsg);
@@ -732,7 +732,7 @@ export class UI {
         withBusy(delAllBtn, async () => {
           let errMsg = '';
           for (const s of l) {
-            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, s.cloud === 'only' ? { cloud: true } : c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
             if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
           }
           if (this.mode === 'menu') this._menuSaves(errMsg);
