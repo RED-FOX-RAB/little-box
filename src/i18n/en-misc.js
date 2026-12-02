@@ -667,4 +667,10 @@ export default {
   'Buluttaki Kopyalar': 'Cloud Copies',
   'Buluttaki kopyalar da silinsin mi?': 'Delete the cloud copies as well?',
   'Tümünü Sil': 'Delete All',
+
+  // notification log
+  'Bildirim Geçmişi': 'Notification Log',
+  'Son bildirimleri gör; konumu olanlara tıklayıp kamerayı oraya götür.': 'View recent notifications; click ones with a location to jump the camera there.',
+  'Henüz bildirim yok.': 'No notifications yet.',
+  'Oraya git': 'Jump there',
 };

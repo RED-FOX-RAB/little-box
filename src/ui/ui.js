@@ -189,6 +189,7 @@ export class UI {
     this.homeBtn = tb(ico('b-towncenter'), tr('Şehir Merkezine Git'), tr('Kamerayı Şehir Merkezine götür; tekrar basınca diğer Şehir Merkezleri arasında geçiş yapar. Kısayol: H / Home'), () => this.app.input?.goHome());
     this.techBtn = tb(ico('x-tech'), tr('Teknoloji'), tr('Teknoloji ağacı: tüm çağların araştırmaları. Uygun olanı tıklayıp araştır.'), () => this.showTech());
     tb(ico('x-stats'), tr('İstatistik'), tr('Oyun istatistikleri ve skor.'), () => this.showStats());
+    this.logBtn = tb('<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a2 2 0 0 0-2 2v.4A6 6 0 0 0 6 10.5v4.1l-1.6 2.1A1 1 0 0 0 5.2 18h13.6a1 1 0 0 0 .8-1.3L18 14.6v-4.1a6 6 0 0 0-4-5.6v-.4a2 2 0 0 0-2-2zm-2 17a2 2 0 0 0 4 0z"/></svg>', tr('Bildirim Geçmişi'), tr('Son bildirimleri gör; konumu olanlara tıklayıp kamerayı oraya götür.'), () => this._toggleToastLog());
     this.flareBtn = tb(ico('x-flare'), tr('İşaret Ver'), tr('Haritaya işaret bırak: takım arkadaşın mini haritada ve oyunda görür. Butona bas, sonra haritaya ya da mini haritaya tıkla. Kısayol: Alt + tık'), () => this.app.input?.armFlare());
     this.tribBtn = tb(ico('x-ally'), tr('Müttefike Kaynak Gönder'), tr('Takım arkadaşına yiyecek, odun, taş ya da altın gönder (kesinti yok).'), () => this.showTribute());
     this.tribBtn.style.display = 'none';
@@ -271,11 +272,14 @@ export class UI {
 
     this.placeEl = el('div', 'placehint panel hidden');
     this.toastsEl = el('div', 'toasts');
+    this.toastLog = [];
+    this.toastLogEl = el('div', 'toastlog panel hidden');
+    this.toastLogEl.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
     this.questsEl = el('div', 'quests panel hidden');   // (no quests since 2026-11-20; kept empty so the layout code stays simple)
     this.tipEl = el('div', 'tooltip panel hidden');
     this.pauseEl = el('div', 'overlay hidden');
     this.modalEl = el('div', 'overlay hidden');
-    this.hudEl.append(this.placeEl, this.toastsEl, this.questsEl, this.pauseEl, this.modalEl);
+    this.hudEl.append(this.placeEl, this.toastsEl, this.toastLogEl, this.questsEl, this.pauseEl, this.modalEl);
     this.root.append(this.tipEl);
     this.modalEl.addEventListener('mousedown', (e) => { if (e.target === this.modalEl && !this.modalLocked) this._closeModal(); });
     this._buildPause();
@@ -908,6 +912,7 @@ export class UI {
     this.mmTerrain = null; this.mmFog = null; this.mmFogVer = -1;
     if (this.idleEl) { this.idleEl.classList.add('hidden'); this.idleEl.classList.remove('has'); }
     this.toastsEl.innerHTML = ''; this._closeModal(true);
+    this.toastLog = []; if (this.toastLogEl) this.toastLogEl.classList.add('hidden'); if (this.logBtn) this.logBtn.classList.remove('on');
     document.querySelector('.set-ov')?.remove();
     this._applySettings();
     const ev = game?.events; if (!ev) return;
@@ -1082,12 +1087,41 @@ export class UI {
     if (this._recentToasts.some((r) => r.key === key)) return;
     this._recentToasts.push({ key, t: now });
     if (this.app.net && /kaydedildi|Senkron bozuldu|ayrıldı|düştü|koptu|saved|out of sync|left the game|host left|dropped|connection lost/i.test(text)) this._chatSys(String(text));   // system line in the chat feed
+    this.toastLog.unshift({ text: String(text), type, x, z, at: this.game ? (this.game.time || 0) : 0 });
+    if (this.toastLog.length > 40) this.toastLog.length = 40;
+    if (this.toastLogEl && !this.toastLogEl.classList.contains('hidden')) this._renderToastLog();
     const t = el('div', 'toast ' + type, keepIcons(esc(text)));
     if (x != null && z != null) t.onclick = () => this.app.focus?.(x, z);
     this.toastsEl.prepend(t);
     while (this.toastsEl.children.length > 6) this.toastsEl.lastChild.remove();
-    setTimeout(() => t.classList.add('out'), 5200);
-    setTimeout(() => t.remove(), 5700);
+    setTimeout(() => t.classList.add('out'), 8500);
+    setTimeout(() => t.remove(), 9000);
+  }
+  _toggleToastLog(open) {
+    if (!this.toastLogEl) return;
+    const show = open == null ? this.toastLogEl.classList.contains('hidden') : !!open;
+    this.toastLogEl.classList.toggle('hidden', !show);
+    if (this.logBtn) this.logBtn.classList.toggle('on', show);
+    if (show) this._renderToastLog();
+  }
+  _renderToastLog() {
+    if (!this.toastLogEl) return;
+    this.toastLogEl.innerHTML = '';
+    const head = el('div', 'tl-head', `<span>${tr('Bildirimler')}</span>`);
+    const x = el('button', 'tl-x', '✕'); x.type = 'button'; x.title = tr('Kapat');
+    x.onclick = () => { this._click(); this._toggleToastLog(false); };
+    head.append(x);
+    const list = el('div', 'tl-list');
+    if (!this.toastLog.length) {
+      list.append(el('div', 'tl-empty', tr('Henüz bildirim yok.')));
+    } else {
+      for (const it of this.toastLog) {
+        const row = el('div', 'tl-row ' + (it.type || 'info') + (it.x != null && it.z != null ? ' jump' : ''), `<small class="tl-t">${fmtTime(it.at)}</small><span>${keepIcons(esc(it.text))}</span>`);
+        if (it.x != null && it.z != null) { row.title = tr('Oraya git'); row.onclick = () => { this._click(); this.app.focus?.(it.x, it.z); }; }
+        list.append(row);
+      }
+    }
+    this.toastLogEl.append(head, list);
   }
 
   // Rate limited toast: the same key is shown at most once per `gap` seconds.

@@ -637,6 +637,13 @@ html.theme3 {
 .theme3 .toast.good { border-left-color: var(--green); }
 .theme3 .toast.warn { border-left-color: var(--red); }
 .theme3 .toast.info { border-left-color: var(--gold); }
+.theme3 .toastlog { padding: 12px 14px; border-radius: 9px; background: var(--t3-plaque); border: 1px solid var(--t3-card-edge); box-shadow: var(--t3-shadow); }
+.theme3 .tl-head { font-family: var(--serif); font-size: 17px; font-weight: 600; color: var(--gold-hi); }
+.theme3 #ui .tl-x { width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--muted); }
+.theme3 #ui .tl-x:hover { border-color: var(--t3-card-edge); color: var(--ink); }
+.theme3 .tl-row { border-radius: 7px; background: rgba(255, 255, 255, .03); color: var(--ink); }
+.theme3 .tl-row.jump:hover { background: var(--t3-on); }
+.theme3 .tl-t { color: var(--muted); }
 .theme3 .updbanner { gap: 16px; padding: 12px 18px; box-shadow: var(--t3-shadow); }
 .theme3 .updbanner .ub-t { font-family: var(--serif); font-weight: 600; font-size: 19px; line-height: 1.15; color: var(--gold-hi); }
 .theme3 .updbanner.ready .ub-t { color: var(--green); }
