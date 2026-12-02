@@ -4,7 +4,7 @@ import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS } from '../data.js';
 import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIONS, MINE_CAP, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE } from '../sim/game.js';
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
-import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, loginScreen, avatarEl, tpText } from './cloud-ui.js';
+import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, loginScreen, avatarEl, tpText } from './cloud-ui.js';
 import { logChat, clipChat, FB_MAX } from '../chatlog.js';
 import { withMention } from './mention.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
@@ -681,6 +681,7 @@ export class UI {
   _menuSaves(errText) {
     const box = this._menuBox(tr('<h2>Kayıtlı Oyunlar</h2><div class="mperr hidden"></div><div class="savelist">Yükleniyor...</div>'), 't3-saves');
     const list = box.querySelector('.savelist'), err = box.querySelector('.mperr');
+    const bar = el('div', 'savebar hidden'); list.before(bar);
     const fail = (t) => { err.textContent = t; err.classList.remove('hidden'); };
     if (errText) fail(errText);
     const cloudOn = !!safe(() => this.app.cloud?.loggedIn, false);
@@ -688,9 +689,45 @@ export class UI {
     Promise.resolve(safe(() => this.app.listSaves({ fresh: true }), [])).then((l) => {
       list.innerHTML = '';
       if (!l || !l.length) { list.innerHTML = tr('<div style="color:var(--dim);text-align:center;padding:20px">Kayıt bulunamadı.</div>'); return; }
+      const picked = new Set(), checks = [];
+      const selAllBtn = el('button', 'mbtn small', tr('Tümünü Seç')); selAllBtn.type = 'button';
+      const delSelBtn = el('button', 'mbtn small danger', tr('Seçilenleri Sil')); delSelBtn.type = 'button'; delSelBtn.disabled = true;
+      const syncBar = () => {
+        const n = picked.size;
+        selAllBtn.textContent = n === l.length ? tr('Seçimi Kaldır') : tr('Tümünü Seç');
+        delSelBtn.textContent = n ? tr('Seçilenleri Sil ({0})', n) : tr('Seçilenleri Sil');
+        delSelBtn.disabled = !n;
+      };
+      selAllBtn.onclick = () => {
+        this._click();
+        const on = picked.size !== l.length;
+        picked.clear();
+        for (const { s, chk, row } of checks) { chk.checked = on; row.classList.toggle('picked', on); if (on) picked.add(s); }
+        syncBar();
+      };
+      delSelBtn.onclick = async () => {
+        if (busy || !picked.size) return;
+        const items = [...picked];
+        const c = await confirmDeleteSaves(items, false); if (!c || this.mode !== 'menu') return;
+        busy = true;
+        withBusy(delSelBtn, async () => {
+          let errMsg = '';
+          for (const s of items) {
+            const r = await Promise.resolve(safe(() => this.app.deleteSave(s.key, c), null)).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+            if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
+          }
+          if (this.mode === 'menu') this._menuSaves(errMsg);
+        }).finally(() => { busy = false; });
+      };
+      bar.append(selAllBtn, delSelBtn);
+      bar.classList.remove('hidden');
       for (const s of l) {
         // (cloud: ☁ = only in the cloud / ☁↓ = newer in the cloud; downloaded when opened)
         const d = el('div', 'saveitem', `<span>${esc(saveBadge(s) + (s.name || s.key))}</span><small>${s.time ? new Date(s.time).toLocaleString(loc()) : ''}</small>`);
+        const chk = document.createElement('input'); chk.type = 'checkbox'; chk.className = 'savechk'; chk.title = tr('Seç');
+        chk.onclick = (ev) => { ev.stopPropagation(); if (chk.checked) picked.add(s); else picked.delete(s); d.classList.toggle('picked', chk.checked); syncBar(); };
+        d.prepend(chk);
+        checks.push({ s, chk, row: d });
         if (s.cloud) d.title = saveBadgeTitle(s);
         if (s.cloud === 'only' || s.cloud === 'newer') d.classList.add('cloud-only');
         d.onclick = () => {

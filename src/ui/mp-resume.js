@@ -2,7 +2,7 @@
 // Kept out of ui.js on purpose; it reuses the lobby's CSS classes (lb-*) and the UI's menu helpers.
 import { PLAYER_COLORS } from '../data.js';
 import { withMention } from './mention.js';
-import { saveBadge, saveBadgeTitle, confirmDeleteSave } from './cloud-ui.js';
+import { saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves } from './cloud-ui.js';
 import { ask, askInput } from './ask.js';
 import { tr, loc, pn } from '../i18n.js';
 import { withBusy, showBusy, isBusy } from './busy.js';
@@ -21,6 +21,7 @@ export function menuResume(ui, errText) {
   const app = ui.app;
   const box = ui._menuBox(tr('<h2>Kayıtlı Maça Devam Et</h2><div class="mpnote">Kaydettiğin bir çok oyunculu maçı seç. Bir oda açılır; davet ettiğin oyuncular gelince hesabından tanınıp kendi yerine oturur.</div>'), 't3-saves');
   const err = el('div', 'mperr hidden'); box.append(err);
+  const bar = el('div', 'savebar hidden'); box.append(bar);
   const list = el('div', 'savelist', tr('Yükleniyor...')); box.append(list);
   const fail = (e) => { err.textContent = (e && e.message) || String(e || tr('Hata')); err.classList.remove('hidden'); };
   if (errText) fail(errText);
@@ -28,10 +29,46 @@ export function menuResume(ui, errText) {
   Promise.resolve(safe(() => app.listMpSaves({ fresh: true }), [])).then((l) => {
     list.innerHTML = '';
     if (!l || !l.length) { list.innerHTML = tr('<div style="color:var(--dim);text-align:center;padding:20px">Çok oyunculu kayıt yok. Maç sırasında 💾 Kaydet\'e bas (kurucu 2 dakikada bir otomatik kaydeder).</div>'); return; }
+    const picked = new Set(), checks = [];
+    const selAllBtn = el('button', 'mbtn small', tr('Tümünü Seç')); selAllBtn.type = 'button';
+    const delSelBtn = el('button', 'mbtn small danger', tr('Seçilenleri Sil')); delSelBtn.type = 'button'; delSelBtn.disabled = true;
+    const syncBar = () => {
+      const n = picked.size;
+      selAllBtn.textContent = n === l.length ? tr('Seçimi Kaldır') : tr('Tümünü Seç');
+      delSelBtn.textContent = n ? tr('Seçilenleri Sil ({0})', n) : tr('Seçilenleri Sil');
+      delSelBtn.disabled = !n;
+    };
+    selAllBtn.onclick = () => {
+      safe(() => ui._click());
+      const on = picked.size !== l.length;
+      picked.clear();
+      for (const { s, chk, row } of checks) { chk.checked = on; row.classList.toggle('picked', on); if (on) picked.add(s); }
+      syncBar();
+    };
+    delSelBtn.onclick = async () => {
+      if (busy || !picked.size) return;
+      const items = [...picked];
+      const c = await confirmDeleteSaves(items, false); if (!c) return;
+      busy = true;
+      withBusy(delSelBtn, async () => {
+        let errMsg = '';
+        for (const s of items) {
+          const r = await Promise.resolve(safe(() => app.deleteSave(s.key, c))).catch(() => ({ ok: false, error: tr('Kayıt silinemedi.') }));
+          if (r && r.ok === false && !errMsg) errMsg = r.error || tr('Kayıt silinemedi.');
+        }
+        menuResume(ui, errMsg);
+      }).finally(() => { busy = false; });
+    };
+    bar.append(selAllBtn, delSelBtn);
+    bar.classList.remove('hidden');
     for (const s of l) {
       const ppl = (s.players || []).map((p) => (p.kind === 'ai' ? '🤖 ' : '') + esc(pn(p.name)) + ' <small>' + (p.spectator ? tr('İzle') : 'T' + (p.team | 0)) + '</small>').join(' · ');
       // (☁: the save is in the account's cloud only / newer there; downloaded when it is opened, e.g. on another PC)
       const d = el('div', 'saveitem', `<span>${esc(saveBadge(s) + (s.name || s.key))}<br><small>${ppl}</small></span><small>${s.time ? new Date(s.time).toLocaleString(loc()) : ''}</small>`);
+      const chk = document.createElement('input'); chk.type = 'checkbox'; chk.className = 'savechk'; chk.title = tr('Seç');
+      chk.onclick = (ev) => { ev.stopPropagation(); if (chk.checked) picked.add(s); else picked.delete(s); d.classList.toggle('picked', chk.checked); syncBar(); };
+      d.prepend(chk);
+      checks.push({ s, chk, row: d });
       if (s.cloud) d.title = saveBadgeTitle(s);
       const ren = el('button', 'lb-edit', '✎'); ren.type = 'button'; ren.title = tr('Yeniden adlandır');
       ren.onclick = async (ev) => {
@@ -50,7 +87,7 @@ export function menuResume(ui, errText) {
       d.onclick = () => {
         if (busy) return; busy = true; safe(() => ui._click());
         err.classList.add('hidden');
-        if (s.cloud === 'only' || s.cloud === 'newer') d.children[1].textContent = tr('☁ İndiriliyor...');
+        if (s.cloud === 'only' || s.cloud === 'newer') { const tm = d.querySelector(':scope > small'); if (tm) tm.textContent = tr('☁ İndiriliyor...'); }
         withBusy(d, async () => {
           try {
             const rec = await app.getSave(s.key);

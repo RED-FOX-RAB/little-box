@@ -653,4 +653,17 @@ export default {
   'Geçerli bir ad yaz.': 'Enter a valid name.',
   'Kayıt bulunamadı.': 'Save not found.',
   'Kayıt adı değiştirilemedi.': 'Could not rename save.',
+
+  // bulk delete saves
+  'Tümünü Seç': 'Select All',
+  'Seçimi Kaldır': 'Deselect All',
+  'Seçilenleri Sil': 'Delete Selected',
+  'Seçilenleri Sil ({0})': 'Delete Selected ({0})',
+  'Seç': 'Select',
+  'Seçili Kayıtları Sil': 'Delete Selected Saves',
+  'Seçili {0} kayıt silinsin mi? Geri alınamaz.': 'Delete {0} selected saves? This cannot be undone.',
+  'Tüm Kayıtları Sil': 'Delete All Saves',
+  '{0} kaydın tamamı silinsin mi? Geri alınamaz.': 'Delete all {0} saves? This cannot be undone.',
+  'Buluttaki Kopyalar': 'Cloud Copies',
+  'Buluttaki kopyalar da silinsin mi?': 'Delete the cloud copies as well?',
 };

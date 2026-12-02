@@ -498,6 +498,10 @@ table.st.prof-h2h td.prof-pn { color: var(--ink); font-weight: 600; }
 .saveitem .lb-x { margin-left: 10px; flex: none; }
 .saveitem .lb-edit { margin-left: 8px; flex: none; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: var(--gold); cursor: pointer; font-size: 13px; }
 .saveitem .lb-edit:hover { border-color: var(--gold); background: rgba(232,194,106,.16); }
+.savebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; }
+.savebar .mbtn { width: auto; flex: none; margin: 0; }
+.savechk { width: 16px; height: 16px; margin-right: 10px; accent-color: var(--gold); cursor: pointer; flex: none; }
+.saveitem.picked { border-color: var(--gold); background: rgba(232,194,106,.12); }
 .askinp { width: 100%; box-sizing: border-box; margin: 4px 0 12px; }
 /* "Google ile Giriş Yap" (Google sign-in button style: light theme, the multicolour G) */
 .acc-google { display: flex; flex-direction: column; align-items: center; margin: 10px 0 2px; }
