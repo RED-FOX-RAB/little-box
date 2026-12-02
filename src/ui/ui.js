@@ -2202,25 +2202,34 @@ export class UI {
   // while it is open; "Oyunu Duraklat" pauses it for everybody (a lockstep command, see NetSession.requestPause).
   _buildPause() {
     this.pauseEl.innerHTML = '';
-    const net = this.app.net, mpPaused = !!(net && net.paused);
+    const net = this.app.net, mpPaused = !!(net && net.paused), over = !!(this.game && this.game.over);
     const isSpec = !!(this.game && this.game.players && this.game.players[this._me()] && this.game.players[this._me()].spectator);
-    const title = !net ? tr('Duraklatıldı') : mpPaused ? tr('Oyun Duraklatıldı') : tr('Menü');
+    const title = over ? tr('Maç Bitti') : !net ? tr('Duraklatıldı') : mpPaused ? tr('Oyun Duraklatıldı') : tr('Menü');
     const m = el('div', 'modal panel t3-pause', `<h2>${title}</h2>`);
     m.style.width = 'min(420px, 92vw)';
-    if (net) m.append(el('div', 'pause-info', esc(mpPaused ? (net.pausedBy || tr('Bir oyuncu')) + tr(' oyunu herkes için duraklattı.') : isSpec ? tr('İzleme modu: maç sürüyor.') : tr('Çok oyunculu maç sürüyor; duraklatırsan herkes için durur.'))));
+    if (over) m.append(el('div', 'pause-info', esc(tr('Maç sona erdi.'))));
+    else if (net) m.append(el('div', 'pause-info', esc(mpPaused ? (net.pausedBy || tr('Bir oyuncu')) + tr(' oyunu herkes için duraklattı.') : isSpec ? tr('İzleme modu: maç sürüyor.') : tr('Çok oyunculu maç sürüyor; duraklatırsan herkes için durur.'))));
     this.pauseInfoEl = el('div', 'pause-info'); m.append(this.pauseInfoEl);
     const btn = (t, fn, cls = '') => { const b = el('button', 'mbtn ' + cls, t); b.onclick = () => { this._click(); fn(); }; m.append(b); };
-    if (!net) btn(tr('Devam Et'), () => this.app.setPaused?.(false), 'primary');
+    if (over) {
+      btn(tr('Oyuna Dön'), () => { if (net) this.toggleGameMenu(false); else this.app.setPaused?.(false); }, 'primary');
+      btn(tr('Sonuç Ekranı'), () => { this.menuOpen = false; this.pauseEl.classList.add('hidden'); this.gameOverShown = false; this.showGameOver(!!this.game.over.won); });
+    } else if (!net) btn(tr('Devam Et'), () => this.app.setPaused?.(false), 'primary');
     else if (mpPaused && !isSpec) btn(tr('Oyunu Devam Ettir (herkes için)'), () => { net.requestPause(false); }, 'primary');
     else {
       btn(tr('Oyuna Dön'), () => this.toggleGameMenu(false), 'primary');
       if (!isSpec) btn(tr('Oyunu Duraklat (herkes için)'), () => { net.requestPause(true); });
     }
-    if (!isSpec) btn(tr('Kaydet'), () => this._save());
+    if (!isSpec && !over) btn(tr('Kaydet'), () => this._save());
     btn(tr('İstatistik'), () => this.showStats());
     const sbox = el('div', 't3-set'); sbox.style.margin = '14px 0';
     this._settingsBody(sbox); m.append(sbox);
-    if (net) btn(tr('Maçtan Ayrıl'), async () => {
+    if (over) btn(tr('Ana Menü'), () => {
+      this.menuOpen = false;
+      if (this.app.net) safe(() => this.app.leaveMultiplayer ? this.app.leaveMultiplayer() : this.app.net.close?.());
+      else { safe(() => this.app.toMenu?.()); this.showMenu(); }
+    });
+    else if (net) btn(tr('Maçtan Ayrıl'), async () => {
       if (!(await ask({ title: tr('Maçtan Ayrıl'), text: tr('Maçtan ayrılmak istediğine emin misin?\nMaç diğerleri için sürer.'), ok: tr('Ayrıl'), danger: true }))) return;
       if (this.app.net !== net) return;   // (the match ended / was left while the dialog was open)
       this.menuOpen = false; safe(() => this.app.leaveMultiplayer?.());
@@ -2251,7 +2260,7 @@ export class UI {
   }
   _syncPauseMenu() {
     const show = this.gameMenuVisible(), net = this.app.net;
-    const key = show ? [!!net, !!(net && net.paused), net && net.pausedBy].join('|') : null;
+    const key = show ? [!!net, !!(net && net.paused), net && net.pausedBy, !!(this.game && this.game.over)].join('|') : null;
     if (show && key !== this._pauseKey) { this._pauseKey = key; this._buildPause(); }
     if (!show) this._pauseKey = null;
     this.pauseEl.classList.toggle('hidden', !show);
@@ -2388,7 +2397,7 @@ export class UI {
     const btn = (t, fn, cls = '') => { const b = el('button', 'mbtn small ' + cls, t); b.onclick = () => { this._click(); fn(b); }; m.append(b); };
     const cfg = this.game.cfg;
     if (!this.app.net) btn(tr('Yeniden Oyna'), (b) => withBusy(b, () => { this._closeModal(true); this.app.newGame({ ...cfg, seed: (Math.random() * 1e9) | 0 }); }, { paint: true }), 'primary');
-    btn(tr('Haritayı İzle'), () => { this._closeModal(true); if (!this.app.net) { this.game.spectate = true; safe(() => this.app.setPaused?.(false)); } this.toast?.(tr('👁 Tüm harita açıldı — izleme modu'), 'info'); });
+    btn(tr('Haritayı İzle'), () => { safe(() => this.app.recordGame?.(this.game, true)); this._closeModal(true); if (!this.app.net) { this.game.spectate = true; safe(() => this.app.setPaused?.(false)); } this.toast?.(tr('👁 Tüm harita açıldı — izleme modu'), 'info'); });
     btn(tr('Ana Menü'), () => { this._closeModal(true); if (this.app.net) safe(() => this.app.leaveMultiplayer ? this.app.leaveMultiplayer() : this.app.net.close?.()); safe(() => this.app.toMenu?.()); this.showMenu(); });
     this.modalEl.append(m); this.modalEl.classList.remove('hidden');
   }

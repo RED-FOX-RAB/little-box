@@ -3439,7 +3439,7 @@ export class Game {
     return n;
   }
   _checkWin() {
-    if (this.cfg.sandbox || this.cfg.tutorial) return;   // (the tutorial ends the match itself)
+    if (this.over || this.cfg.sandbox || this.cfg.tutorial) return;   // (the tutorial ends the match itself; never overwrite result while spectating after end)
     if (this.players.filter(p => !p.spectator).length < 2) return;
     const myTeam = this.teamOf(this.me), meSpec = !!(this.players[this.me] && this.players[this.me].spectator);
     for (const p of this.players) {
