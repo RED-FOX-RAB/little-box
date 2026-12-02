@@ -34,6 +34,21 @@ const run = (g, sec) => { for (let t = 0; t < sec * 30; t++) g.update(DT); };
   run(g, 4);
   const inside = troops.filter(u => !u.aboard && u.z < 55).length;
   ok(inside === 0, `transport did not unload enemies across coastal wall (${inside}/4 landed behind wall)`);
+
+  // Own transport (owner 0) CAN still unload at its own walled shoreline
+  const ownTr = g._addUnit('transport', 0, 56.5, 57.5);
+  ownTr.cargo = [];
+  const ownTroops = [];
+  for (let i = 0; i < 3; i++) {
+    const u = g._addUnit('spearman', 0, ownTr.x, ownTr.z);
+    u.aboard = ownTr.id;
+    ownTr.cargo.push(u.id);
+    ownTroops.push(u);
+  }
+  ownTr.order = { type: 'unload', wx: 56.5, wz: 56.5, x: 56.5, z: 56.5 };
+  run(g, 4);
+  const landedOwn = ownTroops.filter(u => !u.aboard && u.z < 55).length;
+  ok(landedOwn === 3, `own transport still unloads behind own coastal wall (${landedOwn}/3 landed)`);
 }
 
 // 2. Separation-nudged unit following a smoothed path along a diagonal wall cannot step across the wall
