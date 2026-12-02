@@ -3207,10 +3207,14 @@ export class UI {
     const g = this.game, p = g?.players?.[pid];
     if (!g || !p) return;
     const me = this._me(), isSpec = !!g.players?.[me]?.spectator;
-    const seeAll = pid === me || this._ally(me, pid) || isSpec || !!g.reveal || !!g.over || g.cfg?.fog === 'explored';
+    const own = pid === me || this._ally(me, pid) || isSpec || !!g.reveal || !!g.over;
+    const seeAll = own || g.cfg?.fog === 'explored';
     const blds = (g.buildings || []).filter((b) => !b.dead && b.owner === pid);
+    // a rival's building is a target only when this player may see it (the same rule as the map and minimap: the
+    // known starting town center, a building on explored ground, on an explored map only one the team has seen)
     const explored = (b) => {
-      if (seeAll) return true;
+      if (own) return true;
+      if (typeof g.isEntityVisible === 'function') return !!safe(() => g.isEntityVisible(b), false);
       if (!g.fog || !g.map) return false;
       const N = g.map.size, tx = Math.min(N - 1, Math.max(0, b.x | 0)), tz = Math.min(N - 1, Math.max(0, b.z | 0));
       return g.fog[tz * N + tx] > 0;
