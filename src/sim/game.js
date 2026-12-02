@@ -1323,15 +1323,28 @@ export class Game {
     const us = this._live(ids); if (!us.length) return false;
     const N = this.map.size; x = Math.min(N - 1.01, Math.max(1, x)); z = Math.min(N - 1.01, Math.max(1, z));
     const land = us.filter(u => !u.naval), sea = us.filter(u => u.naval);
-    const mv = (u, o) => { const d = UNITS[u.type]; if ((mode === 'am' || mode === 'pat') && d.cls !== 'civil' && d.atk > 0) { o.am = 1; if (mode === 'pat') o.pat = 1; } return o; };
+    // mixed land army: move together at the slowest military unit's speed (owner 2026-12-02)
+    let vmax = 0;
+    if (land.length > 1) {
+      let lo = Infinity, hi = 0;
+      for (const u of land) {
+        const d = UNITS[u.type];
+        if (!(d.atk > 0) || d.cls === 'civil') continue;
+        const s = this._baseSpeed(u);
+        if (s < lo) lo = s;
+        if (s > hi) hi = s;
+      }
+      if (lo < Infinity && hi > lo + 1e-9) vmax = lo;
+    }
+    const mv = (u, o, cap) => { const d = UNITS[u.type]; if ((mode === 'am' || mode === 'pat') && d.cls !== 'civil' && d.atk > 0) { o.am = 1; if (mode === 'pat') o.pat = 1; } if (cap) o.vmax = cap; return o; };
     // a flow field pays off for a crowd, or a few units on a long trip; a lone unit (scouts, explorers: often sent
     // at unreachable tiles, where a field costs two whole-map sweeps) and a few units going a short way keep plain A*
     let mx = 0, mz = 0; for (const u of land) { mx += u.x; mz += u.z; }
     const far = land.length && dhypot(mx / land.length - x, mz / land.length - z) > 40;
     const grp = land.length >= 6 || (far && land.length >= 2) ? { path: null, tx: x, tz: z } : null;
     if (!grp && land.length) {
-      if (land.length === 1 && !face) { const f = this._freeNear(x, z, land[0].owner); this._setOrder(land[0], mv(land[0], { type: 'move', x: f.x, z: f.z }), queue); }
-      else for (const s of this._formation(land, x, z, face)) { const f = this._freeNear(s.x, s.z, s.u.owner); this._setOrder(s.u, mv(s.u, { type: 'move', x: f.x, z: f.z }), queue); }
+      if (land.length === 1 && !face) { const f = this._freeNear(x, z, land[0].owner); this._setOrder(land[0], mv(land[0], { type: 'move', x: f.x, z: f.z }, vmax), queue); }
+      else for (const s of this._formation(land, x, z, face)) { const f = this._freeNear(s.x, s.z, s.u.owner); this._setOrder(s.u, mv(s.u, { type: 'move', x: f.x, z: f.z }, vmax), queue); }
     }
     if (grp) {
       const owner = land[0].owner, d = this._flowField(grp, owner, land[0], land), used = new Set();
@@ -1346,7 +1359,7 @@ export class Game {
         }
         return { x: grp.sx + 0.5, z: grp.sz + 0.5 };
       };
-      for (const s of this._formation(land, grp.sx + 0.5, grp.sz + 0.5, face)) { const p = spot(s.x, s.z); this._setOrder(s.u, mv(s.u, { type: 'move', x: p.x, z: p.z, grp }), queue); }
+      for (const s of this._formation(land, grp.sx + 0.5, grp.sz + 0.5, face)) { const p = spot(s.x, s.z); this._setOrder(s.u, mv(s.u, { type: 'move', x: p.x, z: p.z, grp }, vmax), queue); }
     }
     if (sea.length) {
       this._navMode = true;
@@ -2175,7 +2188,8 @@ export class Game {
     if (!this._pass(bx, bz, owner)) return false;
     return ax === bx || az === bz || this._pass(bx, az, owner) || this._pass(ax, bz, owner);
   }
-  _speed(u) { const d = UNITS[u.type], m = this.players[u.owner].mods; let s = d.speed * (1 + (m.speed[d.cls] || 0)); if (u.type === 'villager') s *= 1 + m.vspeed; const t = this.map.tiles[(u.z | 0) * this.map.size + (u.x | 0)]; if (t === 3 && !u.naval) s *= 0.6; return s; }
+  _baseSpeed(u) { const d = UNITS[u.type], m = this.players[u.owner].mods; let s = d.speed * (1 + (m.speed[d.cls] || 0)); if (u.type === 'villager') s *= 1 + m.vspeed; return s; }
+  _speed(u) { let s = this._baseSpeed(u); if (u.order && u.order.type === 'move' && u.order.vmax > 0 && s > u.order.vmax) s = u.order.vmax; const t = this.map.tiles[(u.z | 0) * this.map.size + (u.x | 0)]; if (t === 3 && !u.naval) s *= 0.6; return s; }
   _step(u, dt) {
     if (!u.path || u.pi >= u.path.length) return true;
     let d = this._speed(u) * dt;
@@ -2336,7 +2350,7 @@ export class Game {
     if (u.stance === 'hold' && this._edge(u, t) > (UNITS[u.type].range > 0 ? this._wRange(u) : 1.0)) return;
     if (u.stance === 'defensive' && dhypot(u.x - t.x, u.z - t.z) > Math.max(DEF_LEASH + 3, UNITS[u.type].range > 0 ? this._wRange(u) : 0)) return;
     const o = u.order;
-    if (o && o.type === 'move') { const m = o.grp ? { type: 'move', x: o.x, z: o.z, grp: o.grp } : { type: 'move', x: o.x, z: o.z }; if (o.am) { m.am = 1; if (o.pat) { m.pat = 1; m.px = o.px; m.pz = o.pz; } } if (o.ret) m.ret = 1; u.queue.unshift(m); }   // (an attack-move / patrol / walk back goes on as one)
+    if (o && o.type === 'move') { const m = o.grp ? { type: 'move', x: o.x, z: o.z, grp: o.grp } : { type: 'move', x: o.x, z: o.z }; if (o.am) { m.am = 1; if (o.pat) { m.pat = 1; m.px = o.px; m.pz = o.pz; } } if (o.ret) m.ret = 1; if (o.vmax) m.vmax = o.vmax; u.queue.unshift(m); }   // (an attack-move / patrol / walk back goes on as one)
     const tr = (t.kind === 'unit' || t.kind === 'building') ? effectiveRange(t.kind, t.type, this.players[t.owner]) : 0;
     u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z, lr: Math.max(this._uLos(u), tr + 4, reach || 0) }; u.targetId = t.id; u.path = null; u.pk = null;
   }
