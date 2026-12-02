@@ -190,7 +190,8 @@ html.theme3 {
 }
 
 /* ---------- Yeni Oyun ---------- */
-.theme3 .menu-box.setup { width: min(1180px, 96vw); max-height: 94vh; box-sizing: border-box; padding: 18px 30px; background: none; }
+.theme3 .menu-box.setup { width: min(1180px, 96vw); box-sizing: border-box; padding: 18px 30px; background: none; }
+html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .menu-box.setup > h2 { margin-bottom: 12px; }
 /* the map panel is as tall as the settings column and the picture fills it (container units: the panel sizes the picture) */
 .theme3 .su-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 26px; align-items: stretch; }
@@ -224,7 +225,8 @@ html.theme3 {
 .theme3 .su-acts .mbtn.primary { font-size: 21px; line-height: 1; }
 @media (max-width: 900px) { .theme3 .su-grid { grid-template-columns: 1fr; } }
 @media (max-height: 760px) {
-  .theme3 .menu-box.setup { max-height: 96vh; padding: 12px 24px; }
+  .theme3 .menu-box.setup { padding: 12px 24px; }
+  html:not(.touch).theme3 .menu-box.setup { max-height: 96vh; }
   .theme3 .menu-box.setup > h2 { font-size: 22px; margin-bottom: 8px; }
   .theme3 .menu-box.setup > h2::after { margin-top: 6px; }
   .theme3 .su-big { min-height: 170px; padding: 10px; gap: 14px; }
@@ -236,6 +238,9 @@ html.theme3 {
   .theme3 .su-acts { margin-top: 2px; }
   .theme3 .su-acts .mbtn { padding: 8px 14px; font-size: 14.5px; }
   .theme3 .su-acts .mbtn.primary { font-size: 18px; }
+}
+@media (max-height: 520px) {
+  html.touch.theme3 .menu-box.setup { max-height: none; }
 }
 
 /* ---------- Kayıtlı Oyunlar ---------- */
