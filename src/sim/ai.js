@@ -24,12 +24,13 @@ const DIFF = {
     tcs: [1, 1, 2, 2, 2], fwd: 0.2, wallFrom: 18, wallSides: 1, wallTowers: 0, wallRmax: 20, wallChunk: 12, wallKeep: 120, wallBuilders: 1, wallGates2: false,
   },
   normal: {
-    think: 1.6, vill: [14, 28, 40, 50, 56], army: [0.2, 0.42, 0.52, 0.6, 0.65], minArmy: [2, 4, 6, 8, 10],
-    ageVill: [12, 21, 28, 34], ageDelay: [50, 70, 75, 110], barracksAt: 12,
-    raidFrom: 10, pushFrom: 18, raidGap: 200, raidSize: 3, firstPush: 7, pushBase: 10, pushGrow: 4, pushGap: 200,
-    counter: 0.6, moves: 2, builds: 2, prodQ: 1, tcQ: 1, prod: [1, 3, 4, 6, 7], tc2Age: 2, carts: 4,
-    towers: [0, 1, 2, 3, 3], castle: true, techPar: 2, rescout: 240, idleChance: 0.08, floatMul: 1.7, slack: 2, banks: 2, rails: 1,
-    elastic: 0.8, tradeMul: 1.3, armyCap: [8, 26, 48, 72, 96], prodMax: [1, 4, 6, 9, 12], prodQmax: 3, towersX: 1,
+    // (owner 2026-12-02: eased halfway towards easy for less punishing pressure while staying clearly above easy)
+    think: 1.9, vill: [14, 28, 40, 50, 56], army: [0.2, 0.42, 0.52, 0.6, 0.65], minArmy: [2, 4, 6, 8, 10],
+    ageVill: [12, 21, 28, 34], ageDelay: [80, 95, 110, 140], barracksAt: 12,
+    raidFrom: 14, pushFrom: 24, raidGap: 270, raidSize: 2, firstPush: 6, pushBase: 8, pushGrow: 3, pushGap: 270,
+    counter: 0.45, moves: 2, builds: 2, prodQ: 1, tcQ: 1, prod: [1, 3, 4, 6, 7], tc2Age: 2, carts: 4,
+    towers: [0, 1, 1, 2, 3], castle: true, techPar: 2, rescout: 240, idleChance: 0.15, floatMul: 1.7, slack: 2, banks: 2, rails: 1,
+    elastic: 0.8, tradeMul: 1.3, armyCap: [6, 20, 38, 56, 74], prodMax: [1, 4, 6, 9, 12], prodQmax: 3, towersX: 1,
     tcs: [1, 2, 3, 3, 3], fwd: 0.35, wallFrom: 14, wallSides: 4, wallTowers: 1, wallRmax: 24, wallChunk: 16, wallKeep: 60, wallBuilders: 1, wallGates2: true,
   },
   hard: {
