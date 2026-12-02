@@ -398,6 +398,13 @@ html.theme3 {
 .theme3 .mp-wrap > .gchat .gc-form { gap: 8px; }
 .theme3 .mp-wrap > .gchat .gc-form .gc-inp { padding: 10px 13px; font-size: 14px; }
 .theme3 .mp-wrap > .gchat .gc-form .mbtn.gc-go { padding: 8px 16px; font-size: 15.5px; }
+.theme3 .mp-wrap > .gchat .gc-tabs { flex: none; }
+.theme3 #ui .mp-wrap > .gchat .gc-tab { padding: 7px 6px; font-size: 13.5px; color: var(--dim); }
+.theme3 #ui .mp-wrap > .gchat .gc-tab:hover:not(.on) { color: var(--ink); }
+.theme3 #ui .mp-wrap > .gchat .gc-tab.on { color: var(--gold-hi); }
+.theme3 .mp-wrap > .gchat .gc-pane { gap: 10px; }
+.theme3 .mp-wrap > .gchat .gc-embed { gap: 10px; padding: 0; border: 0; border-image: none; background: none; box-shadow: none; }
+.theme3 .mp-wrap > .gchat .gc-embed .gc-head { padding: 0 2px; }
 
 /* ---------- lobby (also the resume lobby) ---------- */
 /* (these three boxes scroll as a whole: a thicker clear border keeps the scrolled content inside the double line) */

@@ -9,7 +9,7 @@ import { logChat, clipChat, FB_MAX } from '../chatlog.js';
 import { withMention } from './mention.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
 import { newsBox } from './news-ui.js';
-import { gchatPanel } from './gchat-ui.js';
+import { gchatPanel, lobbyChatPanel } from './gchat-ui.js';
 import { mapPreview, previewClimate } from './map-preview.js';
 import { TutorialUI } from './tutorial-ui.js';
 import { TUT_CFG } from '../sim/tutorial.js';
@@ -2628,12 +2628,12 @@ export class UI {
         const r = el('div', 'op-row');
         const av = el('span', 'fr-av'); av.append(avatarEl(rm.av, rm.uid, 'av-sm'));
         const t = el('span', 'fr-txt'), nm = el('b', 'fr-name'), sub = el('small', 'fr-sub');
-        nm.textContent = (rm.host || tr('Oyuncu')) + ' · ' + rm.code;
+        nm.textContent = rm.host || tr('Oyuncu');
         sub.textContent = (rm.n | 0) + ' oyuncu · ' + (rm.slots | 0) + '/' + (rm.max | 0) + ' yer' + (rm.map ? ' · ' + (MAP_TYPE_TR[rm.map] || rm.map) : '') + (SIZE_TR[rm.size] ? ' · ' + SIZE_TR[rm.size] : '');
         t.append(nm, sub); r.append(av, t);
         const b = el('button', 'mbtn small op-inv', tr('Katıl')); b.type = 'button';
         if (btns.on && btns.joining === rm.code) { btns.cur = b; showBusy(b); } else b.disabled = !!btns.on;
-        b.title = rm.code + tr(' odasına katıl');
+        b.title = tr('Odaya katıl');
         b.onclick = () => { this._click(); btns.cur = b; btns.joining = rm.code; withBusy(b, () => go(rm.code)); };
         btns.push(b); r.append(b); list.append(r);
       }
@@ -2649,12 +2649,22 @@ export class UI {
     load();
     const timer = setInterval(() => { if (!wrap.isConnected) { clearInterval(timer); return; } load(); }, 4000);
   }
-  // the online players list on the right (src/ui/online-ui.js), next to this menu box while it is shown
-  _onlinePanel(box) {
+  // the online players list and chat panel next to this menu box while it is shown.
+  // In a room (roomChat provided): online players leftmost, tabbed room/general chat to its right, lobby box right.
+  _onlinePanel(box, roomChat) {
     // (owner 2026-11-20: one block, not two panels far apart) the box and the list side by side, same height
     import('./online-ui.js').then((m) => {
       if (!box.isConnected || this.menuEl.querySelector('.online-panel')) return;
-      const wrap = el('div', 'mp-wrap'); box.replaceWith(wrap); wrap.append(box, m.onlinePanel(this)); safe(() => wrap.append(gchatPanel(this)));   // (owner 2026-11-26) the general chat here too
+      const wrap = el('div', 'mp-wrap' + (roomChat ? ' mp-lobby' : ''));
+      box.replaceWith(wrap);
+      if (roomChat) {
+        wrap.append(m.onlinePanel(this));
+        safe(() => wrap.append(lobbyChatPanel(this, roomChat)));
+        wrap.append(box);
+      } else {
+        wrap.append(box, m.onlinePanel(this));
+        safe(() => wrap.append(gchatPanel(this)));   // (owner 2026-11-26) the general chat here too
+      }
     }).catch((e) => console.warn(e));
   }
   showLobby(session) {
@@ -2671,9 +2681,6 @@ export class UI {
     const chatLog = [];
     const head = el('div', 'lb-head');
     const body = el('div', 'lb-body');
-    const chat = el('div', 'lb-chat', '<div class="lb-log"></div>');
-    const ci = el('input', 'mpinput'); ci.placeholder = tr('Mesaj yaz, Enter · @claude: hata / öneri bildir'); ci.maxLength = FB_MAX;
-    chat.append(withMention(ci));
     const foot = el('div', 'lb-foot');
     // online friends with "Davet Et" (the code below works as before)
     const inv = el('div', 'lb-invite-slot');
@@ -2681,10 +2688,9 @@ export class UI {
     this._lobbyNoteEl = el('div', 'mperr prof-ok hidden');
     const scroll = el('div', 'lb-scroll');
     scroll.append(body, inv);
-    box.append(head, this._lobbyNoteEl, scroll, chat, foot);
-    const sendChat = (t) => { t = String(t || '').trim(); if (!t) return; safe(() => (session.chat || session.sendChat || session.say)?.call(session, t)); if (/@claude/i.test(t)) this._lobbyNote(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!')); };
-    ci.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { sendChat(ci.value); ci.value = ''; } };
-    const drawLog = () => { const l = chat.querySelector('.lb-log'); l.innerHTML = chatLog.slice(-40).map((m) => `<div><b>${esc(m.name || '?')}:</b> ${mention(esc(m.text))}</div>`).join(''); l.scrollTop = l.scrollHeight; };
+    box.append(head, this._lobbyNoteEl, scroll, foot);
+    const sendChat = (t) => { t = String(t || '').trim(); if (!t) return; safe(() => (session.chat || session.sendChat || session.say)?.call(session, t)); };
+    const roomChat = { log: chatLog, send: sendChat, refresh: null };
     const call = (fn, ...a) => { this._click(); safe(() => { const r = session[fn]?.(...a); if (r?.catch) r.catch(() => {}); }); };
     const sel = (opts, val, onch, cls = '') => {
       const s = el('select', 'mpsel ' + cls);
@@ -2707,7 +2713,7 @@ export class UI {
       lastKey = key;
       const nmFocused = !!(document.activeElement && document.activeElement.classList?.contains('lb-myname'));
       const host = session.isHost ?? (st.hostPeer != null && st.hostPeer === me);
-      head.innerHTML = tr('<h2>Lobi</h2><div class="lb-hint">Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.</div>');
+      head.innerHTML = tr('<h2>Lobi</h2><div class="lb-hint">Soldaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.</div>');
       body.innerHTML = '';
       const list = el('div', 'lb-slots');
       slots.forEach((s, i) => {
@@ -2822,12 +2828,12 @@ export class UI {
     };
     const on = (n, fn) => safe(() => session.on?.(n, (p) => { if (!left) safe(() => fn(p || {})); }));
     on('lobby', (s) => { state = s; if (this.lobbySession === session && this.mode === 'menu') render(); });
-    on('chat', (m) => { chatLog.push(m); if (this.lobbySession === session && this.mode === 'menu') drawLog(); else if (this.app.net === session) this._chatPush(m); });
+    on('chat', (m) => { chatLog.push(Object.assign({ t: Date.now() }, m)); if (this.lobbySession === session && this.mode === 'menu') roomChat.refresh?.(); else if (this.app.net === session) this._chatPush(m); });
     on('start', (p) => { if (this.lobbySession !== session) return; this.lobbySession = null; safe(() => this.app.startMultiplayer?.(session, p.cfg)); });
     // in-game stall / resume / desync / peerLeft banners are routed by app.startMultiplayer (main.js)
     on('closed', (p) => { if (this.lobbySession === session) { this.lobbySession = null; this._menuMulti(p?.reason === 'kicked' ? tr('Oda kurucusu seni odadan çıkardı.') : tr('Bağlantı kapandı.')); } else if (this.app.net === session) this.toast(tr('⚠ Ağ bağlantısı kapandı'), 'warn'); });
-    render(); drawLog();
-    this._onlinePanel(box);
+    render();
+    this._onlinePanel(box, roomChat);
   }
   // a green line at the top of the lobby (e.g. "X davet edildi")
   _lobbyNote(text) { const n = this._lobbyNoteEl; if (!n || !n.isConnected) return; n.textContent = String(text || ''); n.classList.toggle('hidden', !text); }

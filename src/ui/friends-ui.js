@@ -168,7 +168,7 @@ export function lobbyInvites(ui, session) {
     const inRoomNames = new Set(humanSlots.filter((s) => !s.fb).map((s) => String(s.name).toLocaleLowerCase('tr')));
     list.textContent = '';
     const on = friends.filter((f) => onl.has(f.fb) && !inRoomFbs.has(f.fb) && !inRoomNames.has(String(f.name).toLocaleLowerCase('tr')));
-    if (!on.length) { list.append(h('span', 'prof-dim', tr('Davet edilebilecek çevrimiçi arkadaşın yok. Sağdaki listeden herkesi davet edebilirsin.'))); return true; }
+    if (!on.length) { list.append(h('span', 'prof-dim', tr('Davet edilebilecek çevrimiçi arkadaşın yok. Soldaki listeden herkesi davet edebilirsin.'))); return true; }
     for (const f of on) {
       const chip = h('span', 'lb-friend');
       chip.append(avatarEl(f.avatar, f.fb, 'av-sm'), h('span', '', f.name));

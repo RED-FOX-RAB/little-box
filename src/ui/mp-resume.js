@@ -1,7 +1,6 @@
 // Aevum - "Kayıtlı Maça Devam Et": pick a multiplayer save, open its lobby, continue the match.
 // Kept out of ui.js on purpose; it reuses the lobby's CSS classes (lb-*) and the UI's menu helpers.
 import { PLAYER_COLORS } from '../data.js';
-import { withMention } from './mention.js';
 import { saveBadge, saveBadgeTitle, confirmDeleteSave } from './cloud-ui.js';
 import { ask } from './ask.js';
 import { tr, loc, pn } from '../i18n.js';
@@ -73,19 +72,20 @@ export function showResumeLobby(ui, session) {
   let state = session.state, left = false, loading = '';
   const chatLog = [];
   const head = el('div', 'lb-head'), body = el('div', 'lb-body');
-  const chat = el('div', 'lb-chat', '<div class="lb-log"></div>');
-  const ci = el('input', 'mpinput'); ci.placeholder = tr('Mesaj yaz, Enter · @claude: hata / öneri bildir'); ci.maxLength = 160; chat.append(withMention(ci));
   const foot = el('div', 'lb-foot');
   // online friends with "Davet Et": the invited player joins this room and takes his own seat
   const inv = el('div', 'lb-invite-slot');
   import('./friends-ui.js').then((m) => { if (ui.lobbySession === session) inv.append(m.lobbyInvites(ui, session)); }).catch(() => {});
   const scroll = el('div', 'lb-scroll');
   scroll.append(body, inv);
-  box.append(head, scroll, chat, foot);
-  safe(() => ui._onlinePanel(box));
+  box.append(head, scroll, foot);
+  const roomChat = {
+    log: chatLog,
+    send: (t) => { t = String(t || '').trim(); if (t) safe(() => session.chat(t)); },
+    refresh: null,
+  };
+  safe(() => ui._onlinePanel(box, roomChat));
   const active = () => !left && ui.lobbySession === session && ui.mode === 'menu';
-  const drawLog = () => { const l = chat.querySelector('.lb-log'); l.innerHTML = chatLog.slice(-40).map((m) => `<div><b>${esc(m.name || '?')}:</b> ${esc(m.text).replace(/@claude/gi, '<span class="cmention">@claude</span>')}</div>`).join(''); l.scrollTop = l.scrollHeight; };
-  ci.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { const t = ci.value.trim(); if (t) safe(() => session.chat(t)); if (/@claude/i.test(t)) safe(() => ui._lobbyNote(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!'))); ci.value = ''; } };
   const call = (fn, ...a) => { safe(() => ui._click()); safe(() => { const r = session[fn]?.(...a); if (r && r.catch) r.catch((e) => { loading = ''; showErr(e); render(true); }); }); };
   let errText = '';
   const showErr = (e) => { errText = (e && e.message) || String(e || ''); };
@@ -104,7 +104,7 @@ export function showResumeLobby(ui, session) {
     const rs = st.resume || {};
     head.innerHTML = tr('<h2>Kayıtlı Maça Devam</h2>') +
       `<div class="lb-hint">${esc(tr(rs.name || ''))}${rs.tick ? ' · ' + tr('{0}. dakika', mins(rs.tick)) : ''}</div>` +
-      '<div class="lb-hint">' + tr('Oyuncuları sağdaki listeden ya da aşağıdan davet et. Gelince hesabından tanınır ve kendi yerine oturur.') + '</div>';
+      '<div class="lb-hint">' + tr('Oyuncuları soldaki listeden ya da aşağıdan davet et. Gelince hesabından tanınır ve kendi yerine oturur.') + '</div>';
     body.innerHTML = '';
     const amWaiting = waiting.some((w) => w.peer === my);
     const list = el('div', 'lb-slots');
@@ -171,7 +171,7 @@ export function showResumeLobby(ui, session) {
   on('lobby', (s) => { state = s; render(); });
   on('loading', (p) => { loading = p.text || ''; render(); });
   on('notice', (p) => { errText = p.text || ''; });
-  on('chat', (m) => { chatLog.push(m); if (active()) drawLog(); else if (app.net === session) safe(() => (ui._chatPush ? ui._chatPush(m) : ui.toast(m.name + ': ' + m.text, 'info'))); });
+  on('chat', (m) => { chatLog.push(Object.assign({ t: Date.now() }, m)); if (active()) roomChat.refresh?.(); else if (app.net === session) safe(() => (ui._chatPush ? ui._chatPush(m) : ui.toast(m.name + ': ' + m.text, 'info'))); });
   on('start', (p) => { if (ui.lobbySession !== session) return; ui.lobbySession = null; safe(() => app.startMultiplayer(session, p.cfg)); });
   on('closed', (p) => {
     if (ui.lobbySession === session) {
@@ -180,5 +180,5 @@ export function showResumeLobby(ui, session) {
       ui._menuMulti(why);
     } else if (app.net === session) safe(() => ui.toast(tr('⚠ Ağ bağlantısı kapandı'), 'warn'));
   });
-  render(true); drawLog();
+  render(true);
 }
