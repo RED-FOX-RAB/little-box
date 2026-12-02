@@ -2106,7 +2106,7 @@ export class UI {
     // in the fog, so the match does not drag on with a building nobody can find
     {
       const blink = 0.5 + 0.5 * Math.sin(performance.now() / 260);
-      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map() };
+      if (!this._prodPeak || this._prodPeak.g !== g) this._prodPeak = { g, m: new Map(), low: new Map(), alerted: new Set() };
       const byOwner = this._mmProd || (this._mmProd = new Map());
       for (const a of byOwner.values()) a.length = 0;
       for (let i = 0; i < g.buildings.length; i++) {
@@ -2115,14 +2115,26 @@ export class UI {
         let a = byOwner.get(b.owner); if (!a) byOwner.set(b.owner, a = []);
         a.push(b);
       }
+      const gt = g.time || 0, meSpec = !!(g.players && g.players[me] && g.players[me].spectator);
       for (const p of g.players || []) {
-        if (p.defeated || p.id === me || this._ally(me, p.id)) continue;
+        if (p.defeated || p.spectator || p.id === me || this._ally(me, p.id)) continue;
         const last = byOwner.get(p.id);
         const cnt = last ? last.length : 0;
-        /* (owner 2026-11-22) only a rival that once had 3+ of them and lost them: at the start every rival has one town
-           center, and the blink gave its place away from the first second */
+        /* (owner 2026-11-22) never reveal a rival's starting town center at match start: trigger when they
+           dropped from 3+, lost their TC, lost buildings and are down to 1-2, or stayed at 1-2 late game */
         const peak = Math.max(this._prodPeak.m.get(p.id) || 0, cnt); this._prodPeak.m.set(p.id, peak);
-        if (!cnt || cnt > 2 || peak < 3) continue;
+        if (cnt > 0 && cnt <= 2) { if (!this._prodPeak.low.has(p.id)) this._prodPeak.low.set(p.id, gt); }
+        else this._prodPeak.low.delete(p.id);
+        if (!cnt || cnt > 2) continue;
+        const hasTC = last.some((b) => b.type === 'towncenter');
+        const lostB = (p.stats?.buildingsLost || 0) > 0;
+        const lowFor = gt - (this._prodPeak.low.get(p.id) ?? gt);
+        const show = peak >= 3 || (!hasTC && gt >= 60) || (lostB && gt >= 120) || (gt >= 480 && lowFor >= 120);
+        if (!show) continue;
+        if (!meSpec && !g.over && !g.cfg?.tutorial && !g.cfg?.sandbox && !this._prodPeak.alerted.has(p.id)) {
+          this._prodPeak.alerted.add(p.id);
+          this.toast(tr('{0}: son üretim binaları mini haritada işaretlendi (git: tıkla).', this._statsName(p)), 'info', last[0].x, last[0].z);
+        }
         const col = pHex(p.id);
         for (let j = 0; j < cnt; j++) {
           const b = last[j];

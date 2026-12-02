@@ -635,4 +635,5 @@ export default {
   '{0} teslim oldu!': '{0} has surrendered!',
   'Teslim oldun — izleme modundasın.': 'You surrendered — now spectating.',
   'Şu an teslim olunamaz.': 'Cannot surrender right now.',
+  '{0}: son üretim binaları mini haritada işaretlendi (git: tıkla).': '{0}: last production buildings marked on the minimap (click to jump).',
 };
