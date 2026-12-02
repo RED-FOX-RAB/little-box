@@ -247,11 +247,18 @@ export class AudioManager {
     } catch (e) { /* missing file: silent */ }
   }
 
+  _syncAudioSession() {
+    if (typeof navigator === 'undefined' || !navigator.audioSession) return;
+    const v = this.volumes;
+    const want = (v.master > 0 && (v.sfx > 0 || v.music > 0 || v.ambient > 0)) ? 'playback' : 'ambient';
+    if (navigator.audioSession.type !== want) {
+      try { navigator.audioSession.type = want; } catch (e) { /* ignore */ }
+    }
+  }
+
   resume() {
     try {
-      if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
-        try { navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
-      }
+      this._syncAudioSession();
       if (!this.ctx) { Promise.resolve(this.init()).catch(() => {}); }
       const ctx = this.ctx;
       if (!ctx) return;
@@ -282,6 +289,7 @@ export class AudioManager {
       v = Math.min(1, Math.max(0, +v || 0));
       this.volumes[cat] = v;
       if (this.gains[cat] && this.ctx) this.gains[cat].gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+      this._syncAudioSession();
       try { localStorage.setItem(LS_KEY, JSON.stringify(this.volumes)); } catch (e) { /* ignore */ }
     } catch (e) { /* ignore */ }
   }
