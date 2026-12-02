@@ -2213,6 +2213,7 @@ export class UI {
     btn(tr('İstatistik'), () => this.showStats());
     const sbox = el('div', 't3-set'); sbox.style.margin = '14px 0';
     this._settingsBody(sbox); m.append(sbox);
+    if (this._canSurrender()) btn(tr('Teslim Ol'), () => { this._askSurrender(); });
     if (net) btn(tr('Maçtan Ayrıl'), async () => {
       if (!(await ask({ title: tr('Maçtan Ayrıl'), text: tr('Maçtan ayrılmak istediğine emin misin?\nMaç diğerleri için sürer.'), ok: tr('Ayrıl'), danger: true }))) return;
       if (this.app.net !== net) return;   // (the match ended / was left while the dialog was open)
@@ -2226,6 +2227,20 @@ export class UI {
       safe(() => this.app.toMenu?.()); this.showMenu();
     });
     this.pauseEl.append(m);
+  }
+  _canSurrender() {
+    const g = this.game, p = g?.players?.[this._me()];
+    return !!(g && p && !p.defeated && !p.spectator && !g.over && !g.cfg?.tutorial && !g.cfg?.sandbox && (g.players || []).filter((x) => !x.spectator).length >= 2);
+  }
+  async _askSurrender() {
+    const g = this.app.game;
+    if (!this._canSurrender()) return false;
+    const ok = await ask({ title: tr('Teslim Ol'), text: tr('Teslim olmak istediğine emin misin?\nBu maçta yenilmiş sayılacaksın.'), ok: tr('Teslim Ol'), danger: true });
+    if (!ok || this.app.game !== g || !this._canSurrender()) return false;
+    if (!this.app.net) this.app.setPaused?.(false);
+    else this.toggleGameMenu(false);
+    safe(() => g.cmdSurrender?.(this._me()));
+    return true;
   }
   // is the in-game menu showing? (single player: paused; multiplayer: opened, or the match is paused)
   gameMenuVisible() {
@@ -2910,6 +2925,12 @@ export class UI {
   // a line typed into the chat -> true when it was sent. Multiplayer: to everyone in the room. Single player: only
   // @claude lines go anywhere (the cloud chat log, read with tools/read-chatlog.mjs --claude)
   _chatSend(t) {
+    if (/^\/(resign|ff|surrender|teslim)\s*$/i.test(t)) {
+      this.closeChat();
+      if (!this._canSurrender()) { this.toast(tr('Şu an teslim olunamaz.'), 'warn'); return true; }
+      this._askSurrender();
+      return true;
+    }
     const s = this.app.net, fb = /@claude/i.test(t);
     // the screenshot is taken only when a @claude line is sent with 📷 on; then 📷 turns off again
     const shot = fb && this._chatShot ? safe(() => this.app.renderer?.snapshot?.()) || null : null;

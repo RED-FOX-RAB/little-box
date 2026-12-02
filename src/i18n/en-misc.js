@@ -628,4 +628,11 @@ export default {
   'Hızlı': 'Fast',
   'Çok Hızlı': 'Very Fast',
   'Hız:': 'Speed:',
+
+  // surrender / resign
+  'Teslim Ol': 'Surrender',
+  'Teslim olmak istediğine emin misin?\nBu maçta yenilmiş sayılacaksın.': 'Are you sure you want to surrender?\nYou will count as defeated in this match.',
+  '{0} teslim oldu!': '{0} has surrendered!',
+  'Teslim oldun — izleme modundasın.': 'You surrendered — now spectating.',
+  'Şu an teslim olunamaz.': 'Cannot surrender right now.',
 };

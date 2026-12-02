@@ -155,7 +155,7 @@ export function effectiveRange(kind, type, p) {
   return d.range + mod;
 }
 // commands a client may send over the network (Game.execCommand); the app may wrap these on the instance
-export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell'];
+export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell', 'cmdSurrender'];
 const CMD_SET = new Set(CMD_METHODS);
 // buildings turn in quarter turns (b.rot 0..3, view only: footprints are square), except these
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
@@ -375,7 +375,7 @@ export class Game {
   // one whitelisted command on behalf of player pid; ids not owned by pid are dropped, owner args forced to pid
   execCommand(pid, method, args) {
     pid = pid | 0;
-    if (!CMD_SET.has(method) || !this.players[pid] || this.players[pid].left || this.players[pid].spectator) return false;
+    if (!CMD_SET.has(method) || !this.players[pid] || this.players[pid].left || this.players[pid].spectator || this.players[pid].defeated) return false;
     const a = Array.isArray(args) ? args.slice() : [];
     const own = id => { const e = this.entities.get(id); return !!e && e.owner === pid && !e.dead; };
     // (each id once: a repeated id queued the same order once per copy; the raw list is capped first, pop is 1000)
@@ -405,6 +405,7 @@ export class Game {
       case 'cmdRotateBuilding': a[0] = pid; if (!own(a[1])) return false; a.length = 2; break;
       case 'cmdMoveBuilding': a[0] = pid; if (!own(a[1]) || !fin(a[2]) || !fin(a[3])) return false; a[2] = a[2] | 0; a[3] = a[3] | 0; a[4] = a[4] == null ? null : rotQ(a[4]); a.length = 5; break;
       case 'cmdTownBell': a[0] = pid; a.length = 1; break;
+      case 'cmdSurrender': a[0] = pid; a.length = 1; break;
     }
     try { return this._sim(() => Game.prototype[method].apply(this, a)); } catch (err) { console.error('[execCommand ' + method + ']', err); return false; }
   }
@@ -1636,6 +1637,36 @@ export class Game {
       else { u.sheltered = 0; delete u.bellTask; }
     }
     this.events.emit('townBell', { owner, active: false });
+    return true;
+  }
+  // Surrender / resign: marks the player defeated, stops their units and queues, reveals the map for them,
+  // and checks victory right away. MP-safe (owner forced in execCommand).
+  cmdSurrender(owner) {
+    const p = this.players[owner];
+    if (!p || p.defeated || p.spectator || this.over || this.cfg.tutorial || this.cfg.sandbox) return false;
+    if (this.players.filter(x => !x.spectator).length < 2) return false;
+    p.defeated = true;
+    for (const b of this.buildings) {
+      if (b.owner !== owner || b.dead) continue;
+      if (b.queue && b.queue.length) b.queue.length = 0;
+    }
+    for (const u of this.units) {
+      if (u.owner !== owner || u.dead) continue;
+      u.order = null; u.queue.length = 0; u.path = null; u.pk = null; u.targetId = null; u.state = 'idle'; u.anim = 'idle';
+    }
+    const meSpec = !!(this.players[this.me] && this.players[this.me].spectator);
+    if (p.id !== this.me) {
+      this.events.emit('notify',
+        meSpec ? { text: tr('{0} teslim oldu!', p.name), type: 'info' }
+        : this.isAlly(p.id, this.me) ? { text: tr('{0} teslim oldu!', p.name), type: 'warn' }
+        : { text: tr('{0} teslim oldu!', p.name), type: 'good' });
+    } else {
+      this.reveal = true;
+      this._updateFog();
+    }
+    this.events.emit('playerDefeated', { id: p.id, team: p.team, surrendered: true });
+    this._checkWin();
+    if (p.id === this.me && !this.over) this.events.emit('notify', { text: tr('Teslim oldun — izleme modundasın.'), type: 'info' });
     return true;
   }
 
