@@ -750,6 +750,7 @@ html.theme3 {
 .theme3 .qi { border-radius: 9px; border-color: rgba(201, 160, 86, .5); background: var(--t3-inset-bg); }
 .theme3 .qi:hover { border-color: var(--red); }
 .theme3 .qi.qmore { font-weight: 800; color: var(--gold-hi); }
+.theme3 .qi .qcnt { background: rgba(12, 14, 17, .86); color: var(--gold-hi); font-weight: 800; }
 .theme3 .mu { border-radius: 8px; border-color: var(--t3-card-edge); background: var(--t3-inset-bg); }
 .theme3 .mu:hover { border-color: var(--gold); }
 .theme3 .mu i { background: #6fcf7c; }

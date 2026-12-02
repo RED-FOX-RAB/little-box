@@ -1629,26 +1629,33 @@ export class UI {
       const info = el('div', 'selinfo', `<div class="selname">${esc(tr(d.name))}<small>${sub}</small>${owner}</div><div class="hpbar"><i></i></div><div class="hptxt"></div><div class="stats"></div><div class="seldesc${e.kind === 'building' && tr(d.desc) ? ' bfx' : ''}">${esc(tr(d.desc) || '')}</div>`);
       if (e.kind === 'building' && e.owner === this._me() && e.queue?.length) {
         const q = el('div', 'queue');
-        e.queue.slice(0, 8).forEach((it, i) => {
-          const qd = it.kind === 'unit' ? UNITS[it.id] : it.kind === 'tech' ? TECHS[it.id] : { icon: ico('x-ageup'), name: tr('Çağ Atlama') };
-          const b = el('div', 'qi', `${qd?.icon || ico('x-unknown')}<i></i>`);
-          this._tip(b, () => ({ name: tr(qd?.name) || it.id, desc: tr('İptal etmek için tıkla (iade edilir). Shift: 5 tanesini iptal et.') }));
+        const runs = [];
+        for (let i = 0; i < e.queue.length; i++) {
+          const it = e.queue[i], prev = runs[runs.length - 1];
+          if (prev && prev.kind === it.kind && prev.id === it.id) { prev.count++; prev.lastIdx = i; }
+          else runs.push({ kind: it.kind, id: it.id, firstIdx: i, lastIdx: i, count: 1 });
+        }
+        runs.slice(0, 8).forEach((run) => {
+          const qd = run.kind === 'unit' ? UNITS[run.id] : run.kind === 'tech' ? TECHS[run.id] : { icon: ico('x-ageup'), name: tr('Çağ Atlama') };
+          const b = el('div', 'qi', `${qd?.icon || ico('x-unknown')}${run.count > 1 ? `<b class="qcnt">${run.count}</b>` : ''}<i></i>`);
+          const label = (run.count > 1 ? `${run.count} × ` : '') + (tr(qd?.name) || run.id);
+          this._tip(b, () => ({ name: label, desc: tr('İptal etmek için tıkla (iade edilir). Shift: 5 tanesini iptal et.') }));
           b.onclick = (ev) => {
             // Shift: up to 5 entries of the same kind, from the back of the queue (so the earlier indices stay valid);
             // each one is its own cancelQueue call (a lockstep command in multiplayer)
-            let idx = [i];
+            let idx = [run.lastIdx];
             if (ev.shiftKey) {
               idx = [];
-              for (let j = e.queue.length - 1; j >= 0 && idx.length < 5; j--) { const q2 = e.queue[j]; if (q2 && q2.kind === it.kind && q2.id === it.id) idx.push(j); }
+              for (let j = e.queue.length - 1; j >= 0 && idx.length < 5; j--) { const q2 = e.queue[j]; if (q2 && q2.kind === run.kind && q2.id === run.id) idx.push(j); }
             }
             let ok = false;
-            for (const j of idx) if (safe(() => this.game.cancelQueue(e.id, j, it.id), false)) ok = true;
+            for (const j of idx) if (safe(() => this.game.cancelQueue(e.id, j, run.id), false)) ok = true;
             if (ok) this._click(); else this._error();
             this.selSig = null; this.cardSig = null; this._hideTip();
           };
           q.append(b);
         });
-        if (e.queue.length > 8) q.append(el('div', 'qi qmore', `+${e.queue.length - 8}`));   // (the rest of a long queue)
+        if (runs.length > 8) q.append(el('div', 'qi qmore', `+${runs.slice(8).reduce((n, r) => n + r.count, 0)}`));   // (the rest of a long queue)
         info.append(q);
       }
       p.append(info);
