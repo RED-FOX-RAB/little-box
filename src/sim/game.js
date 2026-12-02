@@ -2803,6 +2803,10 @@ export class Game {
       const f = live[i]; fx += f.x; fz += f.z;
       if (!ft && f.order && f.order.type === 'attack') { const e = this.entities.get(f.order.targetId); if (e && !e.dead) ft = e; }
     }
+    if (!ft && !live.some(f => f.order && (f.order.type === 'move' || f.order.type === 'attack'))) {
+      delete o.follow; delete o.held; u.path = null; u.pk = null;
+      return false;
+    }
     fx /= live.length; fz /= live.length;
     const tx = ft ? ft.x : o.x, tz = ft ? ft.z : o.z, half = ft && ft.kind === 'building' ? ft.size / 2 : 0;
     let dx = tx - fx, dz = tz - fz;

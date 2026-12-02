@@ -92,5 +92,17 @@ const mk = (seed = 17) => {
   ok(a === b, 'escort order survives save/load deterministically (' + a + ' === ' + b + ')');
 }
 
+// 4) Mixed group cmdAttackMove on open plains: healer finishes move order cleanly once soldiers arrive
+{
+  const g = mk(29);
+  const soldiers = [];
+  for (let i = 0; i < 4; i++) soldiers.push(g._addUnit('swordsman', 0, CX - 10, CZ - 2 + i));
+  const h = g._addUnit('healer', 0, CX - 12, CZ);
+  g.cmdAttackMove(soldiers.map(u => u.id).concat([h.id]), CX + 10, CZ);
+  step(g, 30);
+  ok(soldiers.every(s => !s.order), 'soldiers finished attack-move on open plains');
+  ok(!h.order && h.state === 'idle', 'attack-move healer finished her move order and stopped cleanly (order=' + (h.order ? h.order.type : 'null') + ', state=' + h.state + ')');
+}
+
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 process.exit(fails.length ? 1 : 0);
