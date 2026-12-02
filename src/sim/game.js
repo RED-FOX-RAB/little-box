@@ -1353,8 +1353,9 @@ export class Game {
     const N = this.map.size; x = Math.min(N - 1.01, Math.max(1, x)); z = Math.min(N - 1.01, Math.max(1, z));
     const land = us.filter(u => !u.naval), sea = us.filter(u => u.naval);
     // mixed land army: move together at the slowest military unit's speed (owner 2026-12-02)
+    // (only for players' own selections: AI pushes and hunts keep each unit's own speed, the AI groups its army itself)
     let vmax = 0;
-    if (land.length > 1) {
+    if (land.length > 1 && !(this.players[land[0].owner] && this.players[land[0].owner].isAI)) {
       let lo = Infinity, hi = 0;
       for (const u of land) {
         const d = UNITS[u.type];
