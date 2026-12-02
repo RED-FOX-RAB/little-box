@@ -1082,6 +1082,15 @@ export class Input {
     }
     const m = !!(this.touchMode && this.active);
     if (m !== this._modeOn) { this._modeOn = m; this.modeBtn.style.display = m ? 'block' : 'none'; }
+    if (m) {
+      // Place the touch stick above the bottom-left HUD block (minimap + resources) so it never covers the minimap on tablets
+      const bl = typeof document !== 'undefined' ? document.querySelector('.hudbl') : null;
+      const br = bl && typeof bl.getBoundingClientRect === 'function' ? bl.getBoundingClientRect() : null;
+      const wh = typeof window !== 'undefined' ? window.innerHeight : 0;
+      const raw = br && br.height > 0 && wh > 0 ? Math.ceil(wh - br.top) + 14 : 165;
+      const bot = Math.max(165, wh > 0 ? Math.min(raw, Math.max(165, wh - 130)) : raw);
+      if (bot !== this._stickBot) { this._stickBot = bot; this.modeBtn.style.bottom = bot + 'px'; }
+    }
   }
   // move the camera target by (mx right, mz forward) * sp on the ground, clamped to the map
   pan(mx, mz, sp) {
