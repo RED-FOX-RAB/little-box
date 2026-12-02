@@ -6,9 +6,10 @@ import { tr } from './i18n.js';
 import { pickCursor, cursorCss } from './cursor.js';
 
 const DRAG_PX = 5;
-// (players 2026-11-22: "you have to push the mouse right to the edge to scroll") the edge zone is wider and the pan
-// ramps up toward the very edge (EDGE_MIN of full speed at the zone's inner side)
-const EDGE_PX = 18, EDGE_MIN = 0.35;
+// (players 2026-11-22..28: edge scrolling in windowed mode, Opera GX and Mac fullscreen)
+// ~24 px edge zone measured from the viewport/canvas inner edge (28 px at the top so Mac fullscreen scrolls
+// before hitting the OS menu bar reveal zone), ramping up toward the edge.
+const EDGE_PX = 24, EDGE_TOP_PX = 28, EDGE_MIN = 0.35;
 const TP_PAN = 0.0028;   // touchpad mode: world tiles per wheel pixel, per tile of camera distance
 const PAN_FAST = 2.5;   // camera pan speed multiplier while Shift is held
 const C_MOVE = 0x7dff7a, C_ATTACK = 0xff4a3d, C_GATHER = 0xffd84a, C_BUILD = 0x6ab8ff, C_RALLY = 0xffffff;
@@ -63,11 +64,20 @@ export class Input {
       if (e.key === 'Shift' && this.shiftPlaced) this.shiftPlaced = false;
     });
     this._bindTouch(c);
-    window.addEventListener('blur', () => { this.keys.clear(); this.shift = false; this.mouse.inside = false; this.endDrag(); this.rot = null; this.mpan = null; });
+    const clearActive = () => { this.keys.clear(); this.shift = false; this.mouse.inside = false; this.endDrag(); this.rot = null; this.mpan = null; };
+    window.addEventListener('blur', clearActive);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) clearActive(); });
     document.addEventListener('mouseleave', () => { this.mouse.inside = false; });
+    document.addEventListener('pointerleave', () => { this.mouse.inside = false; });
+    window.addEventListener('mouseout', e => { if (!e.relatedTarget) this.mouse.inside = false; });
     // only trust "inside" together with real coordinates (a bare mouseenter left x/y at 0,0 -> edge scroll to the corner)
     document.addEventListener('mouseenter', e => {
-      if (e && e.clientX != null && (e.clientX || e.clientY)) { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; }
+      if (e && e.clientX != null && (e.clientX || e.clientY)) {
+        const cr = this._viewRect();
+        const lx = e.clientX - cr.left, ly = e.clientY - cr.top;
+        this.mouse.x = e.clientX; this.mouse.y = e.clientY;
+        this.mouse.inside = lx >= 0 && ly >= 0 && lx <= cr.width && ly <= cr.height;
+      }
     });
   }
 
@@ -377,8 +387,25 @@ export class Input {
     }
   }
 
+  _viewRect() {
+    const r = this.canvas && typeof this.canvas.getBoundingClientRect === 'function' ? this.canvas.getBoundingClientRect() : null;
+    if (r && r.width > 0 && r.height > 0) return r;
+    const de = typeof document !== 'undefined' ? document.documentElement : null;
+    return {
+      left: 0,
+      top: 0,
+      width: (de && de.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 0),
+      height: (de && de.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 0),
+    };
+  }
+
   onMove(e) {
-    this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
+    if (this._lastTouchT && performance.now() - this._lastTouchT < 500) return;
+    if (this.touchMode) this.touchMode = false;
+    const cr = this._viewRect();
+    const lx = e.clientX - cr.left, ly = e.clientY - cr.top;
+    this.mouse.x = e.clientX; this.mouse.y = e.clientY;
+    this.mouse.inside = lx >= 0 && ly >= 0 && lx <= cr.width && ly <= cr.height;
     this.shift = e.shiftKey;
     // (the placement ghost follows in update(), once per frame: it was computed here and there again, twice a frame)
     if (this.targeting && this.tgtLbl) { this.tgtLbl.style.left = (e.clientX + 16) + 'px'; this.tgtLbl.style.top = (e.clientY + 18) + 'px'; }
@@ -897,11 +924,14 @@ export class Input {
     const edgeOn = this.app.ui?.settings?.edgePan !== false;
     const modalOpen = !!(this.app.ui?.modalEl && !this.app.ui.modalEl.classList.contains('hidden')) || !!(this.app.ui?.pauseEl && !this.app.ui.pauseEl.classList.contains('hidden'));
     if (edgeOn && !this.touchMode && this.mouse.inside && document.hasFocus() && !this.rot && !this.mpan && !this.app.paused && !modalOpen) {
-      const w = window.innerWidth, h = window.innerHeight, m = this.mouse;
-      if (m.x >= 0 && m.y >= 0 && m.x <= w && m.y <= h) {
-        const ramp = (d) => EDGE_MIN + (1 - EDGE_MIN) * Math.min(1, Math.max(0, 1 - d / EDGE_PX));
-        if (m.x <= EDGE_PX) mx -= ramp(m.x); else if (m.x >= w - EDGE_PX) mx += ramp(w - m.x);
-        if (m.y <= EDGE_PX) mz += ramp(m.y); else if (m.y >= h - EDGE_PX) mz -= ramp(h - m.y);
+      const cr = this._viewRect(), m = this.mouse;
+      const lx = m.x - cr.left, ly = m.y - cr.top, w = cr.width, h = cr.height;
+      if (w > 0 && h > 0 && lx >= 0 && ly >= 0 && lx <= w && ly <= h) {
+        const ramp = (d, z = EDGE_PX) => EDGE_MIN + (1 - EDGE_MIN) * Math.min(1, Math.max(0, 1 - d / z));
+        if (lx <= EDGE_PX) mx -= ramp(lx); else if (lx >= w - EDGE_PX) mx += ramp(w - lx);
+        if (ly <= EDGE_TOP_PX) mz += ramp(ly, EDGE_TOP_PX); else if (ly >= h - EDGE_PX) mz -= ramp(h - ly);
+      } else {
+        this.mouse.inside = false;
       }
     }
     // Shift held: pan PAN_FAST times faster (keys and screen edge); a diagonal is no faster than a straight pan
@@ -958,7 +988,7 @@ export class Input {
     try { if (window.matchMedia && matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('touch'); } catch (err) { /* */ }
     c.addEventListener('touchstart', (e) => {
       e.preventDefault();
-      this.touchMode = true; this.mouse.inside = false;
+      this.touchMode = true; this.mouse.inside = false; this._lastTouchT = performance.now();
       document.documentElement.classList.add('touch');
       for (const t of e.changedTouches) T.pts.set(t.identifier, { x: t.clientX, y: t.clientY });
       if (T.pts.size === 1) {
