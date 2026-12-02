@@ -798,7 +798,8 @@ export class UI {
     const tutBtn = this._mbtn(box, tr('Öğretici Savaşı Başlat'), () => withBusy(tutBtn, () => { try { this.app.newGame({ ...TUT_CFG }); } catch (err) { console.error(err); } }, { paint: true }), 'primary');
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
-  _settingsBody(parent) {
+  // opts.noLang: no language row (the lobby modal: switching the language reloads the page and leaves the room)
+  _settingsBody(parent, opts = {}) {
     const vols = [['master', tr('Ana Ses')], ['sfx', tr('Efektler')], ['ambient', tr('Ortam')], ['music', tr('Müzik')], ['ui', tr('Arayüz')]];
     for (const [cat, label] of vols) {
       const cur = Math.round((this.settings.vol[cat] ?? 0.8) * 100);
@@ -857,6 +858,7 @@ export class UI {
       iseg.append(b);
     }
     irow.append(iseg); parent.append(irow);
+    if (opts.noLang) return;
     const lrow = el('div', 'frow', `<label>${tr('Dil')}</label>`);
     const lseg = el('div', 'seg');
     for (const [v, t] of [['tr', 'Türkçe'], ['en', 'English']]) {
@@ -877,7 +879,7 @@ export class UI {
     const root = document.getElementById('ui') || document.body;
     const ov = el('div', 'overlay askov set-ov');
     const m = el('div', 'modal panel t3-settings set-modal', `<h2>${tr('Ayarlar')}</h2>`);
-    this._settingsBody(m);
+    this._settingsBody(m, { noLang: true });
     const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
     const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
     const b = el('button', 'mbtn small', tr('Kapat')); b.type = 'button'; b.onclick = () => { this._click(); close(); };
