@@ -3500,7 +3500,7 @@ export class Game {
     return n;
   }
   _checkWin() {
-    if (this.over || this.cfg.sandbox || this.cfg.tutorial) return;   // (the tutorial ends the match itself; never overwrite result while spectating after end)
+    if (this.cfg.sandbox || this.cfg.tutorial) return;   // (the tutorial ends the match itself)
     if (this.players.filter(p => !p.spectator).length < 2) return;
     const myTeam = this.teamOf(this.me), meSpec = !!(this.players[this.me] && this.players[this.me].spectator);
     for (const p of this.players) {
@@ -3520,9 +3520,11 @@ export class Game {
       }
     }
     // a team is out when none of its players has a building that trains units; the match ends when one team remains
-    const alive = new Set(); for (const p of this.players) if (!p.defeated && !p.spectator) alive.add(p.team);
-    if (alive.size <= 1) { const winnerTeam = alive.size ? [...alive][0] : -1; this.over = { won: myTeam >= 0 && winnerTeam === myTeam, winnerTeam }; }
-    else if (!this.mp && this.players.every(p => p.isAI || p.defeated || p.spectator)) this.over = { won: false, winnerTeam: -1 }; // single player: the human lost
+    if (!this.over) {
+      const alive = new Set(); for (const p of this.players) if (!p.defeated && !p.spectator) alive.add(p.team);
+      if (alive.size <= 1) { const winnerTeam = alive.size ? [...alive][0] : -1; this.over = { won: myTeam >= 0 && winnerTeam === myTeam, winnerTeam }; }
+      else if (!this.mp && this.players.every(p => p.isAI || p.defeated || p.spectator)) this.over = { won: false, winnerTeam: -1 }; // single player: the human lost
+    }
     if (this.over && !this._overSent) { this._overSent = true; this.reveal = true; this._updateFog(); this.events.emit('gameOver', { won: this.over.won, winnerTeam: this.over.winnerTeam }); }
   }
 
