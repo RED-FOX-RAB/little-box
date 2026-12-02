@@ -1179,19 +1179,22 @@ export class Game {
       const s = Math.floor(i * n / k);
       // start at own segment, continue forward, then wrap to the rest (already-done ones are skipped)
       const order = ids.slice(s).concat(ids.slice(0, s));
-      this._setOrder(u, { type: 'build', targetId: order[0], line }, queue); // queue: whole line is appended after current jobs
-      for (let j = 1; j < order.length; j++) u.queue.push({ type: 'build', targetId: order[j], line });
+      const resume = this._buildResume(u, queue);
+      const mk = id => { const ord = { type: 'build', targetId: id, line }; if (resume) ord.resume = this._cloneOrder(resume); return ord; };
+      this._setOrder(u, mk(order[0]), queue); // queue: whole line is appended after current jobs
+      for (let j = 1; j < order.length; j++) u.queue.push(mk(order[j]));
     });
     return ids;
   }
-  // after a build job: next queued order, else the nearest unfinished own foundation (<=14 tiles), else idle
+  // after a build job: next queued order, else the nearest unfinished own foundation (<=14 tiles), else resume previous gather task, else idle
   _nextBuild(u, o) {
+    const res = o && o.resume ? o.resume : null;
     // a wall / gate line is one job (owner 2026-11-15: a builder on a wall left it for a Shift-queued tower): while
     // pieces of the same line are unfinished, the builder goes on with them before the queued orders
     if (u.queue.length && o && o.line && !u.queue.some(q => q.type === 'build' && q.line === o.line)) {
       let lb = null, ld = 1e9;
       for (const b of this.buildings) { if (b.dead || b.done || b.owner !== u.owner || b.line !== o.line) continue; const dd = this._edge(u, b); if (dd < ld) { ld = dd; lb = b; } }
-      if (lb && ld <= 40) { u.order = { type: 'build', targetId: lb.id, line: o.line }; u.targetId = lb.id; u.path = null; u.pk = null; u.rpT = 0; return; }
+      if (lb && ld <= 40) { const ord = { type: 'build', targetId: lb.id, line: o.line }; if (res) ord.resume = res; u.order = ord; u.targetId = lb.id; u.path = null; u.pk = null; u.rpT = 0; return; }
     }
     if (u.queue.length) return this._next(u);
     const line = o && o.line, cnt = new Map();
@@ -1203,8 +1206,13 @@ export class Game {
       const s = dd + (cnt.get(b.id) || 0) * 4 - (line && b.line === line ? 20 : 0);
       if (s < bs) { bs = s; best = b; }
     }
-    if (!best) return this._next(u);
-    u.order = { type: 'build', targetId: best.id, line: best.line || null }; u.targetId = best.id; u.path = null; u.pk = null; u.rpT = 0;
+    if (!best) {
+      if (res) { u.order = this._cloneOrder(res); u.targetId = u.order.targetId || null; u.path = null; u.pk = null; u.rpT = 0; return; }
+      return this._next(u);
+    }
+    const ord = { type: 'build', targetId: best.id, line: best.line || null };
+    if (res) ord.resume = res;
+    u.order = ord; u.targetId = best.id; u.path = null; u.pk = null; u.rpT = 0;
   }
   // rot: quarter turns (0..3); a number given as the 6th argument (where the Shift queue flag goes) is taken as rot
   placeBuilding(owner, type, tx, tz, builderIds = [], queue = false, rot = 0) {
@@ -1469,10 +1477,24 @@ export class Game {
     for (const u of us) this._setOrder(u, { type: 'gather', targetId, res: RES_OF[t.type], rt: t.type, x: t.x, z: t.z, acc: 0, tick: 0 }, queue);
     return true;
   }
+  // remember a villager's active gather task so finishing a construction job resumes it
+  _buildResume(u, queue) {
+    if (queue || !u.order) return null;
+    let r = null;
+    if (u.order.type === 'gather') r = this._cloneOrder(u.order);
+    else if ((u.order.type === 'return' || u.order.type === 'build') && u.order.resume && u.order.resume.type === 'gather') r = this._cloneOrder(u.order.resume);
+    if (r && r.haul) r.haul = false;
+    return r;
+  }
   cmdBuild(ids, buildingId, queue = false) {
     const b = this.entities.get(buildingId); if (!b || b.dead || b.kind !== 'building') return false;
     const us = this._live(ids).filter(u => u.type === 'villager' && u.owner === b.owner); if (!us.length) return false;
-    for (const u of us) this._setOrder(u, { type: 'build', targetId: buildingId, line: b.line || null }, queue);   // (a wall piece: the builder knows its line)
+    for (const u of us) {
+      const resume = this._buildResume(u, queue);
+      const ord = { type: 'build', targetId: buildingId, line: b.line || null };
+      if (resume) ord.resume = resume;
+      this._setOrder(u, ord, queue);   // (a wall piece: the builder knows its line)
+    }
     return true;
   }
   cmdFormation(ids, form) {
