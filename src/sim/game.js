@@ -2764,9 +2764,12 @@ export class Game {
       return;
     }
     u.state = 'move'; u.anim = 'walk';
-    if (!u.path || dhypot((o.px || 0) - rx, (o.pz || 0) - rz) > 2.0) {
+    const moved = dhypot((o.px || 0) - rx, (o.pz || 0) - rz) > 2.0;
+    if (!u.path || moved) {
+      // (a rear spot she cannot reach: repath at most every 0.6 s, like _approach, not on every tick)
+      if (!moved && this.time < (u.rpT || 0)) { u.state = 'idle'; u.anim = 'idle'; return; }
       const p = this._reqPath(u, rx, rz, -1);
-      if (p) { u.path = p; u.pi = 0; o.px = rx; o.pz = rz; }
+      if (p) { u.path = p; u.pi = 0; o.px = rx; o.pz = rz; u.rpT = this.time + 0.6; }
       else if (this._los(u.x, u.z, rx, rz, u.owner)) { this._steer(u, rx, rz, dt); return; }
       else return;
     }
