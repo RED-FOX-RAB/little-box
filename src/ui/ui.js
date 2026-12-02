@@ -448,6 +448,7 @@ export class UI {
   clearInvites() { (this.root || document.body)?.querySelector('.invites')?.remove(); }
   // close any open lobby session when navigating away (unless keeping `keep` for the lobby itself)
   _closeLobby(keep = null) {
+    this._setOvClose?.(); document.querySelector('.set-ov')?.remove();   // the lobby settings modal and its Escape listener
     const s = this.lobbySession;
     if (!s || s === keep) return;
     this.lobbySession = null;
@@ -880,12 +881,13 @@ export class UI {
     const ov = el('div', 'overlay askov set-ov');
     const m = el('div', 'modal panel t3-settings set-modal', `<h2>${tr('Ayarlar')}</h2>`);
     this._settingsBody(m, { noLang: true });
-    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
+    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); this._setOvClose = null; };
     const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
     const b = el('button', 'mbtn small', tr('Kapat')); b.type = 'button'; b.onclick = () => { this._click(); close(); };
     m.append(b);
     ov.addEventListener('mousedown', (ev) => { if (ev.target === ov) close(); });
     window.addEventListener('keydown', onKey, true);
+    this._setOvClose = close;
     ov.append(m); root.append(ov);
   }
   _lobbySettingsBtn() {
@@ -915,7 +917,7 @@ export class UI {
     if (this.idleEl) { this.idleEl.classList.add('hidden'); this.idleEl.classList.remove('has'); }
     this.toastsEl.innerHTML = ''; this._closeModal(true);
     this.toastLog = []; if (this.toastLogEl) this.toastLogEl.classList.add('hidden'); if (this.logBtn) this.logBtn.classList.remove('on');
-    document.querySelector('.set-ov')?.remove();
+    this._setOvClose?.(); document.querySelector('.set-ov')?.remove();
     this._applySettings();
     const ev = game?.events; if (!ev) return;
     const on = (n, fn) => safe(() => ev.on(n, (p) => { if (this.app.game === game) safe(() => fn(p || {})); }));
