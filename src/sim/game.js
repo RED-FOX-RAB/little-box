@@ -2568,6 +2568,21 @@ export class Game {
   // ---------- unit update ----------
   _updateUnit(u, dt) {
     if (u.cd > 0) u.cd -= dt;
+    // rescue any land unit stranded in deep water or mountain (tile 4 or 5) onto nearest open passable land
+    if (!u.naval && !u.train) {
+      const N = this.map.size, ux = Math.min(N - 1, Math.max(0, u.x | 0)), uz = Math.min(N - 1, Math.max(0, u.z | 0));
+      const mt = this.map.tiles[uz * N + ux];
+      if (mt === 4 || mt === 5) {
+        let f = this._freeOpenNear(u.x, u.z, u.owner);
+        if (!this._pass(f.x | 0, f.z | 0, u.owner)) {
+          outer: for (let r = 16; r < 40; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+            if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+            if (this._pass(ux + i, uz + j, u.owner)) { f = { x: ux + i + 0.5, z: uz + j + 0.5 }; break outer; }
+          }
+        }
+        if (this._pass(f.x | 0, f.z | 0, u.owner)) { u.x = f.x; u.z = f.z; u.path = null; u.pk = null; }
+      }
+    }
     const o = u.order;
     if (!o) {
       u.state = 'idle'; u.anim = 'idle';
@@ -3959,8 +3974,10 @@ export class Game {
     const n = Math.min(spots.length, 6), out = [];
     u.cargo.forEach((id, k) => {
       const e = this.entities.get(id); if (!e || e.dead) return;
-      const s = spots[k % n], r = Math.floor(k / n) * 0.3;
-      e.aboard = null; delete e.aboard; e.x = s.x + dcos(k * 2.4) * r; e.z = s.z + dsin(k * 2.4) * r;
+      const s = spots[k % n], r = Math.min(0.35, Math.floor(k / n) * 0.15);
+      const nx = s.x + dcos(k * 2.4) * r, nz = s.z + dsin(k * 2.4) * r;
+      const okSpot = this._navLandPass(nx | 0, nz | 0, e.owner);
+      e.aboard = null; delete e.aboard; e.x = okSpot ? nx : s.x; e.z = okSpot ? nz : s.z;
       e.order = null; e.queue.length = 0; e.path = null; e.pk = null; e.targetId = null; e.state = 'idle'; e.anim = 'idle';
       out.push(e);
     });
