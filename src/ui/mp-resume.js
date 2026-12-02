@@ -102,9 +102,10 @@ export function showResumeLobby(ui, session) {
     if (!force && key != null && key === lastKey) return;
     lastKey = key;
     const rs = st.resume || {};
-    head.innerHTML = tr('<h2>Kayıtlı Maça Devam</h2>') +
+    head.innerHTML = '<div class="lb-head-row"><h2>' + tr('Kayıtlı Maça Devam') + '</h2></div>' +
       `<div class="lb-hint">${esc(tr(rs.name || ''))}${rs.tick ? ' · ' + tr('{0}. dakika', mins(rs.tick)) : ''}</div>` +
       '<div class="lb-hint">' + tr('Oyuncuları sağdaki listeden ya da aşağıdan davet et. Gelince hesabından tanınır ve kendi yerine oturur.') + '</div>';
+    if (ui._lobbySettingsBtn) head.querySelector('.lb-head-row').append(ui._lobbySettingsBtn());
     body.innerHTML = '';
     const amWaiting = waiting.some((w) => w.peer === my);
     const list = el('div', 'lb-slots');

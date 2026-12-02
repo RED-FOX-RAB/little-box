@@ -404,6 +404,8 @@ html.theme3 {
 .theme3 .menu-box.lobby, .theme3 .menu-box.friends, .theme3 .menu-box.profile { border-width: 8px 6px; padding: 19px 25px 17px; }
 .theme3 .menu-box.lobby { width: min(800px, 96vw); }
 .theme3 .lb-hint { font-size: 14px; margin: 8px 0 12px; }
+.theme3 #ui .lb-setbtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--t3-card-edge); background: var(--t3-card); color: var(--gold); transition: border-color .12s, background-color .12s; }
+.theme3 #ui .lb-setbtn:hover { border-color: var(--edge-hi); background: var(--t3-on); color: var(--gold-hi); }
 .theme3 .lb-code span { font-size: 14px; }
 .theme3 .lb-codetxt { font-family: var(--caps); font-weight: 600; color: var(--gold-hi); }
 .theme3 .lb-slots { gap: 7px; }

@@ -808,6 +808,27 @@ export class UI {
     this._settingsBody(box);
     this._mbtn(box, tr('Geri'), () => this._menuMain());
   }
+  // opens the settings panel as a modal over the current screen (used in multiplayer lobbies without leaving the room)
+  openSettingsModal() {
+    if (document.querySelector('.set-ov')) return;
+    const root = document.getElementById('ui') || document.body;
+    const ov = el('div', 'overlay askov set-ov');
+    const m = el('div', 'modal panel t3-settings set-modal', `<h2>${tr('Ayarlar')}</h2>`);
+    this._settingsBody(m);
+    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+    const b = el('button', 'mbtn small', tr('Kapat')); b.type = 'button'; b.onclick = () => { this._click(); close(); };
+    m.append(b);
+    ov.addEventListener('mousedown', (ev) => { if (ev.target === ov) close(); });
+    window.addEventListener('keydown', onKey, true);
+    ov.append(m); root.append(ov);
+  }
+  _lobbySettingsBtn() {
+    const b = el('button', 'lb-setbtn', '<svg class="md-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.9 7.9 0 0 0 .1-1 7.9 7.9 0 0 0-.1-1l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.9 7.9 0 0 0-.1 1 7.9 7.9 0 0 0 .1 1l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5a.5.5 0 0 0 .6.2l2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6a.5.5 0 0 0 .5.4h4a.5.5 0 0 0 .5-.4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1a.5.5 0 0 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6zM12 15.4A3.4 3.4 0 1 1 15.4 12 3.4 3.4 0 0 1 12 15.4z"/></svg>');
+    b.type = 'button'; b.title = tr('Ayarlar'); b.setAttribute('aria-label', tr('Ayarlar'));
+    b.onclick = () => { this._click(); this.openSettingsModal(); };
+    return b;
+  }
   _loadSettings() {
     const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true, blockInvites: false };
     try { const o = JSON.parse(localStorage.getItem('aevum.settings')); if (o && o.vol) return { ...def, ...o, vol: { ...def.vol, ...o.vol } }; } catch (e) { /* ignore */ }
@@ -828,6 +849,7 @@ export class UI {
     this.mmTerrain = null; this.mmFog = null; this.mmFogVer = -1;
     if (this.idleEl) { this.idleEl.classList.add('hidden'); this.idleEl.classList.remove('has'); }
     this.toastsEl.innerHTML = ''; this._closeModal(true);
+    document.querySelector('.set-ov')?.remove();
     this._applySettings();
     const ev = game?.events; if (!ev) return;
     const on = (n, fn) => safe(() => ev.on(n, (p) => { if (this.app.game === game) safe(() => fn(p || {})); }));
@@ -2735,7 +2757,8 @@ export class UI {
       lastKey = key;
       const nmFocused = !!(document.activeElement && document.activeElement.classList?.contains('lb-myname'));
       const host = session.isHost ?? (st.hostPeer != null && st.hostPeer === me);
-      head.innerHTML = tr('<h2>Lobi</h2><div class="lb-hint">Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.</div>');
+      head.innerHTML = '<div class="lb-head-row"><h2>' + tr('Lobi') + '</h2></div><div class="lb-hint">' + tr('Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.') + '</div>';
+      head.querySelector('.lb-head-row').append(this._lobbySettingsBtn());
       body.innerHTML = '';
       const list = el('div', 'lb-slots');
       slots.forEach((s, i) => {

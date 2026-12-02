@@ -639,4 +639,7 @@ export default {
   'Bu tarla dolu: bir tarlada en fazla {0} köylü çalışabilir. Yeni bir tarla kur.': 'This farm is full: at most {0} villagers can work one farm. Build a new farm.',
   'Boşta askerî birlik yok.': 'No idle military units.',
   'Sıradaki boşta köylüyü seç ve ona git. Kısayol: Tab veya nokta (.). Shift veya çift tık: tüm boştaki köylüleri seç.': 'Select and jump to the next idle villager. Hotkey: Tab or dot (.). Shift or double-click: select all idle villagers.',
+  'Lobi': 'Lobby',
+  'Kayıtlı Maça Devam': 'Continue Saved Match',
+  'Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.': 'Invite online players from the list on the right; whoever accepts joins your lobby.',
 };
