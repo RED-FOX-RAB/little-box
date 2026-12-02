@@ -2252,11 +2252,21 @@ export class Game {
   _speed(u) { const d = UNITS[u.type], m = this.players[u.owner].mods; let s = d.speed * (1 + (m.speed[d.cls] || 0)); if (u.type === 'villager') s *= 1 + m.vspeed; const t = this.map.tiles[(u.z | 0) * this.map.size + (u.x | 0)]; if (t === 3 && !u.naval) s *= 0.6; return s; }
   _step(u, dt) {
     if (!u.path || u.pi >= u.path.length) return true;
+    const land = !this._navMode && !u.naval && !u.train;
     let d = this._speed(u) * dt;
     while (d > 0 && u.pi < u.path.length) {
       const px = u.path[u.pi], pz = u.path[u.pi + 1], dx = px - u.x, dz = pz - u.z, L = dhypot(dx, dz);
-      if (L <= d) { u.x = px; u.z = pz; d -= L; u.pi += 2; }
-      else { u.x += dx / L * d; u.z += dz / L * d; u.rot = datan2(dx, dz); d = 0; }
+      const reach = L <= d, nx = reach ? px : u.x + dx / L * d, nz = reach ? pz : u.z + dz / L * d;
+      if (land && this._pass(u.x | 0, u.z | 0, u.owner) && !this._canStep(u.x, u.z, nx, nz, u.owner)) {
+        const ax = u.x | 0, az = u.z | 0, bx = nx | 0, bz = nz | 0;
+        const isW = (tx, tz) => { const b = this.buildingAt(tx, tz); return !!(b && (b.type === 'wall' || b.type === 'gate' || b.type === 'tower')); };
+        if ((!this._pass(bx, bz, u.owner) && isW(bx, bz)) || (ax !== bx && az !== bz && (isW(bx, az) || isW(ax, bz)))) {
+          u.path = null; u.pk = null; return false;
+        }
+      }
+      u.x = nx; u.z = nz;
+      if (reach) { d -= L; u.pi += 2; }
+      else { u.rot = datan2(dx, dz); d = 0; }
     }
     return u.pi >= u.path.length;
   }
@@ -3988,9 +3998,9 @@ export class Game {
     if (!u.cargo || !u.cargo.length) return this._next(u);
     const arrived = this._navPt(u, o.wx, o.wz, dt, 0.5);
     if (!arrived && dhypot(o.wx - u.x, o.wz - u.z) > 2.2) return;
-    // free land tiles around the ship, nearest first
+    // free land tiles around the ship, nearest first (never teleport cargo across a coastal wall / tower)
     const cx = Math.floor(u.x), cz = Math.floor(u.z), spots = [];
-    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const tx = cx + i, tz = cz + j; if (!this._navLandPass(tx, tz, u.owner)) continue; const w = this._navWater(tx, tz); spots.push({ x: tx + 0.5, z: tz + 0.5, d: dhypot(i, j) + (w ? 3 : 0) }); }
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const tx = cx + i, tz = cz + j; if (!this._navLandPass(tx, tz, u.owner)) continue; if (this._walled(u.x, u.z, tx + 0.5, tz + 0.5, null)) continue; const w = this._navWater(tx, tz); spots.push({ x: tx + 0.5, z: tz + 0.5, d: dhypot(i, j) + (w ? 3 : 0) }); }
     if (!spots.length) { if (arrived) this._next(u); return; }
     spots.sort((a, b) => a.d - b.d);
     const n = Math.min(spots.length, 6), out = [];
