@@ -2628,12 +2628,12 @@ export class UI {
         const r = el('div', 'op-row');
         const av = el('span', 'fr-av'); av.append(avatarEl(rm.av, rm.uid, 'av-sm'));
         const t = el('span', 'fr-txt'), nm = el('b', 'fr-name'), sub = el('small', 'fr-sub');
-        nm.textContent = (rm.host || tr('Oyuncu')) + ' · ' + rm.code;
+        nm.textContent = rm.host || tr('Oyuncu');
         sub.textContent = (rm.n | 0) + ' oyuncu · ' + (rm.slots | 0) + '/' + (rm.max | 0) + ' yer' + (rm.map ? ' · ' + (MAP_TYPE_TR[rm.map] || rm.map) : '') + (SIZE_TR[rm.size] ? ' · ' + SIZE_TR[rm.size] : '');
         t.append(nm, sub); r.append(av, t);
         const b = el('button', 'mbtn small op-inv', tr('Katıl')); b.type = 'button';
         if (btns.on && btns.joining === rm.code) { btns.cur = b; showBusy(b); } else b.disabled = !!btns.on;
-        b.title = rm.code + tr(' odasına katıl');
+        b.title = tr('Odaya katıl');
         b.onclick = () => { this._click(); btns.cur = b; btns.joining = rm.code; withBusy(b, () => go(rm.code)); };
         btns.push(b); r.append(b); list.append(r);
       }

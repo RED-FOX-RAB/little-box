@@ -424,6 +424,7 @@ export default {
   "Oyuncu": "Player",
   "Katıl": "Join",
   " odasına katıl": ": join room",
+  "Odaya katıl": "Join room",
   "Mesaj yaz, Enter · @claude: hata / öneri bildir": "Type a message, Enter · @claude: report a bug / idea",
   "✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!": "✔ Your feedback was sent to the developer, thanks!",
   "Ekran görüntüsü ekle (yalnız @claude mesajlarına)": "Attach a screenshot (only to @claude messages)",
