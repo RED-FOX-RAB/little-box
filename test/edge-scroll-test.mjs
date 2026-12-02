@@ -80,5 +80,16 @@ ok(pans.length === 0, 'blur stops edge scroll');
 const sidebar = probe(10, 400);
 ok(!sidebar, 'mouse in browser sidebar outside canvas does not scroll');
 
+// 4) Right-drag formation arrow clears on blur, reset, and mousemove when right button is no longer held
+inp.fdrag = { x0: 100, y0: 100, x: 10, z: 10, units: [1], active: true };
+inp.fline.style.display = 'block';
+win.dispatch('blur', {});
+ok(!inp.fdrag && inp.fline.style.display === 'none', 'formation drag arrow clears on blur');
+
+inp.fdrag = { x0: 100, y0: 100, x: 10, z: 10, units: [1], active: true };
+inp.fline.style.display = 'block';
+win.dispatch('mousemove', { clientX: 200, clientY: 200, buttons: 0, shiftKey: false, target: canvas });
+ok(!inp.fdrag && inp.fline.style.display === 'none', 'formation drag arrow clears if right button released off-window');
+
 if (fails.length) { console.log('FAIL', fails); process.exit(1); }
 console.log('ALL OK');

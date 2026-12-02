@@ -379,7 +379,7 @@ export class Input {
     } else if (e.button === 2) {
       e.preventDefault();
       if (this.placing) { this.cancelPlacement(); return; }
-      this._lastMove = null; this.fdrag = null;
+      this._lastMove = null; this.fdrag = null; this.fline.style.display = 'none';
       this.contextCommand(e);
       // a plain ground move: holding the button and dragging then sets the formation's facing (on release)
       const lm = this._lastMove; this._lastMove = null;
@@ -426,9 +426,13 @@ export class Input {
       return;
     }
     if (this.fdrag) {
-      const f = this.fdrag, dx = e.clientX - f.x0, dy = e.clientY - f.y0, len = Math.hypot(dx, dy);
-      if (len > 12) f.active = true;
-      if (f.active) { const s = this.fline.style; s.display = 'block'; s.left = f.x0 + 'px'; s.top = (f.y0 - 1) + 'px'; s.width = len + 'px'; s.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'; }
+      if (e.buttons != null && !(e.buttons & 2)) {
+        this.fdrag = null; this.fline.style.display = 'none';
+      } else {
+        const f = this.fdrag, dx = e.clientX - f.x0, dy = e.clientY - f.y0, len = Math.hypot(dx, dy);
+        if (len > 12) f.active = true;
+        if (f.active) { const s = this.fline.style; s.display = 'block'; s.left = f.x0 + 'px'; s.top = (f.y0 - 1) + 'px'; s.width = len + 'px'; s.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'; }
+      }
     }
     if (this.drag) {
       const d = this.drag;
@@ -466,7 +470,7 @@ export class Input {
     if (name !== this._cur) { this._cur = name; try { this.canvas.style.cursor = cursorCss(name); } catch (err) { /* ignore */ } }
   }
 
-  endDrag() { this.drag = null; this.box.style.display = 'none'; }
+  endDrag() { this.drag = null; this.box.style.display = 'none'; this.fdrag = null; this.fline.style.display = 'none'; }
 
   onUp(e) {
     if (e.button === 1) { if (!(this.rot && this.rot.space)) this.rot = null; this.mpan = null; return; }
