@@ -129,6 +129,18 @@ export async function showPlayer(ui, m) {
   };
 }
 
+const fmtTime = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const renderChatText = (s) => {
+  const sp = h('span', 'gc-text');
+  const parts = String(s || '').split(/(@claude)/gi);
+  for (const pt of parts) {
+    if (!pt) continue;
+    if (/^@claude$/i.test(pt)) sp.append(h('span', 'cmention', pt));
+    else sp.append(document.createTextNode(pt));
+  }
+  return sp;
+};
+
 // subtle cozy name colours for menu2 (deterministic per player)
 const NAME_COLS = ['#e6c26b', '#d99b66', '#9ec5e6', '#9cd4a4', '#d8a6cf', '#e3a691', '#b7c9e2', '#d2c28b'];
 function nameCol(key) {
@@ -240,17 +252,8 @@ export function gchatPanel(ui, opts) {
     msg.className = 'gc-msg' + (ok ? ' prof-ok' : '') + (t ? '' : ' hidden');
     if (t && ok) msgT = setTimeout(() => { msg.textContent = ''; msg.className = 'gc-msg hidden'; }, 4000);
   };
-  const fmt = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-  const renderText = (s) => {
-    const sp = h('span', 'gc-text');
-    const parts = String(s || '').split(/(@claude)/gi);
-    for (const pt of parts) {
-      if (!pt) continue;
-      if (/^@claude$/i.test(pt)) sp.append(h('span', 'cmention', pt));
-      else sp.append(document.createTextNode(pt));
-    }
-    return sp;
-  };
+  const fmt = fmtTime;
+  const renderText = renderChatText;
   let pending = null;   // {text, t, name, fb}: the line being sent
   let loadErr = '';     // the history request failed (shown while there is no line)
   const draw = () => {
@@ -328,4 +331,119 @@ export function gchatPanel(ui, opts) {
   return wrap;
 }
 
-export default { gchatPanel, gchatIn, showRules, showPlayer };
+// Lobby chat panel: replaces general chat while inside a multiplayer room (owner 2026-12-02).
+// Shows "Oda Sohbeti" by default with two top tab buttons to switch between room chat and general chat.
+export function lobbyChatPanel(ui, room) {
+  const wrap = h('aside', 'gchat panel gc-room-panel');
+  const tabs = h('div', 'seg gc-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabRoom = h('button', 'gc-tab on', tr('Oda Sohbeti'));
+  tabRoom.type = 'button'; tabRoom.setAttribute('role', 'tab'); tabRoom.setAttribute('aria-selected', 'true');
+  const dot = h('i', 'gc-tdot hidden');
+  tabRoom.append(dot);
+  const tabGen = h('button', 'gc-tab', tr('Genel Sohbet'));
+  tabGen.type = 'button'; tabGen.setAttribute('role', 'tab'); tabGen.setAttribute('aria-selected', 'false');
+  tabs.append(tabRoom, tabGen);
+
+  // room chat pane
+  const roomPane = h('div', 'gc-pane gc-pane-room');
+  const list = h('div', 'gc-list');
+  list.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+  const msg = h('div', 'gc-msg hidden');
+  const form = h('form', 'gc-form');
+  const inp = h('input', 'mpinput gc-inp');
+  inp.maxLength = FB_MAX;
+  inp.autocomplete = 'off';
+  inp.spellcheck = false;
+  inp.placeholder = tr('Odaya yaz… (@claude: hata / öneri)');
+  inp.setAttribute('aria-label', tr('Oda sohbetine yaz'));
+  inp.onkeydown = (ev) => ev.stopPropagation();
+  inp.onkeyup = (ev) => ev.stopPropagation();
+  const go = h('button', 'mbtn small primary gc-go', tr('Gönder')); go.type = 'submit';
+  form.append(withMention(inp), go);
+  roomPane.append(list, msg, form);
+
+  let msgT = 0;
+  const say = (t, ok = false) => {
+    clearTimeout(msgT);
+    msg.textContent = t || '';
+    msg.className = 'gc-msg' + (ok ? ' prof-ok' : '') + (t ? '' : ' hidden');
+    if (t && ok) msgT = setTimeout(() => { msg.textContent = ''; msg.className = 'gc-msg hidden'; }, 4000);
+  };
+
+  const drawRoom = () => {
+    const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    list.textContent = '';
+    const log = (room && room.log) || [];
+    if (!log.length) {
+      list.append(h('div', 'prof-dim gc-empty', tr('Henüz oda mesajı yok.')));
+    } else {
+      for (const m of log.slice(-MAX)) {
+        const r = h('div', 'gc-line');
+        if (m.t) r.append(h('span', 'gc-time', fmtTime(m.t)));
+        r.append(h('span', 'gc-name gc-rname', pn(m.name) || '?'), renderChatText(m.text));
+        list.append(r);
+      }
+    }
+    if (end) list.scrollTop = list.scrollHeight;
+  };
+
+  const setInp = (v) => { inp.value = v; safe(() => inp.dispatchEvent(new Event('input'))); };
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const text = clipChat(inp.value.replace(/\s+/g, ' ').trim());
+    if (!text) return;
+    setInp('');
+    safe(() => room && room.send && room.send(text));
+    if (hasClaude(text)) say(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!'), true);
+    else say('');
+    list.scrollTop = list.scrollHeight;
+    inp.focus();
+  };
+
+  // general chat pane (reuses existing gchatPanel)
+  const genPane = h('div', 'gc-pane gc-pane-gen hidden');
+  const genPanel = gchatPanel(ui);
+  genPanel.classList.remove('panel');
+  genPanel.classList.add('gc-embed');
+  genPane.append(genPanel);
+
+  let curTab = 'room';
+  const setTab = (next) => {
+    if (next === curTab) return;
+    safe(() => ui._click());
+    curTab = next;
+    const isRoom = curTab === 'room';
+    tabRoom.classList.toggle('on', isRoom);
+    tabRoom.setAttribute('aria-selected', String(isRoom));
+    tabGen.classList.toggle('on', !isRoom);
+    tabGen.setAttribute('aria-selected', String(!isRoom));
+    roomPane.classList.toggle('hidden', !isRoom);
+    genPane.classList.toggle('hidden', isRoom);
+    if (isRoom) {
+      dot.classList.add('hidden');
+      drawRoom();
+      requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
+    } else {
+      const gl = genPanel.querySelector('.gc-list');
+      if (gl) requestAnimationFrame(() => { gl.scrollTop = gl.scrollHeight; });
+    }
+  };
+  tabRoom.onclick = () => setTab('room');
+  tabGen.onclick = () => setTab('gen');
+
+  if (room) {
+    room.refresh = () => {
+      if (!wrap.isConnected) return;
+      drawRoom();
+      if (curTab !== 'room') dot.classList.remove('hidden');
+    };
+  }
+
+  wrap.append(tabs, roomPane, genPane);
+  drawRoom();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { drawRoom(); list.scrollTop = list.scrollHeight; });
+  return wrap;
+}
+
+export default { gchatPanel, lobbyChatPanel, gchatIn, showRules, showPlayer };

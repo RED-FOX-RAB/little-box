@@ -430,6 +430,7 @@ export default {
   "✔ Ekran görüntüsüyle birlikte geliştiriciye iletildi, teşekkürler!": "✔ Sent to the developer with a screenshot, thanks!",
   "Takım ": "Team ",
   "<h2>Lobi</h2><div class=\"lb-hint\">Sağdaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.</div>": "<h2>Lobby</h2><div class=\"lb-hint\">Invite online players from the list on the right; whoever accepts joins your lobby.</div>",
+  "<h2>Lobi</h2><div class=\"lb-hint\">Soldaki listeden çevrimiçi oyuncuları davet et; daveti kabul eden lobine girer.</div>": "<h2>Lobby</h2><div class=\"lb-hint\">Invite online players from the list on the left; whoever accepts joins your lobby.</div>",
   "Yapay Zekâ": "AI",
   "(sen)": "(you)",
   "Sv ": "Lv ",
