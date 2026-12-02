@@ -760,7 +760,9 @@ export class Input {
       return;
     }
     if (k === '.' || k === 'Tab' || k === ':') { e.preventDefault(); this.nextIdleVillager(e.shiftKey); return; }   // (with Shift: all of them, owner 2026-11-20)
-    if (k === ',' || k === ';') { e.preventDefault(); this.nextIdleMilitary(e.shiftKey); return; }   // comma: cycle idle military (Shift+,: all idle military)
+    // comma: cycle idle military (Shift+,: all idle military). Turkish Q: ',' and Shift ';'; US: ',' and Shift '<'; the
+    // physical comma key (code Comma) too, unless it types a letter there (Turkish Q: 'ö')
+    if (k === ',' || k === ';' || k === '<' || (code === 'Comma' && !/\p{L}/u.test(k))) { e.preventDefault(); this.nextIdleMilitary(e.shiftKey); return; }
     if (k === 'Delete') {
       if (e.repeat) return;
       if (app.ui && typeof app.ui.confirmDelete === 'function') app.ui.confirmDelete(app.selection);
