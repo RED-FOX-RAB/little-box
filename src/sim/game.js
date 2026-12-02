@@ -1073,7 +1073,7 @@ export class Game {
       const cx = tx + i, cz = tz + j, k = cz * N + cx, t = m.tiles[k];
       if ((t === 3 && edge) || t === 4 || t === 5) return false;
       const own = !!ignore && cx >= ignore.tx && cx < ignore.tx + ignore.size && cz >= ignore.tz && cz < ignore.tz + ignore.size;
-      if (own ? !!this.resAt[k] : m.blocked[k] !== 0) return false;
+      if (own ? !!this.resAt[k] : (m.blocked[k] !== 0 || (this._bAt && this._bAt[k] && this._bAt[k] !== ignore))) return false;
     }
     return true;
   }
@@ -3588,20 +3588,21 @@ export class Game {
   _navNearPass(x, z, r) { let best = null, bd = 1e9; const cx = x | 0, cz = z | 0; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { if (!this._navPass(cx + i, cz + j)) continue; const d = i * i + j * j; if (d < bd) { bd = d; best = { x: cx + i + 0.5, z: cz + j + 0.5 }; } } return best; }
   _navWater(tx, tz) { const m = this.map, N = m.size; if (tx < 0 || tz < 0 || tx >= N || tz >= N) return false; const t = m.tiles[tz * N + tx]; return t === 3 || t === 4; }
   _navLandPass(tx, tz, owner) { const nm = this._navMode; this._navMode = false; const r = this._pass(tx, tz, owner); this._navMode = nm; return r; }
-  // dock: only the land tiles of the 3x3 footprint get blocked, water stays sailable
+  // dock: only the land tiles of the footprint get blocked, water stays sailable
   _navBlockDock(b, v, quiet) { const N = this.map.size; for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) { const k = (b.tz + j) * N + b.tx + i, t = this.map.tiles[k]; if (t !== 3 && t !== 4) this.map.blocked[k] = v; } if (!quiet) this._blkMark(b.tx, b.tz, b.size, b.size); }
   _navCanPlaceDock(tx, tz, ignore = null) {
-    const m = this.map, N = m.size; let w = 0, l = 0;
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const m = this.map, N = m.size, size = (ignore && ignore.size) || BUILDINGS.dock.size; let w = 0, l = 0;
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
       const cx = tx + i, cz = tz + j, k = cz * N + cx, t = m.tiles[k];
       if (t === 5) return false;
       const own = !!ignore && cx >= ignore.tx && cx < ignore.tx + ignore.size && cz >= ignore.tz && cz < ignore.tz + ignore.size;
-      if ((!own && m.blocked[k] !== 0) || this.resAt[k]) return false;
+      if ((!own && (m.blocked[k] !== 0 || (this._bAt && this._bAt[k] && this._bAt[k] !== ignore))) || this.resAt[k]) return false;
       if (t === 3 || t === 4) w++; else l++;
     }
-    if (w < 2 || l < 3) return false;
+    const minW = Math.max(2, size - 1), minL = Math.max(3, size);
+    if (w < minW || l < minL) return false;
     // ships need a sailable tile just outside the footprint to spawn on
-    for (let j = -2; j <= 4; j++) for (let i = -2; i <= 4; i++) { if (i >= 0 && i <= 2 && j >= 0 && j <= 2) continue; if (this._navPass(tx + i, tz + j)) return true; }
+    for (let j = -2; j <= size + 1; j++) for (let i = -2; i <= size + 1; i++) { if (i >= 0 && i < size && j >= 0 && j < size) continue; if (this._navPass(tx + i, tz + j)) return true; }
     return false;
   }
   _navShoals() { if (!this._navFishC) { this._navFishC = []; for (const e of this.entities.values()) if (e.kind === 'resource' && e.type === 'fish' && !e.dead) this._navFishC.push(e); } return this._navFishC; }

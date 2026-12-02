@@ -101,7 +101,7 @@ export const BUILDINGS = {
 // the blocking all match the building: 6 -> 9, 5 -> 7, 3 -> 4, the stable 5 -> 9. The bank keeps 5 (the owner asked
 // for a smaller bank: its model now fills its 5x5), the tower 3 (wall lines), the farm 12.)
 export const BUILDING_SIZES = { towncenter: 9, castle: 9, factory: 9, house: 4, tower: 3, storage: 4, lumbercamp: 4, minecamp: 4, farm: 12, pasture: 9,
-  barracks: 7, archery: 7, stable: 9, blacksmith: 7, market: 7, university: 7, siege: 7, mill: 7, temple: 7, academy: 7, bank: 5 };   // (station: rails and trains are laid out around its 3x3)
+  barracks: 7, archery: 7, stable: 9, blacksmith: 7, market: 7, university: 7, siege: 7, mill: 7, temple: 7, academy: 7, bank: 5, dock: 7 };   // (station: rails and trains are laid out around its 3x3)
 for (const [k, b] of Object.entries(BUILDINGS)) { b.baseSize = b.size; if (BUILDING_SIZES[k]) b.size = BUILDING_SIZES[k]; }
 // The mill (2026-11-14, owner meeting): its farm radius bonus is gone and its farming techs moved to the farm's granary.
 // Kept only so old saves load (a standing mill still takes food); it cannot be placed any more (legacy).

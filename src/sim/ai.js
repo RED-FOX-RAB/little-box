@@ -1727,10 +1727,10 @@ export class AIController {
       if ((me.age > 1 && !cut) || vills.length < 6 || !this.unlocked('building', 'dock') || !c.can(BUILDINGS.dock.cost)) return;
       if ((this.navTries || 0) >= 3) { this.navNo = Infinity; return; }
       if (!cut && !shoals.some(s => d2(s.x, s.z, c.home.x, c.home.z) < 32 * 32)) { this.navNo = g.time + 60; return; }
-      const hx = Math.floor(c.home.x), hz = Math.floor(c.home.z); let best = null, bd = 1e9;
+      const hx = Math.floor(c.home.x), hz = Math.floor(c.home.z), dh = BUILDINGS.dock.size / 2; let best = null, bd = 1e9;
       for (let tz = hz - 25; tz <= hz + 25; tz++) for (let tx = hx - 25; tx <= hx + 25; tx++) {
-        const dd = d2(tx + 1.5, tz + 1.5, c.home.x, c.home.z); if (dd > 625 || dd >= bd) continue;
-        if (!this.explored(tx + 1.5, tz + 1.5)) continue;
+        const dd = d2(tx + dh, tz + dh, c.home.x, c.home.z); if (dd > 625 || dd >= bd) continue;
+        if (!this.explored(tx + dh, tz + dh)) continue;
         if (this.safe(() => g.canPlace('dock', tx, tz, this.pid))) { best = { tx, tz }; bd = dd; }
       }
       if (!best) { this.navNo = g.time + 90; return; }
