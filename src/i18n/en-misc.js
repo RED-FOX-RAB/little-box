@@ -628,4 +628,5 @@ export default {
   'Hızlı': 'Fast',
   'Çok Hızlı': 'Very Fast',
   'Hız:': 'Speed:',
+  'Aevum başlatılamadı: Tarayıcında grafik hızlandırma (WebGL) kapalı veya desteklenmiyor.\nTarayıcı ayarlarından "Donanım hızlandırma" (Hardware Acceleration) seçeneğini açıp tarayıcıyı yeniden başlat veya tarayıcını güncelle.': 'Aevum could not start: Graphics acceleration (WebGL) is turned off or unsupported in your browser.\nEnable "Hardware Acceleration" in your browser settings and restart, or update your browser.',
 };

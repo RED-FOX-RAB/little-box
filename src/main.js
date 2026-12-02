@@ -57,6 +57,10 @@ function showError(err) {
       'font:14px/1.5 monospace;padding:12px 16px;white-space:pre-wrap;max-height:50vh;overflow:auto;pointer-events:auto';
     document.body.appendChild(el);
   }
+  if (err && (err.code === 'WEBGL_UNAVAILABLE' || /webgl/i.test(err.message || ''))) {
+    el.textContent = tr('Aevum başlatılamadı: Tarayıcında grafik hızlandırma (WebGL) kapalı veya desteklenmiyor.\nTarayıcı ayarlarından "Donanım hızlandırma" (Hardware Acceleration) seçeneğini açıp tarayıcıyı yeniden başlat veya tarayıcını güncelle.');
+    return;
+  }
   el.textContent = tr('Aevum bir hatayla karşılaştı:\n') + (err && (err.stack || err.message) || String(err));
 }
 
