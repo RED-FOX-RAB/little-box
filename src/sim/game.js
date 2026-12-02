@@ -2000,9 +2000,13 @@ export class Game {
     out.push(p[p.length - 2], p[p.length - 1]);
     return out;
   }
-  // budgeted path request: null when this tick's A* budget is spent (caller steers straight and retries)
-  _reqPath(u, gx, gz, half) {
-    if ((this._pn || 0) > 5000) return null;
+  // budgeted path request: null when this tick's A* budget is spent (caller steers straight and retries);
+  // force grants a starved waiter at most one turn per tick so late-game units never walk in place forever
+  _reqPath(u, gx, gz, half, force = false) {
+    if ((this._pn || 0) > 5000) {
+      if (!force || (this._pnS || 0) >= 1) return null;
+      this._pnS = (this._pnS || 0) + 1;
+    }
     return this._smooth(this._findPath(u.x, u.z, gx, gz, half, u.owner), u.x, u.z, u.owner);
   }
   // ---- flow field for move orders (2026-11-14: 300 soldiers stalled mid-route). A* stops after a node cap and then
@@ -2259,23 +2263,32 @@ export class Game {
   }
   // walk toward entity t until within reach; true when in reach
   _approach(u, t, dt, reach) {
-    if (this._edge(u, t) <= reach) { u.path = null; u.pk = null; return true; }
+    const edge = this._edge(u, t);
+    if (edge <= reach) { u.path = null; u.pk = null; if (u.order && u.order.apE != null) delete u.order.apE; return true; }
     u.state = 'move'; u.anim = 'walk';
     const half = t.kind === 'building' ? t.size / 2 : (t.kind === 'resource' && !PREY[t.type]) ? 0.5 : 0;
     const key = t.id + ':' + (t.x | 0) + ':' + (t.z | 0);
     if (!u.path || (u.pk !== key && this.time >= u.rpT)) {
-      const p = this._reqPath(u, t.x, t.z, half);
-      if (p) { u.path = p; u.pi = 0; u.pk = key; u.rpT = this.time + 0.6; }
+      const o = u.order;
+      const p = this._reqPath(u, t.x, t.z, half, !!(o && (o.st || 0) >= 0.3));
+      if (p) { u.path = p; u.pi = 0; u.pk = key; u.rpT = this.time + 0.6; if (o) { if (o.st) o.st = 0; if (p.length && o.apE != null) delete o.apE; } }
       else if (!u.path) {
-        // no path this tick (search budget spent, or none): steer; an auto attack that keeps steering gives up
-        const o = u.order; if (o && o.auto) { o.st = (o.st || 0) + dt; if (o.st > 6) { this._giveUp(u); return false; } }
+        // no path this tick (search budget spent, or none): steer; give up if unable to get a path for too long
+        if (o) { o.st = (o.st || 0) + dt; if (o.st > (o.auto ? 6 : 10)) { this._giveUp(u); return false; } }
         this._steer(u, t.x, t.z, dt); return false;
       }
     }
     if (this._step(u, dt)) {
-      // end of path but not in reach: steer directly if close, else fail
-      const dx = t.x - u.x, dz = t.z - u.z, L = dhypot(dx, dz);
-      if (L < 3.5 && L > 0.01) { const s = this._speed(u) * dt, nx = u.x + dx / L * s, nz = u.z + dz / L * s; if (this._pass(nx | 0, nz | 0, u.owner)) { u.x = nx; u.z = nz; u.rot = datan2(dx, dz); return false; } }
+      // end of path but not in reach: steer directly if close to the edge (works for large buildings too), else fail
+      const dx = t.x - u.x, dz = t.z - u.z, L = dhypot(dx, dz), curE = this._edge(u, t);
+      if (curE < 3.5 && L > 0.01) {
+        const s = this._speed(u) * dt, nx = u.x + dx / L * s, nz = u.z + dz / L * s;
+        if (this._canStep(u.x, u.z, nx, nz, u.owner)) {
+          u.x = nx; u.z = nz; u.rot = datan2(dx, dz);
+          const ne = this._edge(u, t), o = u.order;
+          if (!o || ne < (o.apE != null ? o.apE : 1e9) - 0.15) { if (o) { o.apE = ne; o.fail = 0; } u.rpT = this.time + 0.6; return false; }
+        }
+      }
       if (this.time >= u.rpT) { u.path = null; const o = u.order; if (o) { o.fail = (o.fail || 0) + 1; if (o.fail > 5) this._giveUp(u); } }
     }
     return false;
@@ -2583,9 +2596,10 @@ export class Game {
         if (!u.path) {
           let p = o.grp ? this._fieldPath(u, o) : null;
           if (p === false) break;   // the group's field is being rebuilt (see _flowField): wait a moment
-          if (!p) p = this._reqPath(u, o.x, o.z, -1);
+          if (!p) p = this._reqPath(u, o.x, o.z, -1, (o.st || 0) >= 0.3);
           // no path this tick (search budget spent): wait, unless the way ahead is clear (walking straight into trees wedges units)
-          if (!p) { if (this._los(u.x, u.z, o.x, o.z, u.owner)) this._steer(u, o.x, o.z, dt); break; }
+          if (!p) { o.st = (o.st || 0) + dt; if (o.st > 10) { this._next(u); break; } if (this._los(u.x, u.z, o.x, o.z, u.owner)) this._steer(u, o.x, o.z, dt); break; }
+          if (o.st) o.st = 0;
           u.path = p; u.pi = 0;
         }
         if (this._step(u, dt)) {
@@ -3163,7 +3177,7 @@ export class Game {
     const pt = this.cfg.peaceTime || 0;
     const wasPeace = pt > 0 && this.time < pt * 60;
     this.tick++;
-    this.time += dt; this._pn = 0; this._fpn = 0;
+    this.time += dt; this._pn = 0; this._pnS = 0; this._fpn = 0;
     if (wasPeace && this.time >= pt * 60) {
       this.events.emit('peaceEnded', { time: this.time });
       this.events.emit('notify', { text: tr('⚔ Barış süresi sona erdi! Artık saldırılabilir.'), type: 'warn' });
