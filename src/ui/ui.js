@@ -1905,7 +1905,7 @@ export class UI {
             name: `${RES_NAME[a]} ver, ${RES_NAME[b]} al`,
             get desc() { return tr('100 {0} karşılığında {1} {2} al. Shift: 5 kez (500).', RES_NAME[a], Math.floor(safe(() => g.tradeRate(a, b, p.id ?? 0), 0)), RES_NAME[b]); },
             check: () => ((p.res[a] || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz ') + RES_NAME[a].toLowerCase() }),
-            repeat: true,
+            repeat: a,
             run: () => { let ok = false; for (let i = many(); i > 0; i--) if (safe(() => g.trade(this._me(), a, b), false)) ok = true; return ok; },
           });
         }
@@ -1989,7 +1989,7 @@ export class UI {
           icon: RES_ICON[r], lbl: tr('Sat'), name: `${RES_NAME[r]} Sat`,
           get desc() { return tr('100 {0} karşılığında {1} Altın al. Shift: 5 kez (500).', RES_NAME[r], Math.floor(safe(() => g.tradeRate(r, 'gold', p.id ?? 0), 0))); },
           check: () => ((p.res[r] || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz ') + RES_NAME[r].toLowerCase() }),
-          repeat: true,
+          repeat: r,
           run: () => { let ok = false; for (let i = many(); i > 0; i--) if (safe(() => g.trade(this._me(), r, 'gold'), false)) ok = true; return ok; },
         });
       }
@@ -1998,7 +1998,7 @@ export class UI {
           icon: RES_ICON[r], lbl: tr('Al'), name: `${RES_NAME[r]} Al`,
           get desc() { return tr('100 Altın karşılığında {0} {1} al. Shift: 5 kez (500 Altın).', Math.floor(safe(() => g.tradeRate('gold', r, p.id ?? 0), 0)), RES_NAME[r]); },
           check: () => ((p.res.gold || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz altın') }),
-          repeat: true,
+          repeat: 'gold',
           run: () => { let ok = false; for (let i = many(); i > 0; i--) if (safe(() => g.trade(this._me(), 'gold', r), false)) ok = true; return ok; },
         });
       }
@@ -2044,6 +2044,7 @@ export class UI {
         if (!b.spec.repeat) return;
         if (ev && ev.pointerType !== 'touch' && ev.button !== 0) return;
         if (performance.now() < (this._cardGuardT || 0)) return;
+        if (this.app?.paused || this.app?.net?.paused) return;
         heldClick = true;
         this._startHold(b, i);
       };
@@ -2076,21 +2077,30 @@ export class UI {
     if (h.tick) clearInterval(h.tick);
   }
   _startHold(b, slot) {
+    if (this.app?.paused || this.app?.net?.paused) return;
     if (!this._holdBound && typeof window !== 'undefined' && window.addEventListener) {
       this._holdBound = true;
       const stop = () => this._stopHold();
       for (const ev of ['pointerup', 'mouseup', 'pointercancel', 'blur']) window.addEventListener(ev, stop);
     }
     this._stopHold();
+    const resKey = typeof b.spec?.repeat === 'string' ? b.spec.repeat : null;
+    const readRes = () => (resKey ? (this.game?.players?.[this._me()]?.res?.[resKey] ?? 0) : null);
+    const snap0 = readRes();
     if (!this._press(b)) return;
-    const h = { slot, b, wait: 0, tick: 0 };
+    const h = { slot, b, wait: 0, tick: 0, mp: !!(this.game?.mp || this.app?.net), resKey, snap: snap0 };
     this._hold = h;
     const step = () => {
-      if (this._hold !== h || this.mode !== 'hud' || this.app?.paused || !b.node?.isConnected || this.buttons[slot] !== b || !b.spec?.repeat) {
+      if (this._hold !== h || this.mode !== 'hud' || this.app?.paused || this.app?.net?.paused || !b.node?.isConnected || this.buttons[slot] !== b || !b.spec?.repeat) {
         this._stopHold(); return false;
       }
+      // In MP, lockstep commands execute after input delay: wait until p.res[sell] reflects the previous issue
+      // so at most one step stays in flight and releasing the button cannot overshoot by multiple steps.
+      const cur = readRes();
+      if (h.mp && h.resKey && cur === h.snap) return true;
       const c = b.spec.check ? safe(b.spec.check, { ok: true }) : { ok: true };
       if (!c.ok) { this._stopHold(); return false; }
+      h.snap = cur;
       if (!this._press(b)) { this._stopHold(); return false; }
       return true;
     };

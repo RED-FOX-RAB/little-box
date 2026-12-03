@@ -177,13 +177,57 @@ ok(!!buyWood && !!buyWood.spec.repeat, 'Buy Wood button has repeat: true');
   ui._refreshCard();
   ui._cardGuardT = 0; // past the 350ms page-switch guard
   const bart = ui.buttons.find((b) => b && b.spec.repeat);
-  ok(!!bart, 'barter buttons have repeat: true');
+  ok(!!bart, 'barter buttons have repeat set to spent resource');
   calls.length = 0;
   bart.node.onpointerdown({ button: 0, pointerType: 'mouse' });
   advance(550);
   window.dispatch('blur');
   advance(500);
   ok(calls.length === 3, 'barter button repeats on hold and stops on window blur');
+}
+
+// 5) MP lockstep pause stops hold and prevents starting a hold; MP in-flight gating allows at most 1 step in flight
+{
+  ui.page = 'root';
+  ui.cardSig = null;
+  ui._refreshCard();
+  ui._cardGuardT = 0;
+  const sellFood2 = ui.buttons.find((b) => b && b.spec.lbl === 'Sat' && b.spec.name.includes('Yiyecek'));
+  p.res.food = 400;
+  g.mp = true;
+  ui.app.net = { paused: true };
+  // Async MP wrapper: queues trade without changing p.res until flushMp() runs
+  const queued = [];
+  g.trade = (owner, give, get) => { calls.push([owner, give, get]); queued.push([owner, give, get]); return true; };
+  const flushMp = () => { while (queued.length) { const [o, a, b] = queued.shift(); origTrade(o, a, b); } };
+
+  // 5a) Cannot start hold while MP is paused
+  calls.length = 0;
+  sellFood2.node.onpointerdown({ button: 0, pointerType: 'mouse' });
+  advance(800);
+  ok(calls.length === 0 && !ui._hold, 'MP paused: hold does not start or issue trades');
+
+  // 5b) In MP while unpaused: only 1 step in flight until p.res[sell] reflects execution
+  ui.app.net.paused = false;
+  calls.length = 0; queued.length = 0;
+  sellFood2.node.onpointerdown({ button: 0, pointerType: 'mouse' });
+  ok(calls.length === 1, 'MP: initial press issues 1 trade');
+  advance(700); // 400ms + 150ms + 150ms without lockstep turn landing yet
+  ok(calls.length === 1, 'MP: skips repeats while previous trade is still in flight (p.res unchanged)');
+  flushMp(); // p.res.food 400 -> 300
+  advance(150);
+  ok(calls.length === 2, 'MP: issues next trade once p.res reflects the previous trade');
+  advance(300);
+  ok(calls.length === 2, 'MP: waits again while 2nd trade is in flight');
+
+  // 5c) MP pause arriving mid-hold stops the hold immediately
+  flushMp(); // p.res.food 300 -> 200
+  ui.app.net.paused = true;
+  advance(600);
+  ok(calls.length === 2 && !ui._hold, 'MP pause mid-hold stops repeating and clears timer');
+
+  g.mp = false;
+  ui.app.net = null;
 }
 
 // Restore globals
