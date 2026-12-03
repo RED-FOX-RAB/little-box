@@ -58,7 +58,7 @@ try {
     headers: Object.assign({ 'Content-Type': 'application/json' }, tk ? { 'X-Aevum-Ticket': tk } : {}),
     body: raw != null ? raw : JSON.stringify(body),
   });
-  const delPhoto = (tk) => fetch(base + '/mp/photo', { method: 'DELETE', headers: tk ? { 'X-Aevum-Ticket': tk } : {} });
+  const delPhoto = (tk, id) => fetch(base + '/mp/photo' + (id ? '?id=' + encodeURIComponent(id) : ''), { method: 'DELETE', headers: tk ? { 'X-Aevum-Ticket': tk } : {} });
   const getPhoto = (id) => fetch(base + '/mp/photo/' + id);
 
   const OWN = await auth('devowner1', 'a'.repeat(32), 'Owner');
@@ -139,6 +139,25 @@ try {
   // 6) Own DELETE removes the photo
   ok((await delPhoto(T1)).status === 200, 'DELETE /mp/photo succeeds');
   ok((await getPhoto(id2)).status === 404, 'GET after DELETE -> 404');
+
+  // 6b) Safe avatar switch: active photo referenced by ticket av stays alive on new upload until deleted or auth switches
+  const TS0 = await auth('switchuser1', '6'.repeat(32), 'Takas');
+  const idA = (await (await postPhoto(TS0, { img: toDataUrl(makeJpeg(72, 0x41)) })).json()).id;
+  const TS_A = await auth('switchuser1', '6'.repeat(32), 'Takas', 'ph-' + idA);
+  const idB = (await (await postPhoto(TS_A, { img: toDataUrl(makeJpeg(72, 0x42)) })).json()).id;
+  ok((await getPhoto(idA)).status === 200 && (await getPhoto(idB)).status === 200, 'active photo stays alive while replacement awaits profile save');
+  // simulate failed setAvatar -> delete the orphaned new upload idB; active idA stays intact
+  ok((await delPhoto(TS_A, idB)).status === 200, 'DELETE /mp/photo?id={new} cleans up orphaned upload');
+  ok((await getPhoto(idB)).status === 404 && (await getPhoto(idA)).status === 200, 'active photo survives failed setAvatar');
+  // simulate successful setAvatar -> delete old photo by id
+  const idC = (await (await postPhoto(TS_A, { img: toDataUrl(makeJpeg(72, 0x43)) })).json()).id;
+  const TS_C = await auth('switchuser1', '6'.repeat(32), 'Takas', 'ph-' + idC);
+  await wait(50);
+  ok((await getPhoto(idA)).status === 404 && (await getPhoto(idC)).status === 200, 'auth with new ph- automatically cleans up pending old photo');
+  // another account cannot DELETE ?id= of someone else's photo
+  ok((await delPhoto(T2, idC)).status === 200 && (await getPhoto(idC)).status === 200, 'DELETE /mp/photo?id= refuses deleting another account photo');
+  ok((await delPhoto(TS_C, 'bad-id')).status === 400, 'DELETE /mp/photo?id=bad -> 400');
+  ok((await delPhoto(TS_C, idC)).status === 200 && (await getPhoto(idC)).status === 404, 'DELETE /mp/photo?id={own} removes own photo');
 
   // 7) Missing / invalid ids -> 404 with 5 min cache header
   const missRes = await getPhoto('aaaaaaaaaaaa');

@@ -544,11 +544,13 @@ export class CloudSync {
       return { ok: true, error: '', id: r.id, av: r.av };
     } catch (e) { return fail((e && e.message) || tr('Fotoğraf yüklenemedi.')); }
   }
-  // delete the account's uploaded profile photo on the server -> {ok, error}
-  async deletePhoto() {
+  // delete the account's uploaded profile photo on the server (optional photoId: 'ph-...' or 12-char id) -> {ok, error}
+  async deletePhoto(photoId) {
     if (!this.loggedIn) return fail(tr('Giriş yapılmadı.'));
+    const raw = typeof photoId === 'string' ? (photoId.startsWith('ph-') ? photoId.slice(3) : photoId) : '';
+    const pathname = raw ? '/mp/photo?id=' + encodeURIComponent(raw) : '/mp/photo';
     try {
-      await this._withTicket((t) => this._relay('/mp/photo', null, t.ticket, 'DELETE'));
+      await this._withTicket((t) => this._relay(pathname, null, t.ticket, 'DELETE'));
       return { ok: true, error: '' };
     } catch (e) { return fail((e && e.message) || tr('Fotoğraf kaldırılamadı.')); }
   }

@@ -341,6 +341,7 @@
   const photoMiss = new Map();    // id -> ms epoch (negative LRU for missing/invalid docs)
   const photoMissIp = new Map();  // ip -> { tok, t } (per-IP token bucket for cache misses only)
   const photoByFb = new Map();    // fb -> current id (for deleting the previous photo)
+  const photoPending = new Map(); // fb -> Set<oldId> kept alive until profile switches away from it
   const photoRate = new Map();    // fb -> [upload timestamps within 1 h]
   const photoBusy = new Set();    // fb -> upload currently in flight (prevents concurrent race)
   function newPhotoId() {
@@ -416,30 +417,38 @@
     photoCacheSet(id, entry);
     return entry;
   }
-  async function removeOwnPhotos(me) {
+  async function removePhotoIfOwned(fb, oldId) {
+    if (!PHOTO_ID_RE.test(oldId)) return;
+    const cached = photoCache.get(oldId);
+    if (cached) {
+      if (cached.fb !== fb) return;
+      photoCache.delete(oldId);
+      photoMissSet(oldId);
+      if (SA_STORE) await SA_STORE.remove('photos/' + oldId).catch((e) => logErr('photo remove', e));
+    } else if (SA_STORE && !photoMissHas(oldId)) {
+      try {
+        const d = await SA_STORE.doc('photos/' + oldId);
+        if (!d) { photoMissSet(oldId); }
+        else if (d.fields && d.fields.fb && d.fields.fb.stringValue === fb) {
+          await SA_STORE.remove('photos/' + oldId);
+          photoMissSet(oldId);
+        }
+      } catch (e) { logErr('photo remove', e); }
+    }
+    const pend = photoPending.get(fb);
+    if (pend) { pend.delete(oldId); if (!pend.size) photoPending.delete(fb); }
+    if (photoByFb.get(fb) === oldId) photoByFb.delete(fb);
+  }
+  async function removeOwnPhotos(me, keepId = null) {
     const cands = new Set();
     const prev = photoByFb.get(me.fb);
     if (prev) cands.add(prev);
+    const pend = photoPending.get(me.fb);
+    if (pend) for (const x of pend) cands.add(x);
     const m = typeof me.av === 'string' ? PHOTO_AV_RE.exec(me.av) : null;
     if (m) cands.add(m[1]);
-    for (const oldId of cands) {
-      const cached = photoCache.get(oldId);
-      if (cached) {
-        if (cached.fb !== me.fb) continue;
-        photoCache.delete(oldId);
-        photoMissSet(oldId);
-        if (SA_STORE) SA_STORE.remove('photos/' + oldId).catch((e) => logErr('photo remove', e));
-      } else if (SA_STORE && !photoMissHas(oldId)) {
-        try {
-          const d = await SA_STORE.doc('photos/' + oldId);
-          if (!d) { photoMissSet(oldId); continue; }
-          if (d.fields && d.fields.fb && d.fields.fb.stringValue === me.fb) {
-            await SA_STORE.remove('photos/' + oldId);
-            photoMissSet(oldId);
-          }
-        } catch (e) { logErr('photo remove', e); }
-      }
-    }
+    if (keepId) cands.delete(keepId);
+    for (const oldId of cands) await removePhotoIfOwned(me.fb, oldId);
   }
   setInterval(() => {
     const t = Date.now();
@@ -967,7 +976,16 @@
                 return;
               }
             }
-            await removeOwnPhotos(me);
+            // keep the photo currently referenced by me.av alive until the client commits setAvatar (so a failed
+            // commit never leaves a broken avatar), while immediately cleaning up any unreferenced older upload
+            const am = typeof me.av === 'string' ? PHOTO_AV_RE.exec(me.av) : null;
+            const activeId = am ? am[1] : null;
+            await removeOwnPhotos(me, activeId);
+            if (activeId && activeId !== id) {
+              let pend = photoPending.get(me.fb);
+              if (!pend) photoPending.set(me.fb, pend = new Set());
+              pend.add(activeId);
+            }
             photoCacheSet(id, { fb: me.fb, buf: parsed.buf, at: now });
             photoByFb.set(me.fb, id);
             reply(res, 200, J, JSON.stringify({ ok: true, id, av: 'ph-' + id }));
@@ -980,8 +998,17 @@
       if (req.method === 'DELETE') {
         const me = identOf(req, url);
         if (!me) { reply(res, 401, J, JSON.stringify({ error: 'Bilet geçersiz.' })); return; }
+        const targetId = url.searchParams.get('id') || '';
+        if (targetId) {
+          if (!PHOTO_ID_RE.test(targetId)) { reply(res, 400, J, JSON.stringify({ error: 'Geçersiz istek.' })); return; }
+          removePhotoIfOwned(me.fb, targetId).then(() => {
+            reply(res, 200, J, '{"ok":true}');
+          }, (e) => { logErr('photo delete', e); reply(res, 500, J, JSON.stringify({ error: 'Fotoğraf kaldırılamadı.' })); });
+          return;
+        }
         removeOwnPhotos(me).then(() => {
           photoByFb.delete(me.fb);
+          photoPending.delete(me.fb);
           reply(res, 200, J, '{"ok":true}');
         }, (e) => { logErr('photo delete', e); reply(res, 500, J, JSON.stringify({ error: 'Fotoğraf kaldırılamadı.' })); });
         return;
@@ -1155,6 +1182,12 @@
               const entry = pm ? await loadPhoto(pm[1]) : null;
               if (!entry || entry.fb !== r.ident.fb) {
                 r = ID.reticket(Object.assign({}, r.ident, { av: AVM.defaultAvatar(r.ident.uid) }), r.ident.tp);
+              }
+            }
+            const pend = photoPending.get(r.ident.fb);
+            if (pend && pend.size) {
+              for (const oldId of [...pend]) {
+                if (r.ident.av !== 'ph-' + oldId) removePhotoIfOwned(r.ident.fb, oldId).catch((e) => logErr('photo pending', e));
               }
             }
             WEEKLY.touch(r.ident);

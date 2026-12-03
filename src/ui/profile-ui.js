@@ -133,6 +133,11 @@ export function menuProfile(ui, note, bad) {
     if (!pickWrap.classList.contains('hidden')) { pickWrap.classList.add('hidden'); pickWrap.textContent = ''; return; }
     pickWrap.classList.remove('hidden');
     const cur = avatarOf(app.getProfile().avatar, prof.uid);
+    const cleanupPhoto = async (photoId) => {
+      let r = await cloud.deletePhoto(photoId);
+      if (!r.ok) r = await cloud.deletePhoto(photoId);
+      return r;
+    };
     const pBar = h('div', 'prof-photo-bar');
     const pBtns = h('div', 'prof-photo-btns');
     const pInp = h('input'); pInp.type = 'file'; pInp.accept = 'image/jpeg,image/png,image/webp,image/*'; pInp.style.display = 'none';
@@ -141,6 +146,7 @@ export function menuProfile(ui, note, bad) {
     pInp.onchange = () => {
       const f = pInp.files && pInp.files[0]; if (!f) return;
       withBusy(upBtn, async () => {
+        const prevAv = app.getProfile().avatar;
         say(tr('Fotoğraf hazırlanıyor...'), true);
         let dataUrl;
         try { dataUrl = await prepareProfilePhoto(f); } catch (e) { say((e && e.message) || tr('Fotoğraf okunamadı.'), false); safe(() => ui._error()); return; }
@@ -148,7 +154,14 @@ export function menuProfile(ui, note, bad) {
         const up = await cloud.uploadPhoto(dataUrl);
         if (!up.ok) { say(up.error || tr('Fotoğraf yüklenemedi.'), false); safe(() => ui._error()); return; }
         const sv = await cloud.setAvatar(up.av);
-        if (!sv.ok) { say(sv.error || tr('Avatar kaydedilemedi.'), false); safe(() => ui._error()); return; }
+        if (!sv.ok) {
+          await cleanupPhoto(up.id);
+          say(sv.error || tr('Avatar kaydedilemedi.'), false); safe(() => ui._error()); return;
+        }
+        if (isPhotoAvatar(prevAv) && prevAv !== up.av) {
+          const del = await cleanupPhoto(prevAv);
+          if (!del.ok) { menuProfile(ui, tr('Profil fotoğrafı güncellendi; ancak eski fotoğraf sunucudan silinemedi.'), true); return; }
+        }
         menuProfile(ui, tr('Profil fotoğrafı güncellendi.'));
       });
     };
@@ -157,10 +170,12 @@ export function menuProfile(ui, note, bad) {
       const rmBtn = h('button', 'mbtn small', tr('Fotoğrafı Kaldır')); rmBtn.type = 'button';
       rmBtn.onclick = () => withBusy(rmBtn, async () => {
         safe(() => ui._click());
+        const prevAv = app.getProfile().avatar;
         say(tr('Fotoğraf kaldırılıyor...'), true);
-        await cloud.deletePhoto().catch(() => {});
         const sv = await cloud.setAvatar(defaultAvatar(prof.uid));
         if (!sv.ok) { say(sv.error || tr('Avatar kaydedilemedi.'), false); safe(() => ui._error()); return; }
+        const del = await cleanupPhoto(prevAv);
+        if (!del.ok) { menuProfile(ui, tr('Varsayılan avatara geçildi; ancak eski fotoğraf sunucudan silinemedi.'), true); return; }
         menuProfile(ui, tr('Profil fotoğrafı kaldırıldı.'));
       });
       pBtns.append(rmBtn);
@@ -171,10 +186,14 @@ export function menuProfile(ui, note, bad) {
       safe(() => ui._click());
       for (const x of pickWrap.querySelectorAll('.av-pick')) x.classList.remove('on');
       btn.classList.add('on');
+      const prevAv = app.getProfile().avatar;
       say(tr('Avatar kaydediliyor...'), true);
-      if (isPhotoAvatar(app.getProfile().avatar)) await cloud.deletePhoto().catch(() => {});
       const r = await cloud.setAvatar(id);
       if (!r.ok) { say(r.error, false); safe(() => ui._error()); return; }
+      if (isPhotoAvatar(prevAv)) {
+        const del = await cleanupPhoto(prevAv);
+        if (!del.ok) { menuProfile(ui, tr('Avatar değiştirildi; ancak eski fotoğraf sunucudan silinemedi.'), true); return; }
+      }
       menuProfile(ui, tr('Avatar değiştirildi.'));
     }));
   };
