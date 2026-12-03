@@ -540,8 +540,9 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .acc-panel .acc-google { align-items: flex-start; }
 
 /* ---- accounts: sign-in window, menu account card, Profil header, avatars (src/ui/cloud-ui.js, profile-ui.js) ---- */
-.av { display: inline-block; flex: none; width: 32px; height: 32px; border-radius: 50%; line-height: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.35); }
+.av { display: inline-block; flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; line-height: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.35); }
 .av svg { width: 100%; height: 100%; display: block; }
+.av .av-photo { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 50%; }
 .av.av-sm { width: 26px; height: 26px; }
 .av.av-md { width: 46px; height: 46px; }
 .av.av-lg { width: 96px; height: 96px; box-shadow: 0 0 0 2px var(--gold2), 0 6px 22px rgba(0,0,0,.5); }
@@ -580,6 +581,10 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .prof-actions .mbtn.small { margin: 0; }
 .prof-avpick { margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0,0,0,.25); }
 .prof-avpick.hidden { display: none; }
+.prof-photo-bar { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.prof-photo-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.prof-photo-btns .mbtn.small { margin: 0; }
+.prof-photo-note { font-size: 12px; color: var(--dim); line-height: 1.35; }
 .av-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 10px; }
 .av-pick { padding: 0; aspect-ratio: 1; border-radius: 50%; border: 2px solid transparent; background: none; cursor: pointer; line-height: 0; transition: transform .12s, border-color .12s; }
 .av-pick svg { width: 100%; height: 100%; display: block; }

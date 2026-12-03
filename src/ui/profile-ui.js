@@ -4,8 +4,8 @@
 // Every user-controlled string (own / other players' names, imported files) goes in via textContent only.
 import { AGES } from '../data.js';
 import * as P from '../profile.js';
-import { loginScreen, statusPill, avatarEl, avatarPicker, tpText, TP_RULE_TEXT } from './cloud-ui.js';
-import { avatarOf } from '../avatars.js';
+import { loginScreen, statusPill, avatarEl, avatarPicker, setPhotoRelayBase, tpText, TP_RULE_TEXT } from './cloud-ui.js';
+import { avatarOf, defaultAvatar, isPhotoAvatar } from '../avatars.js';
 import { levelOf } from '../rank.js';
 import { ask } from './ask.js';
 import { RES_ICONS, keepIcons } from '../icons.js';
@@ -22,6 +22,54 @@ const STAT_TR = [['unitsTrained', tr('Eğitilen Birim')], ['unitsLost', tr('Kayb
   ['buildingsLost', tr('Kaybedilen Bina')], ['razed', tr('Yıkılan Düşman Binası')], ['techs', tr('Araştırma')]];
 const PAGE = 20;
 const MAX_FILE = 8 * 1024 * 1024;
+const PHOTO_DIM = 128;
+const PHOTO_MAX_BYTES = 24 * 1024;
+const PHOTO_QUALITIES = [0.8, 0.72, 0.64, 0.55, 0.45, 0.35, 0.25];
+
+function dataUrlBytes(url) {
+  const i = url.indexOf(',');
+  if (i < 0) return Infinity;
+  const b = url.slice(i + 1);
+  return Math.floor((b.length * 3) / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0);
+}
+async function prepareProfilePhoto(file) {
+  if (!file || file.size > MAX_FILE) throw new Error(tr('Dosya çok büyük.'));
+  let src = null, revoke = null;
+  try {
+    if (typeof createImageBitmap === 'function') {
+      src = await createImageBitmap(file);
+    } else {
+      const url = URL.createObjectURL(file);
+      revoke = () => URL.revokeObjectURL(url);
+      src = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error(tr('Fotoğraf okunamadı.')));
+        im.src = url;
+      });
+    }
+    const sw = src.naturalWidth || src.width || 0, sh = src.naturalHeight || src.height || 0;
+    if (!(sw > 0 && sh > 0)) throw new Error(tr('Fotoğraf okunamadı.'));
+    const side = Math.min(sw, sh), sx = Math.floor((sw - side) / 2), sy = Math.floor((sh - side) / 2);
+    const cv = document.createElement('canvas');
+    cv.width = PHOTO_DIM; cv.height = PHOTO_DIM;
+    const ctx = cv.getContext('2d');
+    if (!ctx) throw new Error(tr('Fotoğraf işlenemedi.'));
+    ctx.fillStyle = '#141416';
+    ctx.fillRect(0, 0, PHOTO_DIM, PHOTO_DIM);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, sx, sy, side, side, 0, 0, PHOTO_DIM, PHOTO_DIM);
+    for (const q of PHOTO_QUALITIES) {
+      const out = cv.toDataURL('image/jpeg', q);
+      if (out.startsWith('data:image/jpeg;base64,') && dataUrlBytes(out) <= PHOTO_MAX_BYTES) return out;
+    }
+    throw new Error(tr('Fotoğraf 24 KB sınırına sığdırılamadı.'));
+  } finally {
+    if (src && typeof src.close === 'function') try { src.close(); } catch { /* ignore */ }
+    if (revoke) revoke();
+  }
+}
 
 // text-only element (never innerHTML)
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
@@ -76,6 +124,7 @@ export function menuProfile(ui, note, bad) {
   const msg = h('div', 'mperr' + (note ? (bad ? '' : ' prof-ok') : ' hidden'), note || ''); msg.setAttribute('role', 'status'); box.append(msg);
   const say = (tx, good) => { msg.textContent = tx; msg.className = 'mperr' + (good ? ' prof-ok' : ''); };
 
+  if (cloud.relayBase) setPhotoRelayBase(cloud.relayBase);
   // avatar picker (opens under the header)
   const pickWrap = h('div', 'prof-avpick hidden');
   box.append(pickWrap);
@@ -84,11 +133,46 @@ export function menuProfile(ui, note, bad) {
     if (!pickWrap.classList.contains('hidden')) { pickWrap.classList.add('hidden'); pickWrap.textContent = ''; return; }
     pickWrap.classList.remove('hidden');
     const cur = avatarOf(app.getProfile().avatar, prof.uid);
+    const pBar = h('div', 'prof-photo-bar');
+    const pBtns = h('div', 'prof-photo-btns');
+    const pInp = h('input'); pInp.type = 'file'; pInp.accept = 'image/jpeg,image/png,image/webp,image/*'; pInp.style.display = 'none';
+    const upBtn = h('button', 'mbtn small', tr('Fotoğraf Yükle')); upBtn.type = 'button';
+    upBtn.onclick = () => { safe(() => ui._click()); pInp.value = ''; pInp.click(); };
+    pInp.onchange = () => {
+      const f = pInp.files && pInp.files[0]; if (!f) return;
+      withBusy(upBtn, async () => {
+        say(tr('Fotoğraf hazırlanıyor...'), true);
+        let dataUrl;
+        try { dataUrl = await prepareProfilePhoto(f); } catch (e) { say((e && e.message) || tr('Fotoğraf okunamadı.'), false); safe(() => ui._error()); return; }
+        say(tr('Fotoğraf yükleniyor...'), true);
+        const up = await cloud.uploadPhoto(dataUrl);
+        if (!up.ok) { say(up.error || tr('Fotoğraf yüklenemedi.'), false); safe(() => ui._error()); return; }
+        const sv = await cloud.setAvatar(up.av);
+        if (!sv.ok) { say(sv.error || tr('Avatar kaydedilemedi.'), false); safe(() => ui._error()); return; }
+        menuProfile(ui, tr('Profil fotoğrafı güncellendi.'));
+      });
+    };
+    pBtns.append(upBtn, pInp);
+    if (isPhotoAvatar(cur)) {
+      const rmBtn = h('button', 'mbtn small', tr('Fotoğrafı Kaldır')); rmBtn.type = 'button';
+      rmBtn.onclick = () => withBusy(rmBtn, async () => {
+        safe(() => ui._click());
+        say(tr('Fotoğraf kaldırılıyor...'), true);
+        await cloud.deletePhoto().catch(() => {});
+        const sv = await cloud.setAvatar(defaultAvatar(prof.uid));
+        if (!sv.ok) { say(sv.error || tr('Avatar kaydedilemedi.'), false); safe(() => ui._error()); return; }
+        menuProfile(ui, tr('Profil fotoğrafı kaldırıldı.'));
+      });
+      pBtns.append(rmBtn);
+    }
+    pBar.append(pBtns, h('div', 'prof-photo-note', tr('Uygunsuz fotoğraf yükleyen hesaplar uyarısız kapatılır.')));
+    pickWrap.append(pBar);
     pickWrap.append(avatarPicker(cur, async (id, btn) => {
       safe(() => ui._click());
       for (const x of pickWrap.querySelectorAll('.av-pick')) x.classList.remove('on');
       btn.classList.add('on');
       say(tr('Avatar kaydediliyor...'), true);
+      if (isPhotoAvatar(app.getProfile().avatar)) await cloud.deletePhoto().catch(() => {});
       const r = await cloud.setAvatar(id);
       if (!r.ok) { say(r.error, false); safe(() => ui._error()); return; }
       menuProfile(ui, tr('Avatar değiştirildi.'));

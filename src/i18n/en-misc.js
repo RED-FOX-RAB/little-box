@@ -698,4 +698,26 @@ export default {
   // legacy railway descriptions
   'Eski kayıtlardan kalan yapı.': 'Structure from an older save.',
   'Eski kayıtlardan kalan birim.': 'Unit from an older save.',
+
+  // profile photo upload
+  'Fotoğraf Yükle': 'Upload Photo',
+  'Fotoğrafı Kaldır': 'Remove Photo',
+  'Uygunsuz fotoğraf yükleyen hesaplar uyarısız kapatılır.': 'Accounts uploading inappropriate photos are closed without warning.',
+  'Fotoğraf hazırlanıyor...': 'Preparing photo...',
+  'Fotoğraf yükleniyor...': 'Uploading photo...',
+  'Fotoğraf kaldırılıyor...': 'Removing photo...',
+  'Profil fotoğrafı güncellendi.': 'Profile photo updated.',
+  'Profil fotoğrafı kaldırıldı.': 'Profile photo removed.',
+  'Fotoğraf okunamadı.': 'Could not read photo.',
+  'Fotoğraf işlenemedi.': 'Could not process photo.',
+  'Fotoğraf 24 KB sınırına sığdırılamadı.': 'Photo could not fit within the 24 KB limit.',
+  'Fotoğraf yüklenemedi.': 'Could not upload photo.',
+  'Fotoğraf kaldırılamadı.': 'Could not remove photo.',
+  'Avatar kaydedilemedi.': 'Could not save avatar.',
+  'Geçersiz JPEG fotoğrafı.': 'Invalid JPEG photo.',
+  'Fotoğraf çok büyük (en fazla 24 KB).': 'Photo is too large (max 24 KB).',
+  'Saatte en fazla 5 fotoğraf yükleyebilirsin; biraz bekle.': 'You can upload at most 5 photos per hour; please wait.',
+  'Fotoğraf şu an kaydedilemedi.': 'Could not save photo right now.',
+  'İstek okunamadı.': 'Could not read request.',
+  'Geçersiz istek.': 'Invalid request.',
 };
