@@ -995,12 +995,17 @@
       const servePhoto = (entry) => {
         if (!entry) { reply(res, 404, { 'Cache-Control': 'public, max-age=300' }, ''); return; }
         if (isBanned(entry.fb)) { reply(res, 404, { 'Cache-Control': 'no-store' }, ''); return; }
-        reply(res, 200, {
+        const etag = '"' + id + '"';
+        const head = {
           'Content-Type': 'image/jpeg',
-          'Content-Length': entry.buf.length,
-          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Cache-Control': 'public, max-age=600',
+          ETag: etag,
           'X-Content-Type-Options': 'nosniff',
-        }, req.method === 'HEAD' ? undefined : entry.buf);
+        };
+        const inm = String(req.headers['if-none-match'] || '');
+        if (inm && inm.split(',').some((t) => t.trim() === etag || t.trim() === '*')) { reply(res, 304, head, ''); return; }
+        head['Content-Length'] = entry.buf.length;
+        reply(res, 200, head, req.method === 'HEAD' ? undefined : entry.buf);
       };
       const hit = photoCacheGet(id);
       if (hit) { servePhoto(hit); return; }

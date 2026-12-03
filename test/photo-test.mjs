@@ -83,7 +83,9 @@ try {
   const g1 = await getPhoto(id1);
   const b1 = Buffer.from(await g1.arrayBuffer());
   ok(g1.status === 200 && g1.headers.get('content-type') === 'image/jpeg', 'GET /mp/photo/{id} returns 200 image/jpeg');
-  ok(g1.headers.get('cache-control') === 'public, max-age=31536000, immutable', 'GET returns immutable cache header');
+  ok(g1.headers.get('cache-control') === 'public, max-age=600' && !/immutable/i.test(g1.headers.get('cache-control') || ''), 'GET returns short moderation-friendly cache header (no immutable)');
+  ok(g1.headers.get('etag') === '"' + id1 + '"', 'GET returns ETag of photo id');
+  ok((await fetch(base + '/mp/photo/' + id1, { headers: { 'If-None-Match': '"' + id1 + '"' } })).status === 304, 'If-None-Match returns 304 for live photo');
   ok(Buffer.compare(b1, jpg1) === 0, 'GET returns exact uploaded JPEG bytes');
 
   // 3) Invalid uploads refused
@@ -161,6 +163,7 @@ try {
   });
   ok(banRes.status === 200, 'owner banned banneduser1 in memory admin store');
   ok((await getPhoto(jb.id)).status === 404, 'banned account photo returns 404');
+  ok((await fetch(base + '/mp/photo/' + jb.id, { headers: { 'If-None-Match': '"' + jb.id + '"' } })).status === 404, 'banned photo returns 404 even with matching If-None-Match');
   ok((await postPhoto(TB, { img: toDataUrl(makeJpeg(80, 0x34)) })).status === 401, 'banned account cannot upload new photo');
   const unbanRes = await fetch(base + '/mp/admin/bans', {
     method: 'POST',
