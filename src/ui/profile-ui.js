@@ -146,8 +146,12 @@ export function menuProfile(ui, note, bad) {
   };
   drawRank(cloud.rank || null);
   if (typeof cloud.myRank === 'function') {
-    safe(() => cloud.myRank().then((rk) => { if (rankBox.isConnected && rk) drawRank(rk); }).catch(() => {
-      if (rankBox.isConnected && !cloud.rank) drawRank({ placed: false, mp: 0, mpNeed: PLACEMENT_MATCHES, ageOk: true, r: 1000, n: 0, w: 0, l: 0, tier: null });
+    safe(() => cloud.myRank().then((rk) => { if (rankBox.isConnected && rk) drawRank(rk); }).catch((e) => {
+      // the server could not be asked: say so (a made-up 'placement 0/10' would look as if the rank was reset)
+      if (!rankBox.isConnected || cloud.rank) return;
+      tierSlot.textContent = '';
+      rankBox.textContent = '';
+      rankBox.append(h('span', 'prof-lv', tr('Rank puanı')), h('span', 'prof-dim', (e && e.message) || tr('Rank puanı alınamadı.')));
     }));
   }
   idCol.append(form, acc, tpBox, rankBox);
