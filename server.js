@@ -22,7 +22,7 @@
   const SAM = await import(pathToFileURL(path.join(ROOT, 'srv', 'firestore-sa.mjs')).href);
   const SA = SAM.serviceAccountFromEnv(process.env);
   const SA_STORE = SA ? SAM.createSaStore({ sa: SA, projectId: process.env.AEVUM_FIREBASE_PROJECT || undefined }) : null;
-  const ID = IDM.createIdentity({ projectId: process.env.AEVUM_FIREBASE_PROJECT || undefined, keys: KEYS.keys, noAuth: NO_AUTH, testAccounts: TEST_ACCOUNTS, uidStore: SA_STORE, log: (t, e) => logErr(t, e), tpMinMs: process.env.AEVUM_TP_MIN_MS != null ? Number(process.env.AEVUM_TP_MIN_MS) : undefined });
+  const ID = IDM.createIdentity({ projectId: process.env.AEVUM_FIREBASE_PROJECT || undefined, keys: KEYS.keys, noAuth: NO_AUTH, testAccounts: TEST_ACCOUNTS, uidStore: SA_STORE, log: (t, e) => logErr(t, e), tpMinMs: process.env.AEVUM_TP_MIN_MS != null ? Number(process.env.AEVUM_TP_MIN_MS) : undefined, mpWaitMs: NO_AUTH && process.env.AEVUM_MP_WAIT_MS != null ? Number(process.env.AEVUM_MP_WAIT_MS) : undefined });
   if (KEYS.source === 'ephemeral') console.warn('AEVUM_SECRET yok: TP kayitlari bu surec kapaninca gecersiz olur (yalnizca yerel test icin uygun).');
   if (KEYS.source === 'service') console.warn('AEVUM_SECRET yok: imza anahtari RENDER_SERVICE_ID ile turetiliyor (gizli degil). AEVUM_SECRET ayarlayin.');
   if (NO_AUTH) console.warn('AEVUM_NO_AUTH: kimlik dogrulamasi KAPALI (yalnizca yerel test).');
@@ -49,6 +49,16 @@
     log: (t, e) => logErr(t, e),
   });
   WEEKLY.load(); setTimeout(() => WEEKLY.load(), 25000).unref();
+  // skill rating / Elo ranks (srv/ranks.mjs): human-only multiplayer matches, persisted in Firestore ranks/{fb} via SA_STORE
+  const RKM = await import(pathToFileURL(path.join(ROOT, 'srv', 'ranks.mjs')).href);
+  const rankMinEnv = process.env.AEVUM_RANK_MIN_MS != null ? Number(process.env.AEVUM_RANK_MIN_MS) : (process.env.AEVUM_TP_MIN_MS != null ? Number(process.env.AEVUM_TP_MIN_MS) : undefined);
+  const RANKS = RKM.createRanks({
+    store: SA_STORE,
+    log: (t, e) => logErr(t, e),
+    isBanned: (fb) => BANNED.has(fb),
+    rankMinMs: rankMinEnv,
+  });
+  RANKS.load(); setTimeout(() => RANKS.load(), 25000).unref();
   if (!SA) console.warn('AEVUM_SA yok: istatistikler yalnizca bellekte tutulur.');
   // the owner's admin page (/admin, /mp/admin/*, srv/admin.mjs): the @claude lines and the decisions on them, live
   // from Firestore. Without a service account only local tests have one (AEVUM_NO_AUTH: an in-memory store, seeded
@@ -461,7 +471,7 @@
     for (const [fb, b] of inboxes) if (!b.waiter && t - b.seen > 10 * 60000) inboxes.delete(fb);
     for (const [fb, l] of inviteRate) if (!l.some(x => t - x < 60000)) inviteRate.delete(fb);
   }, 60000).unref();
-  // TP: the relay room an account plays in (the one it named, else any) and the verified accounts in it
+  // TP / ranks: the relay room an account plays in (the one it named, else any), verified accounts, AI flag and live peer IPs
   function mpRoomOf(fb, want) {
     const w = typeof want === 'string' ? want.toUpperCase() : '';
     let pick = null;
@@ -470,9 +480,49 @@
       if (mine && (!pick || name === w)) pick = name;
     }
     if (!pick) return null;
-    const humans = []; for (const o of rooms.get(pick).values()) if (o.ident && !humans.includes(o.ident.fb)) humans.push(o.ident.fb);
-    return { room: pick, humans };
+    const r = rooms.get(pick);
+    const humans = [];
+    const peerIps = new Map();
+    for (const o of r.values()) {
+      if (o.ident) {
+        if (!humans.includes(o.ident.fb)) humans.push(o.ident.fb);
+        if (o.ip && o.ip !== '?') peerIps.set(o.ident.fb, o.ip);
+      }
+    }
+    return { room: pick, humans, hasAi: !!r.hasAi, peerIps };
   }
+  function roomFbs(room) {
+    const out = new Set();
+    const r = room ? rooms.get(room) : null;
+    if (!r) return out;
+    for (const o of r.values()) if (o && !o.dead && o.ident && o.ident.fb) out.add(o.ident.fb);
+    return out;
+  }
+  // in-memory only: browser id (aevum.vid from /mp/beat) seen for an account, used only to detect opponents on the same
+  // device during a match (never persisted, swept after 10 min)
+  const VID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+  const VID_TTL = 10 * 60 * 1000;
+  const recentVids = new Map();   // fb -> { vid, t }
+  function noteMatchNet(g, fb, ip, vid) {
+    if (!g || !fb || g.rankPromise) return;
+    if (ip && ip !== '?' && g.ips) {
+      let s = g.ips.get(fb); if (!s) { s = new Set(); g.ips.set(fb, s); }
+      if (s.size < 8) s.add(ip);
+    }
+    if (vid && VID_RE.test(vid) && g.vids) {
+      let s = g.vids.get(fb); if (!s) { s = new Set(); g.vids.set(fb, s); }
+      if (s.size < 8) s.add(vid);
+    }
+  }
+  function attachRecentVid(g, fb) {
+    const e = recentVids.get(fb);
+    if (e && Date.now() - e.t <= VID_TTL) noteMatchNet(g, fb, null, e.vid);
+  }
+  setInterval(() => {
+    const t = Date.now();
+    for (const [fb, e] of recentVids) if (t - e.t > VID_TTL) recentVids.delete(fb);
+    if (recentVids.size > 50000) recentVids.clear();
+  }, 5 * 60000).unref();
   // statistics beats without an account: at most BEAT_VIDS browser ids per address an hour
   // (the address: the CDN's own header (Cloudflare cf-connecting-ip / true-client-ip) first; else the host's proxy
   // appends the caller's address last to X-Forwarded-For, so the last entry is the one to trust; else the socket)
@@ -514,6 +564,7 @@
       for (const ip of b.ips || []) if (t0 + ADM.IP_BAN_MS > Date.now()) BANNED_IPS.set(ip, t0 + ADM.IP_BAN_MS);
     }
     for (const fb of BANNED.keys()) if (!had.has(fb)) gchatMaskOut(fb);
+    RANKS.invalidateCache();
   }
   // (owner 2026-11-30: "yazdıkları yıldızlı gözüksün") a banned account's general chat lines are served with every
   // letter as '*' (an unban shows them again); the open menus are told to mask the lines they already show.
@@ -676,7 +727,12 @@
   const LOBBY_MAX = 8, ROOM_CARD_MS = 15000, ROOMS_LISTED = 50;   // (LOBBY_MAX = MAX_PLAYERS of src/net/session.js)
   function noteLobby(r, d, sender) {
     if (!d || typeof d !== 'object') return;
-    if (d.k === 'start') { r.started = true; r.lobby = null; return; }
+    if (d.k === 'start') {
+      r.started = true; r.lobby = null;
+      const sl = d.start && Array.isArray(d.start.slots) ? d.start.slots : null;
+      if (sl) r.hasAi = sl.some((s) => s && !s.spectator && (s.kind === 'ai' || s.mode === 'ai'));
+      return;
+    }
     if (d.k === 'close') { r.lobby = null; return; }
     if (d.k !== 'state' || r.started) return;
     const st = d.state;
@@ -825,8 +881,35 @@
           else if (r.edited) { const b = BANNED.get(r.fb); if (b) b.reason = r.reason; }
           else if (OWNERS.has(r.fb)) { ADMIN.ban({ op: 'unban', fb: r.fb }).catch(() => {}); reply(res, 400, J, '{"error":"Kendini banlayamazsın."}'); return; }
           else { BANNED.set(r.fb, Object.assign({ ips: [] }, r)); kickBanned(r.fb); gchatMaskOut(r.fb); }
+          RANKS.invalidateCache();
           reply(res, 200, J, JSON.stringify(Object.assign({ ok: true }, r)));
         }, (e) => { if (e && e.status === 404) reply(res, 404, J, JSON.stringify({ error: e.message })); else fail(e, 'ban'); });
+      }, 5000);
+      return;
+    }
+    if (url.pathname === '/mp/admin/rank-reset') {
+      if (req.method !== 'POST') { req.resume(); reply(res, 405, J, '{"error":"method"}'); return; }
+      readBody(req, 4096, async (err, buf) => {
+        if (err) { reply(res, err === 'big' ? 413 : 400, J, '{"error":"bad body"}'); return; }
+        let body; try { body = JSON.parse(buf.toString('utf8') || '{}'); } catch { reply(res, 400, J, '{"error":"bad json"}'); return; }
+        if (!body || typeof body !== 'object') { reply(res, 400, J, '{"error":"bad json"}'); return; }
+        let fb = typeof body.fb === 'string' ? body.fb.trim() : '';
+        const name = typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+        if (fb && !FB_OK.test(fb)) { reply(res, 400, J, '{"error":"bad fb"}'); return; }
+        if (!fb && !name) { reply(res, 400, J, '{"error":"İsim ya da hesap kimliği gerekli."}'); return; }
+        try {
+          if (!fb) {
+            fb = RANKS.findByName(name) || '';
+            if (!fb && adminStore && typeof adminStore.doc === 'function') {
+              const nd = await adminStore.doc('names/' + encodeURIComponent(IDM.nameKey(name)));
+              const uid = nd && nd.fields && nd.fields.uid && nd.fields.uid.stringValue;
+              if (uid && FB_OK.test(uid)) fb = uid;
+            }
+            if (!fb) { reply(res, 404, J, '{"error":"Oyuncu bulunamadı."}'); return; }
+          }
+          await RANKS.reset(fb);
+          reply(res, 200, J, JSON.stringify({ ok: true, fb, reset: true }));
+        } catch (e) { fail(e, 'rank-reset'); }
       }, 5000);
       return;
     }
@@ -926,8 +1009,14 @@
     // ---- statistics: a beat from every open game tab (a random browser id, what it is doing), the owner's report ----
     if (url.pathname === '/mp/beat') {
       const me = identOf(req, url);
+      const vid = url.searchParams.get('v') || '';
+      const ip = clientIp(req);
       // a beat without an account counts only for a few browser ids per address (or anyone could invent visitors)
-      if (me || beatOk(clientIp(req), url.searchParams.get('v') || '')) STATS.beat(url.searchParams.get('v') || '', url.searchParams.get('s') || '', me ? me.fb : null);
+      if (me || beatOk(ip, vid)) STATS.beat(vid, url.searchParams.get('s') || '', me ? me.fb : null);
+      if (me) {
+        if (VID_RE.test(vid)) recentVids.set(me.fb, { vid, t: Date.now() });
+        for (const g of ID.activeGroupsOf(me.fb)) noteMatchNet(g, me.fb, ip, vid);
+      }
       reply(res, 204, { 'Cache-Control': 'no-store' });
       return;
     }
@@ -1046,6 +1135,19 @@
       reply(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }, JSON.stringify(WEEKLY.top()));
       return;
     }
+    // ---- ranked leaderboard (Elo skill rating, srv/ranks.mjs): public top 50 placed accounts, no fb ids, cached 1 min ----
+    if (url.pathname === '/mp/ranks' && req.method === 'GET') {
+      reply(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }, JSON.stringify(RANKS.top()));
+      return;
+    }
+    if (url.pathname === '/mp/rank/me' && req.method === 'GET') {
+      const me = identOf(req, url);
+      if (!me) { reply(res, 401, J, '{"error":"ticket"}'); return; }
+      RANKS.ensure(me.fb).then(() => {
+        reply(res, 200, J, JSON.stringify(RANKS.summary(me.fb, me.cr)));
+      }, (e) => { logErr('rank me', e); reply(res, 200, J, JSON.stringify(RANKS.summary(me.fb, me.cr))); });
+      return;
+    }
     // ---- the owner's admin page data: owner only, the ticket in the X-Aevum-Ticket header only (never the query or a
     // cookie, so another site cannot make a browser call these) ----
     if (url.pathname.startsWith('/mp/admin/')) { handleAdmin(req, res, url); return; }
@@ -1119,6 +1221,8 @@
         gchatSeq = Math.max(gchatSeq + 1, now);
         const m = { id: gchatSeq, t: now, fb: me.fb, uid: me.uid, name: me.name, av: me.av, tp: me.tp | 0, text };
         if (OWNERS.has(me.fb)) m.own = 1;
+        const rt = RANKS.tierFor(me.fb);
+        if (rt) { m.rt = rt; const rr = RANKS.ratingFor(me.fb); if (rr != null) m.rr = rr; }
         GCHAT.push(m); gchatDirty = true; if (GCHAT.length > GCHAT_MAX) GCHAT.splice(0, GCHAT.length - GCHAT_MAX);
         const st = STATS.fbStates();
         for (const [fb, b] of inboxes) if (fb !== me.fb && isOnline(fb) && (st.get(fb) || 'menu') === 'menu') deliver(fb, { type: 'gchat', m });
@@ -1169,7 +1273,7 @@
     // ---- identity: Firebase ID token -> relay ticket; TP match tickets and ledger ----
     if (url.pathname.startsWith('/mp/auth') || url.pathname.startsWith('/mp/tp/')) {
       if (req.method !== 'POST') { reply(res, 405, {}, ''); return; }
-      readBody(req, 32768, (err, buf) => {
+      readBody(req, 32768, async (err, buf) => {
         if (err) { reply(res, 400, J, '{"error":"bad body"}'); return; }
         let body; try { body = JSON.parse(buf.toString('utf8') || '{}'); } catch { reply(res, 400, J, '{"error":"bad json"}'); return; }
         if (!body || typeof body !== 'object') { reply(res, 400, J, '{"error":"bad json"}'); return; }
@@ -1191,7 +1295,9 @@
               }
             }
             WEEKLY.touch(r.ident);
-            reply(res, 200, J, JSON.stringify(Object.assign(r, OWNERS.has(r.ident.fb) ? { owner: true } : {})));
+            await RANKS.ensure(r.ident.fb);
+            RANKS.touch(r.ident);
+            reply(res, 200, J, JSON.stringify(Object.assign(r, { rank: RANKS.summary(r.ident.fb, r.ident.cr) }, OWNERS.has(r.ident.fb) ? { owner: true } : {})));
           }, (e) => {
             if (e instanceof IDM.IdentityError) { fail(e.status, e.message); return; }
             logErr('auth', e); fail(503, 'Kimlik şu an doğrulanamadı.');
@@ -1201,15 +1307,77 @@
         const me = identOf(req, url);
         if (!me) { fail(401, 'Bilet geçersiz.'); return; }
         try {
-          if (url.pathname === '/mp/tp/start') { reply(res, 200, J, JSON.stringify(ID.matchStart(me, body, body.mode === 'mp' ? mpRoomOf(me.fb, body.room) : null))); STATS.match(body.mode === 'mp' ? 'mp' : 'sp', typeof body.room === 'string' ? body.room.slice(0, 16) : null, me.fb); }
+          if (url.pathname === '/mp/tp/start') {
+            const ctx = body.mode === 'mp' ? mpRoomOf(me.fb, body.room) : null;
+            const out = ID.matchStart(me, body, ctx);
+            if (ctx && ctx.room) {
+              const g = ID.groupByRoom(ctx.room);
+              if (g) {
+                noteMatchNet(g, me.fb, clientIp(req), null);
+                attachRecentVid(g, me.fb);
+                if (ctx.peerIps) {
+                  for (const [pfb, pip] of ctx.peerIps) {
+                    if (g.holders.has(pfb)) noteMatchNet(g, pfb, pip, null);
+                  }
+                }
+              }
+            }
+            reply(res, 200, J, JSON.stringify(out));
+            STATS.match(body.mode === 'mp' ? 'mp' : 'sp', typeof body.room === 'string' ? body.room.slice(0, 16) : null, me.fb);
+          }
           else if (url.pathname === '/mp/tp/claim') {
             // a credited match: the new TP comes with a new relay ticket (the client needs no /mp/auth, 3-4 reads)
             const r = ID.matchClaim(me, body);
             const meta = r && r._meta;
             if (meta) delete r._meta;
+            const mp = r && r._mp;
+            if (mp) delete r._mp;
             if (r && r.ok && r.gained) {
               WEEKLY.add(me, r.gained, meta);
               Object.assign(r, ID.reticket(me, r.tp));
+            }
+            if (mp && mp.gid) {
+              const g = ID.getGroup(mp.gid);
+              if (g) {
+                noteMatchNet(g, me.fb, clientIp(req), null);
+                attachRecentVid(g, me.fb);
+                if (!mp.pending) {
+                  const st = ID.groupReady(g, mp.t);
+                  if (st.ready || g.rankPromise) {
+                    if (!g.rankPromise) {
+                      const inRoom = roomFbs(g.room);
+                      g.rankPromise = RANKS.settleMatch({
+                        t0: g.t0,
+                        t: mp.t,
+                        hasAi: !!g.hasAi,
+                        conflict: !!g.conflict,
+                        holders: ID.groupTeams(g),
+                        holderInfo: g.holderInfo,
+                        reports: g.reports,
+                        ips: g.ips,
+                        vids: g.vids,
+                        inRoom,
+                        waited: st.waited,
+                      }).then((resRank) => {
+                        g.rankResult = resRank;
+                        g.ips = null;
+                        g.vids = null;
+                        return resRank;
+                      }).catch((e) => {
+                        logErr('rank settle', e);
+                        g.ips = null;
+                        g.vids = null;
+                        return null;
+                      });
+                    }
+                    const rankRes = await g.rankPromise;
+                    if (rankRes) {
+                      const mine = rankRes.changes && rankRes.changes.get(me.fb);
+                      r.rank = mine ? Object.assign({}, mine) : Object.assign(RANKS.summary(me.fb, me.cr), { delta: 0, rated: false, placement: false, reason: rankRes.reason || '' });
+                    }
+                  }
+                }
+              }
             }
             reply(res, 200, J, JSON.stringify(r));
           }
@@ -1240,6 +1408,7 @@
       try { res.write('retry: 1500\n\n'); } catch { /* ignore */ }
       const pe = makeSsePeer(room, peer, res);
       pe.ident = ident;
+      pe.ip = clientIp(req);
       addPeer(room, peer, pe, getRoom(room));
       // a data heartbeat (not a comment) so the client can notice a silently dead stream
       const hb = setInterval(() => pe.send({ type: 'hb' }), 15000);
@@ -1255,6 +1424,7 @@
         r = getRoom(room);
         pe = makePollPeer(room, peer);
         pe.ident = ident;
+        pe.ip = clientIp(req);
         addPeer(room, peer, pe, r);
       }
       pe.answer('[]');                      // an older waiting request of the same peer
