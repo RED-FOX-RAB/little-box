@@ -698,4 +698,9 @@ export default {
   // chat input length counter (src/ui/mention.js)
   '{0} karakter kaldı (en fazla {1})': '{0} characters left (max {1})',
   '{0} karakter sınırı aşıldı ({1} fazla)': '{0}-character limit exceeded ({1} over)',
+
+  // transport board hotkey (src/input.js)
+  'Nakliye gemisi yok.': 'No transport ship available.',
+  'Tüm nakliye gemileri dolu (10/10).': 'All transport ships are full (10/10).',
+  'Kıyıya yakın nakliye gemisi yok.': 'No transport ship near the shore.',
 };

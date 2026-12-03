@@ -817,6 +817,7 @@ export class Input {
         if (handled) return;
         if (code === 'KeyQ' && !app.selection.length && !this.placing && !this.targeting) { this.selectAllMilitary(); return; }
         if (code === 'KeyH' && !this.placing && !this.targeting) { this.goHome(); return; }
+        if (code === 'KeyL' && !this.placing && !this.targeting) { this.boardNearestTransport(); return; }
       }
     }
   }
@@ -899,6 +900,38 @@ export class Input {
       return;
     }
     this.app.select(ids);
+  }
+  // L: load selected land units into the nearest own living transport with free capacity (capacity stays 10)
+  boardNearestTransport() {
+    const game = this.game; if (!game) return false;
+    const land = this.ownUnits().filter(id => { const u = this.ent(id); return u && !u.naval && !UNITS[u.type]?.naval && !u.train; });
+    if (!land.length) return false;
+    let cx = 0, cz = 0;
+    for (const id of land) { const u = this.ent(id); cx += u.x; cz += u.z; }
+    cx /= land.length; cz /= land.length;
+    const all = game.unitsOf(this.me()).filter(u => !u.dead && u.type === 'transport');
+    if (!all.length) {
+      this.sfx('error');
+      this.app.ui?.hint?.('board', tr('Nakliye gemisi yok.'), 'info', 2.5);
+      return false;
+    }
+    const open = all.filter(u => (u.cargo ? u.cargo.length : 0) < 10)
+      .sort((a, b) => ((a.x - cx) ** 2 + (a.z - cz) ** 2) - ((b.x - cx) ** 2 + (b.z - cz) ** 2) || a.id - b.id);
+    if (!open.length) {
+      this.sfx('error');
+      this.app.ui?.hint?.('board', tr('Tüm nakliye gemileri dolu (10/10).'), 'warn', 2.5);
+      return false;
+    }
+    for (const tp of open) {
+      if (game.cmdBoard?.(land, tp.id)) {
+        this.app.renderer?.addMarker?.(tp.x, tp.z, C_GATHER);
+        this.sfx('command');
+        return true;
+      }
+    }
+    this.sfx('error');
+    this.app.ui?.hint?.('board', tr('Kıyıya yakın nakliye gemisi yok.'), 'warn', 2.5);
+    return false;
   }
 
   // the next idle villager; all: every idle villager at once (Shift), the camera on the one nearest the middle of them
