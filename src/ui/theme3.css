@@ -650,6 +650,8 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .netbanner { padding: 13px 26px; font-family: var(--serif); font-size: 19px; color: var(--ink); box-shadow: var(--t3-shadow); }
 .theme3 .netbanner.desync { color: var(--red); }
 .theme3 .netbanner.desync.sticky { font-family: var(--sans); font-size: 14px; font-weight: 700; padding: 9px 18px; }
+.theme3 #ui .netbanner-x { width: 24px; height: 24px; padding: 0; border-color: var(--t3-card-edge); background: var(--t3-plaque); color: var(--ink); font-size: 16px; }
+.theme3 #ui .netbanner-x:hover { border-color: var(--edge-hi); }
 /* ---------- toasts, update notice ---------- */
 .theme3 .toasts { gap: 7px; }
 .theme3 .toast {

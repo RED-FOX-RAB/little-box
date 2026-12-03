@@ -426,6 +426,7 @@ export class UI {
   // ------------------------------------------------------------------ menu
   showMenu() {
     this._stopHold();
+    this._clearNetBanner();
     this.mode = 'menu';
     this.menuEl.classList.remove('hidden');
     this.hudEl.classList.add('hidden');
@@ -1004,7 +1005,7 @@ export class UI {
       this.tut = safe(() => new TutorialUI(this, game), null);
       if (this.tut && this.saveBtn) this.saveBtn.style.display = 'none';
     }
-    if (this.netEl) { this.netEl.remove(); this.netEl = null; }
+    this._clearNetBanner();
     this.scoreSig = null;
     if (this.mode !== 'hud') this.showHUD();
   }
@@ -3110,16 +3111,38 @@ export class UI {
     if (this._isInMultiplayer()) return;
     import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e));
   }
+  _clearNetBanner() {
+    if (this._netTimer) { clearTimeout(this._netTimer); this._netTimer = 0; }
+    if (this.netEl) { this.netEl.remove(); this.netEl = null; }
+    this._netType = ''; this._netWait = null;
+  }
   netStatus(st) {
     st = st || {};
-    if (st.type === 'resume') { if (this.netEl) { this.netEl.remove(); this.netEl = null; } return; }
+    if (st.type === 'resume') { this._clearNetBanner(); return; }
     if (st.type === 'chat') return;   // chat is toasted by the lobby session's 'chat' handler
-    if (st.type === 'peerLeft' || st.type === 'desync') { this.toast((st.type === 'desync' ? '⚠ ' : '👋 ') + (st.text || ''), 'warn'); if (st.type === 'peerLeft') return; }
+    if (st.type === 'peerLeft' || st.type === 'desync') {
+      this.toast((st.type === 'desync' ? '⚠ ' : '👋 ') + (st.text || ''), 'warn');
+      if (st.type === 'peerLeft') {
+        // if we were only waiting on the player who just left, clear the stall banner right away
+        if (this.netEl && this._netType === 'stall' && Array.isArray(this._netWait) && this._netWait.length <= 1 && (!this._netWait.length || this._netWait[0] === st.name)) this._clearNetBanner();
+        return;
+      }
+    }
+    if (this._netTimer) { clearTimeout(this._netTimer); this._netTimer = 0; }
     if (!this.netEl) { this.netEl = el('div', 'netbanner panel'); this.root.append(this.netEl); }
-    this.netEl.className = 'netbanner panel ' + (st.type || '');
-    this.netEl.textContent = st.text || tr('Bekleniyor…');
+    this._netType = st.type || '';
+    this._netWait = Array.isArray(st.waitingFor) ? st.waitingFor.slice() : null;
+    this.netEl.className = 'netbanner panel ' + this._netType;
+    this.netEl.textContent = '';
+    this.netEl.append(el('span', 'netbanner-txt', esc(st.text || tr('Bekleniyor…'))));
+    if (st.type === 'desync' || st.type === 'closed') {
+      const x = el('button', 'netbanner-x', '×');
+      x.type = 'button'; x.title = tr('Kapat'); x.setAttribute('aria-label', tr('Kapat'));
+      x.onclick = () => this._clearNetBanner();
+      this.netEl.append(x);
+    }
     if (st.type === 'desync' && st.sticky) this.netEl.classList.add('sticky');
-    else if (st.type === 'desync') { const n = this.netEl; setTimeout(() => { if (this.netEl === n) { n.remove(); this.netEl = null; } }, 6000); }
+    else if (st.type === 'desync') { const n = this.netEl; this._netTimer = setTimeout(() => { if (this.netEl === n) this._clearNetBanner(); }, 6000); }
   }
   // ------------------------------------------------------------------ in-game chat (multiplayer; single player: @claude feedback only)
   _chatAllowed() { return this.mode === 'hud' && (!!this.app.net || (!!this.game && !this.app.demo)); }
