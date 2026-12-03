@@ -3020,11 +3020,13 @@ export class EntityView {
     }
     _hits.length = 0;
     raycaster.intersectObjects(this.proxies, false, _hits);
-    let bestId = null, bestD = 1e18;
+    // Walkable flat/pen plots (farm, pasture, rail) hold working villagers inside their proxy footprint: never let
+    // the plot's proxy box steal clicks from a unit hit along the same ray (unless a solid obstacle sits in front).
+    let unitId = null, unitD = 1e18, solidId = null, solidD = 1e18, flatId = null, flatD = 1e18;
     for (let i = 0; i < _hits.length; i++) {
       const h = _hits[i], v = h.object.userData.view;
       if (!v || !v.vis || v.culled || !v.e || v.e.dead) continue;
-      if (h.distance >= bestD) break;
+      if (h.distance >= solidD && h.distance >= unitD) break;
       // For a finished dock GLB, test the ray against the actual 3D dock mesh so empty corners/air inside its
       // bounding box never steal clicks from soldiers standing next to the dock.
       const dm = v.e.type === 'dock' && v.e.done && v.root && v.root.userData && v.root.userData.dockM;
@@ -3032,13 +3034,20 @@ export class EntityView {
         dm.updateWorldMatrix(true, false);
         const dh = raycaster.intersectObject(dm, false);
         if (!dh.length) continue;
-        if (dh[0].distance < bestD) { bestD = dh[0].distance; bestId = v.id; }
+        if (dh[0].distance < solidD) { solidD = dh[0].distance; solidId = v.id; }
         continue;
       }
-      bestD = h.distance; bestId = v.id;
+      if (v.kind === 'unit') {
+        if (h.distance < unitD) { unitD = h.distance; unitId = v.id; }
+      } else if (v.kind === 'building' && (v.e.type === 'farm' || v.e.type === 'pasture' || v.e.type === 'rail')) {
+        if (h.distance < flatD) { flatD = h.distance; flatId = v.id; }
+      } else if (h.distance < solidD) {
+        solidD = h.distance; solidId = v.id;
+      }
     }
     _hits.length = 0;
-    return bestId;
+    if (unitId != null && unitD <= solidD) return unitId;
+    return solidD <= flatD ? solidId : flatId;
   }
 
   setSelection(ids) {
