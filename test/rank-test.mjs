@@ -85,6 +85,17 @@ const DAY = 86400000;
   const before = R.summary('A').r;
   res = await R.settleMatch(match({ A: 0, B: 1 }, 0));
   ok(!res.rated && /günde en fazla 2/.test(res.reason) && R.summary('A').r === before, 'pair cap: the 3rd match of the day is unranked (' + res.reason + ')');
+  // the day's pair counts are saved with the rank docs: a restarted server (a new instance) still applies the cap
+  ok(docs.get('ranks/A').pd && docs.get('ranks/A').pd.mapValue.fields.m.mapValue.fields.B.integerValue === '2', 'pair cap: saved in ranks/{fb} (pd)');
+  {
+    const R3 = createRanks({ store, now: () => clock });
+    await R3.load();
+    const x = await R3.settleMatch(match({ A: 0, B: 1 }, 0));
+    ok(!x.rated && /günde en fazla 2/.test(x.reason), 'pair cap: still applied after a restart (' + x.reason + ')');
+    const R4 = createRanks({ store, now: () => clock + 21 * 3600 * 1000 });
+    await R4.load();
+    ok(R4._pairDays.size === 0, 'pair cap: the counts of another day are not loaded');
+  }
   clock += 21 * 3600 * 1000;   // 09:00 next day (Turkey time)
   ok(dayOf(clock) !== dayOf(clock - 21 * 3600 * 1000), 'pair cap: a new Turkey-time day');
   res = await R.settleMatch(match({ A: 0, B: 1 }, 0));

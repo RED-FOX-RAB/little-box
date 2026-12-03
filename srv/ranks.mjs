@@ -122,7 +122,24 @@ function decodeRankDoc(d) {
   const at = Math.max(0, numField(f, 'at', 0));
   const name = cleanName(strField(f, 'name')) || 'Oyuncu';
   const av = cleanAv(strField(f, 'av'));
-  return { r, n, w, l, mp, cr, at, name, av };
+  return { r, n, w, l, mp, cr, at, name, av, pd: decodePairDay(f.pd) };
+}
+// pd: the rated matches of one Turkey-time day against each opponent ({day, m: {opponentFb: count}}), so the daily
+// pair cap survives a restart (only that day's counts are used)
+const PD_MAX = 64;
+function decodePairDay(v) {
+  const f = v && v.mapValue && v.mapValue.fields;
+  const day = f && f.day && typeof f.day.stringValue === 'string' ? f.day.stringValue : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const mf = (f.m && f.m.mapValue && f.m.mapValue.fields) || {};
+  const m = {};
+  let k = 0;
+  for (const opp of Object.keys(mf)) {
+    if (k >= PD_MAX || !FB_RE.test(opp)) continue;
+    const c = numField(mf, opp, 0);
+    if (c > 0) { m[opp] = Math.min(c, 1000); k++; }
+  }
+  return { day, m };
 }
 function encodeRankFields(rec) {
   return {
@@ -135,6 +152,10 @@ function encodeRankFields(rec) {
     at: { integerValue: String(Math.max(0, Math.trunc(rec.at || 0))) },
     name: { stringValue: cleanName(rec.name) || 'Oyuncu' },
     av: { stringValue: cleanAv(rec.av) },
+    ...(rec.pd && rec.pd.day ? { pd: { mapValue: { fields: {
+      day: { stringValue: rec.pd.day },
+      m: { mapValue: { fields: Object.fromEntries(Object.entries(rec.pd.m || {}).slice(0, PD_MAX).map(([opp, c]) => [opp, { integerValue: String(Math.max(0, Math.trunc(c))) }])) } },
+    } } } } : {}),
   };
 }
 
@@ -197,6 +218,27 @@ export function createRanks({
     if (!m) { m = new Map(); pairDays.set(today, m); }
     const k = pairKey(a, b);
     m.set(k, (m.get(k) | 0) + 1);
+    // (saved with both records of the rated match)
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const rec = players.get(x);
+      if (!rec) continue;
+      if (!rec.pd || rec.pd.day !== today) rec.pd = { day: today, m: {} };
+      if (rec.pd.m[y] != null || Object.keys(rec.pd.m).length < PD_MAX) rec.pd.m[y] = m.get(k);
+    }
+  }
+
+  // a loaded record's pair counts of today go back into the daily cap (the larger of the two docs' counts)
+  function notePairDay(fb, rec) {
+    if (!rec || !rec.pd) return;
+    const today = dayOf(now());
+    if (rec.pd.day !== today) { rec.pd = null; return; }
+    prunePairs(today);
+    let m = pairDays.get(today);
+    if (!m) { m = new Map(); pairDays.set(today, m); }
+    for (const [opp, c] of Object.entries(rec.pd.m)) {
+      const k = pairKey(fb, opp);
+      if ((m.get(k) | 0) < c) m.set(k, c);
+    }
   }
 
   function load() {
@@ -209,6 +251,7 @@ export function createRanks({
         if (!FB_RE.test(fb)) continue;
         const rec = decodeRankDoc(d);
         if (!rec) continue;
+        notePairDay(fb, rec);
         const cur = players.get(fb);
         if (!cur || rec.at > cur.at || rec.n > cur.n || rec.mp > cur.mp) players.set(fb, rec);
       }
@@ -230,6 +273,7 @@ export function createRanks({
       const d = await store.doc(RANKS_COL + '/' + fb);
       const rec = decodeRankDoc(d);
       if (rec) {
+        notePairDay(fb, rec);
         const cur = players.get(fb);
         if (!cur || rec.at > cur.at || rec.n > cur.n || rec.mp > cur.mp) {
           players.set(fb, rec);
