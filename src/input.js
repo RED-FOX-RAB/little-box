@@ -922,12 +922,17 @@ export class Input {
       this.app.ui?.hint?.('board', tr('Tüm nakliye gemileri dolu (10/10).'), 'warn', 2.5);
       return false;
     }
-    for (const tp of open) {
-      if (game.cmdBoard?.(land, tp.id)) {
-        this.app.renderer?.addMarker?.(tp.x, tp.z, C_GATHER);
-        this.sfx('command');
-        return true;
-      }
+    // Pick a transport with a reachable shore before issuing, since MP wrapNetCommands always returns true.
+    const tp = open.find(t => (typeof game._navShore === 'function' ? game._navShore(t.x, t.z, t.owner, 14, true) : true));
+    if (!tp) {
+      this.sfx('error');
+      this.app.ui?.hint?.('board', tr('Kıyıya yakın nakliye gemisi yok.'), 'warn', 2.5);
+      return false;
+    }
+    if (game.cmdBoard?.(land, tp.id)) {
+      this.app.renderer?.addMarker?.(tp.x, tp.z, C_GATHER);
+      this.sfx('command');
+      return true;
     }
     this.sfx('error');
     this.app.ui?.hint?.('board', tr('Kıyıya yakın nakliye gemisi yok.'), 'warn', 2.5);

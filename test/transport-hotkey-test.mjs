@@ -107,5 +107,30 @@ hints.length = 0;
 pressL();
 ok(hints.length === 1 && hints[0].msg.includes('10/10'), 'L reports when all own transports are full');
 
+// 7) MP wrapper (cmdBoard always returns true): skips open-ocean transport with no reachable shore and picks shore transport
+{
+  tpNear.cargo = [];
+  tpFar.cargo = [];
+  const origBoard = g.cmdBoard.bind(g);
+  const origShore = g._navShore.bind(g);
+  const issued = [];
+  // Simulate MP wrapNetCommands (always returns true) and nearest transport stranded in deep sea (>14 tiles from shore)
+  g.cmdBoard = (ids, tid) => { issued.push(tid); return true; };
+  g._navShore = (x, z, owner, r, opt) => (Math.hypot(x - tpNear.x, z - tpNear.z) < 0.5 ? null : origShore(x, z, owner, r, opt));
+  markers.length = 0; hints.length = 0;
+  pressL();
+  ok(issued.length === 1 && issued[0] === tpFar.id, 'MP: skips no-shore nearest transport and issues cmdBoard once for shore-reachable transport');
+  ok(markers.length === 1 && Math.abs(markers[0].x - tpFar.x) < 0.01, 'MP: marker placed on the shore-reachable transport');
+
+  // If NO open transport has a reachable shore: does not call cmdBoard, shows hint, no marker
+  g._navShore = () => null;
+  issued.length = 0; markers.length = 0; hints.length = 0;
+  pressL();
+  ok(issued.length === 0 && markers.length === 0 && hints.length === 1 && hints[0].k === 'board', 'MP: no cmdBoard issued and error hint shown when no transport is near shore');
+
+  g.cmdBoard = origBoard;
+  g._navShore = origShore;
+}
+
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 process.exit(fails.length ? 1 : 0);
