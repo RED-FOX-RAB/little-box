@@ -5,7 +5,7 @@ import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIO
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, loginScreen, avatarEl, tpText } from './cloud-ui.js';
-import { logChat, clipChat, FB_MAX } from '../chatlog.js';
+import { logChat, clipChat, CHAT_MAX, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention } from './mention.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
 import { newsBox } from './news-ui.js';
@@ -3076,7 +3076,7 @@ export class UI {
       head.append(tg, el('span', 'chattitle', tr('Sohbet · Enter: gönder · Esc: kapat')));
       const feed = el('div', 'chatfeed', '<div class="cspacer"></div>');
       const row = el('div', 'chatin');
-      const i = el('input', 'mpinput'); i.maxLength = FB_MAX; i.placeholder = tr('Mesaj yaz… (@claude: hata / öneri bildir)'); i.autocomplete = 'off'; i.spellcheck = false;
+      const i = el('input', 'mpinput'); i.maxLength = CHAT_MAX; i.placeholder = tr('Mesaj yaz… (@claude: hata / öneri bildir)'); i.autocomplete = 'off'; i.spellcheck = false;
       // 📷: attach a screenshot of the game to the next @claude line (2026-11-25)
       const cam = el('button', 'chatshot', '📷'); cam.type = 'button'; cam.title = tr('Ekran görüntüsü ekle (yalnız @claude mesajlarına)');
       cam.setAttribute('aria-pressed', 'false');
@@ -3090,8 +3090,11 @@ export class UI {
         ev.stopPropagation();
         if (ev.key === 'Enter') {
           ev.preventDefault();
-          const t = clipChat(i.value.trim());
-          if (!t) { this.closeChat(); return; }
+          const raw = i.value.trim();
+          if (!raw) { this.closeChat(); return; }
+          const lim = chatMax(raw);
+          if (raw.length > lim) { this.toast(tr('{0} karakter sınırı aşıldı ({1} fazla)', lim, raw.length - lim), 'warn'); return; }
+          const t = clipChat(raw);
           if (this._chatSend(t)) { i.value = ''; this.closeChat(); }
         } else if (ev.key === 'Escape') { ev.preventDefault(); this.closeChat(); }
       };

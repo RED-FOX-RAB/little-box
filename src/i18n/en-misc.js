@@ -694,4 +694,8 @@ export default {
   'Maç Bitti': 'Match Over',
   'Maç sona erdi.': 'The match has ended.',
   'Sonuç Ekranı': 'Result Screen',
+
+  // chat input length counter (src/ui/mention.js)
+  '{0} karakter kaldı (en fazla {1})': '{0} characters left (max {1})',
+  '{0} karakter sınırı aşıldı ({1} fazla)': '{0}-character limit exceeded ({1} over)',
 };

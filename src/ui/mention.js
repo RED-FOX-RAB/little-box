@@ -1,22 +1,33 @@
 import { tr } from '../i18n.js';
+import { CHAT_MAX, FB_MAX, chatMax } from '../chatlog.js';
 // Aevum - @claude in the chat inputs (lobby and in-game): typing "@" opens a small list with @claude (arrow keys +
 // Enter/Tab, or a click), and while typing, @claude is highlighted inside the input itself (a mirror of the text
 // drawn over the input, whose own text is made transparent). A line with @claude is feedback for the developer.
+// Also keeps the input's maxLength matched to what is actually kept (CHAT_MAX = 200 normally, FB_MAX = 1000 with
+// @claude) and shows the remaining character count near the limit so nothing is clipped silently.
 const OPTIONS = [{ tag: '@claude', label: tr('Geliştiriciye hata / öneri gönder') }];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const hasClaude = (t) => /@claude/i.test(String(t || ''));
+export function chatLimitState(text) {
+  const s = String(text || '');
+  const max = chatMax(s);
+  const rem = max - s.length;
+  const warn = max >= FB_MAX ? 100 : 40;
+  return { max, rem, show: rem <= warn, near: rem <= 20 && rem > 0, over: rem <= 0 };
+}
 
 // wraps the input -> the wrapper to put in the page instead of the input
 export function withMention(input) {
   const wrap = document.createElement('div'); wrap.className = 'mn-wrap';
   const mirror = document.createElement('div'); mirror.className = 'mn-mirror'; mirror.setAttribute('aria-hidden', 'true');
+  const count = document.createElement('span'); count.className = 'mn-count hidden'; count.setAttribute('aria-live', 'polite');
   const pop = document.createElement('div'); pop.className = 'mn-pop hidden'; pop.setAttribute('role', 'listbox');
-  wrap.append(input, mirror, pop);
+  wrap.append(input, mirror, count, pop);
   let styled = false, sel = 0, token = null;   // token: {start, end} of the "@xx" being typed
 
   // the mirror copies the input's text box exactly (font, padding, border width) once the input is on the page
   const copyStyle = () => {
-    if (!input.isConnected) return;
+    if (!input.isConnected || typeof getComputedStyle !== 'function') return;
     const cs = getComputedStyle(input);
     for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'textIndent', 'boxSizing']) mirror.style[k] = cs[k];
     const innerH = input.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
@@ -27,13 +38,29 @@ export function withMention(input) {
     }
   };
   const sync = () => { mirror.scrollLeft = input.scrollLeft; };
+  const raf = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : fn());
   const draw = () => {
-    const v = input.value;
+    const v = String(input.value || '');
+    const st = chatLimitState(v);
+    if (input.maxLength !== st.max) input.maxLength = st.max;
+    count.classList.toggle('hidden', !st.show);
+    if (st.show) {
+      count.textContent = String(st.rem);
+      count.classList.toggle('near', st.near);
+      count.classList.toggle('over', st.over);
+      count.title = st.rem < 0
+        ? tr('{0} karakter sınırı aşıldı ({1} fazla)', st.max, -st.rem)
+        : tr('{0} karakter kaldı (en fazla {1})', st.rem, st.max);
+    } else {
+      count.textContent = '';
+      count.classList.remove('near', 'over');
+      count.title = '';
+    }
     const on = v.includes('@');
     if (on) {
       copyStyle();
       mirror.innerHTML = esc(v.replace(/[\r\n]+/g, ' ')).replace(/@claude/gi, '<span class="mn-hit">$&</span>') + ' ';
-      requestAnimationFrame(sync);
+      raf(sync);
     } else mirror.textContent = '';
     wrap.classList.toggle('mn-on', on);
     wrap.classList.toggle('mn-claude', hasClaude(v));
@@ -86,13 +113,23 @@ export function withMention(input) {
     else return;
     ev.preventDefault(); ev.stopImmediatePropagation(); ev.stopPropagation();
   }, true);
+  input.addEventListener('paste', (ev) => {
+    const txt = ev.clipboardData && ev.clipboardData.getData && ev.clipboardData.getData('text');
+    if (!txt) return;
+    const s = input.selectionStart ?? input.value.length, e = input.selectionEnd ?? s;
+    const next = String(input.value || '').slice(0, s) + txt + String(input.value || '').slice(e);
+    input.maxLength = chatMax(next);
+  });
   input.addEventListener('input', () => { sel = 0; draw(); openList(); });
-  for (const t of ['keyup', 'click', 'scroll', 'select']) input.addEventListener(t, () => { requestAnimationFrame(sync); if (t !== 'scroll' && t !== 'select') { if (input.value.includes('@')) openList(); else close(); } });
+  for (const t of ['keyup', 'click', 'scroll', 'select']) input.addEventListener(t, () => { raf(sync); if (t !== 'scroll' && t !== 'select') { if (String(input.value || '').includes('@')) openList(); else close(); } });
   input.addEventListener('blur', () => setTimeout(close, 120));
   // the chat clears the input after sending (value set from code fires no input event)
-  const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-  Object.defineProperty(input, 'value', { configurable: true, get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); draw(); } });
+  const desc = typeof HTMLInputElement !== 'undefined' && Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  if (desc && desc.get && desc.set) {
+    Object.defineProperty(input, 'value', { configurable: true, get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); draw(); } });
+  }
+  draw();
   return wrap;
 }
 
-export default { withMention, hasClaude };
+export default { withMention, hasClaude, chatLimitState };
