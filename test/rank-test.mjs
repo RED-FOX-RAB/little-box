@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fs from 'node:fs';
 import { createIdentity } from '../srv/identity.mjs';
 import { createRanks, computeDeltas, tierOf, kFactor, dayOf, START_RATING, K_NEW, K_ESTABLISHED, PLACEMENT_MATCHES, PLACEMENT_AGE_MS, RANK_MIN_MS } from '../srv/ranks.mjs';
 
@@ -253,6 +254,17 @@ const DAY = 86400000;
 
 // ---------- the relay endpoints ----------
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// ---------- every reason a settle gives has an English text (the client shows it, src/main.js) ----------
+{
+  const src = fs.readFileSync(path.join(ROOT, 'srv', 'ranks.mjs'), 'utf8');
+  const i18nSrc = fs.readFileSync(path.join(ROOT, 'src', 'i18n.js'), 'utf8');
+  const EN = (await import('../src/i18n/en-misc.js')).default;
+  const reasons = [...src.matchAll(/(?:unranked|notYet)\('([^']+)'\)|reason: '([^']+)'/g)].map((m) => m[1] || m[2]);
+  const missing = reasons.filter((s) => EN[s] == null);
+  ok(reasons.length >= 15 && !missing.length, 'i18n: every settle reason has an English text (' + reasons.length + ' reasons, missing: ' + missing.join(' | ') + ')');
+  ok(/Aynı rakiple günde en fazla \(\\d\+\) dereceli maç sayılır/.test(i18nSrc) && EN['Aynı rakiple günde en fazla {0} dereceli maç sayılır.'], 'i18n: the pair-cap text (with its number) is translated (SRV_RX)');
+}
 function startServer(port, env) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: Object.assign({}, process.env, { PORT: String(port), AEVUM_SECRET: '', AEVUM_SA: '' }, env), stdio: ['ignore', 'pipe', 'pipe'] });

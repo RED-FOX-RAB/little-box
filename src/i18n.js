@@ -56,6 +56,7 @@ const SRV_RX = [
   [/^Herkesi davet etmek için (\d+) sn bekle\.$/, 'Herkesi davet etmek için {0} sn bekle.'],
   [/^Maç (\d+) dakikadan kısa sürdü: TP verilmez\.$/, 'Maç {0} dakikadan kısa sürdü: TP verilmez.'],
   [/^Bir saatte en çok (\d+) galibiyet TP verir\.$/, 'Bir saatte en çok {0} galibiyet TP verir.'],
+  [/^Aynı rakiple günde en fazla (\d+) dereceli maç sayılır\.$/, 'Aynı rakiple günde en fazla {0} dereceli maç sayılır.'],
 ];
 export function srvTr(s) {
   if (typeof s !== 'string' || LANG !== 'en') return s;

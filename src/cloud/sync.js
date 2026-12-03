@@ -723,6 +723,8 @@ export class CloudSync {
         await new Promise((res) => this.setTimer(res, Math.max(1000, Math.min(10000, (r.retryIn | 0) || 5000))));
       }
       if (r.rank && typeof r.rank === 'object') {
+        // why a match was not rated: the server's Turkish text, shown in the player's language
+        if (typeof r.rank.reason === 'string') r.rank.reason = srvTr(r.rank.reason);
         this._rank = r.rank;
         this._rankTop = null;
       }

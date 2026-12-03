@@ -460,6 +460,10 @@ function recordGame(game, final) {
       } else if (r && r.rank && r.rank.placement && !r.rank.placed) {
         const need = (r.rank.mpNeed | 0) || 10;
         notifyTp(game, '🏆 ' + tr('Yerleştirme: {0}/{1} maç', Math.min(need, r.rank.mp | 0), need), 'info');
+      } else if (r && r.rank && r.rank.reason) {
+        // why the match was not rated (under 5 minutes, AI, same network / device, missing or conflicting reports,
+        // the daily cap against one opponent): already in English via srvTr (cloud.tpClaim)
+        notifyTp(game, '🏆 ' + r.rank.reason, 'info');
       }
     }
     return rec;

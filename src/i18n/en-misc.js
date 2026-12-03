@@ -755,4 +755,10 @@ export default {
   'Aynı cihazdaki rakipler arasında dereceli sayılmaz.': 'Opponents on the same device cannot play ranked.',
   'Yerleştirme maçı: rank puanı değişmedi.': 'Placement match: rank rating unchanged.',
   'Aynı rakiple günde en fazla {0} dereceli maç sayılır.': 'At most {0} rated matches per day against the same opponent.',
+  'Yeterli insan oyuncu yok.': 'Not enough human players.',
+  'Geçersiz oyuncu.': 'Invalid player.',
+  'En az iki farklı insan takım gerekli.': 'At least two different human teams are needed.',
+  'Geçersiz sonuç.': 'Invalid result.',
+  'Sonuç doğrulanamadı.': 'The result could not be verified.',
+  'İsim ya da hesap kimliği gerekli.': 'A name or account id is needed.',
 };
