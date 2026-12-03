@@ -160,6 +160,8 @@ export function createRanks({
   const pairDays = new Map();
   let topCache = null; // { t, out }
   let loadP = null;
+  // (Firestore read quota) once the whole collection was read, an account missing from memory has no doc: no read
+  let loaded = !store;
 
   function invalidateCache() { topCache = null; }
 
@@ -196,7 +198,8 @@ export function createRanks({
   }
 
   function load() {
-    if (!store || typeof store.query !== 'function') return Promise.resolve(true);
+    if (!store || typeof store.query !== 'function') { loaded = true; return Promise.resolve(true); }
+    if (loaded) return Promise.resolve(true);
     if (loadP) return loadP;
     loadP = Promise.resolve().then(() => store.query(RANKS_COL, { allDescendants: false })).then((docs) => {
       for (const d of Array.isArray(docs) ? docs : []) {
@@ -208,6 +211,7 @@ export function createRanks({
         if (!cur || rec.at > cur.at || rec.n > cur.n || rec.mp > cur.mp) players.set(fb, rec);
       }
       topCache = null;
+      loaded = true;
       return true;
     }).catch((e) => {
       log('ranks load', e);
@@ -219,7 +223,7 @@ export function createRanks({
   async function ensure(fb) {
     if (!FB_RE.test(String(fb || ''))) return null;
     if (players.has(fb)) return players.get(fb);
-    if (!store || typeof store.doc !== 'function') return null;
+    if (loaded || !store || typeof store.doc !== 'function') return null;
     try {
       const d = await store.doc(RANKS_COL + '/' + fb);
       const rec = decodeRankDoc(d);
