@@ -159,8 +159,8 @@ export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cm
 const CMD_SET = new Set(CMD_METHODS);
 // buildings turn in quarter turns (b.rot 0..3, view only: footprints are square), except these
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
-// buildings that cannot be moved after construction (line / segment pieces)
-export const NO_MOVE = new Set(['wall', 'gate', 'rail']);
+// buildings that cannot be moved after construction (line / segment pieces and fortifications)
+export const NO_MOVE = new Set(['wall', 'gate', 'rail', 'tower', 'castle']);
 const MOVE_ENEMY_GAP = 14, MOVE_UNIT_GAP = 10, MOVE_HIT_T = 10;
 // peace time choices in minutes (0 = none; owner approved 2026-11-29)
 export const PEACE_OPTS = [0, 10, 20, 30, 45];
