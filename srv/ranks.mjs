@@ -334,7 +334,7 @@ export function createRanks({
   //   reports: Map(fb -> { result: 'won'|'lost', t }),
   //   ips: Map(fb -> Set(ip)),
   //   vids: Map(fb -> Set(vid)),
-  //   inRoom: Set(fb) (accounts still connected in the relay room),
+  //   inRoom: Set(fb) (accounts in the relay room, or out of it for less than the relay's leave time),
   //   waited: bool (true if MP_WAIT_MS elapsed since first win report),
   // }
   // -> Promise<{ rated, placement?, reason, final?, changes: Map(fb -> per-player summary + delta) | null }>

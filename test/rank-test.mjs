@@ -220,11 +220,11 @@ function startServer(port, env) {
   });
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const LEAVE_WAIT = 300;   // how long the test waits for the relay to settle a match after a player left
+const LEAVE_MS = 1200, LEAVE_WAIT = 1600;   // the relay's leave time in this test (AEVUM_RANK_LEAVE_MS), and a bit more   // how long the test waits for the relay to settle a match after a player left
 {
   const port = 6200 + Math.floor(Math.random() * 300);
   const base = 'http://127.0.0.1:' + port;
-  const srv = await startServer(port, { AEVUM_NO_AUTH: '1', AEVUM_TP_MIN_MS: '0', AEVUM_RANK_MIN_MS: '0', AEVUM_MP_WAIT_MS: '400', AEVUM_OWNERS: 'fbA' });
+  const srv = await startServer(port, { AEVUM_NO_AUTH: '1', AEVUM_TP_MIN_MS: '0', AEVUM_RANK_MIN_MS: '0', AEVUM_MP_WAIT_MS: '400', AEVUM_RANK_LEAVE_MS: String(LEAVE_MS), AEVUM_OWNERS: 'fbA' });
   const open = [];
   try {
     const created = Date.now() - 5 * DAY;
@@ -286,6 +286,12 @@ const LEAVE_WAIT = 300;   // how long the test waits for the relay to settle a m
     ok(c1.rank && !c1.rank.rated && /Eksik/.test(c1.rank.reason) && (await me(pb)).l === 1, 'relay silent loser: still in the room -> no verdict yet (' + JSON.stringify(c1.rank) + ')');
     c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
     ok(c1.reason && /Eksik/.test(c1.rank && c1.rank.reason), 'relay silent loser: a claim again asks again (the verdict was not kept)');
+    // a short disconnect (reload, network blip) is no leave: B drops, A claims at once, B comes back in time
+    jB.close(); await wait(200);
+    c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
+    ok(c1.rank && !c1.rank.rated && (await me(pb)).l === 1, 'relay blip: an opponent gone for a moment is not a leaver (' + (c1.rank && c1.rank.reason) + ')');
+    jB = join('RK1', 'pb', B.ticket, pb.ip); await wait(LEAVE_WAIT);
+    ok((await me(pb)).l === 1 && (await me(pa)).w === 1, 'relay blip: back in time -> still no verdict after the leave time');
     jB.close(); await wait(LEAVE_WAIT);
     const mbl = await me(pb), mal = await me(pa);
     ok(mbl.l === 2 && mal.r > 1016 && mal.w === 2, 'relay silent loser: once he left, the relay rates the match, the leaver loses (' + JSON.stringify([mal, mbl]) + ')');

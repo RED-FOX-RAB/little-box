@@ -207,7 +207,12 @@
     if (!r.size) { rooms.delete(room); emptySince.set(room, Date.now()); }
     if (obj && obj.ident && obj.ident.fb) {
       let still = false; for (const o of r.values()) if (o.ident && o.ident.fb === obj.ident.fb) { still = true; break; }
-      if (!still) rankRoomLeft(room);
+      if (!still) {
+        // ranks: when this account left the room (a leaver counts only once he stayed away RANK_LEAVE_MS)
+        let m = roomLeft.get(room); if (!m) { m = new Map(); roomLeft.set(room, m); }
+        if (m.size < 64) m.set(obj.ident.fb, Date.now());
+        rankRoomLeft(room, RANK_LEAVE_MS + 50);
+      }
     }
   }
   // the public part of a verified identity, as the relay stamps it on messages
@@ -242,6 +247,7 @@
       if (!r.owners.has(peer) && r.owners.size < PEER_OWNERS_MAX) r.owners.set(peer, pe.ident.fb);
     }
     r.set(peer, pe);
+    if (pe.ident) { const m = roomLeft.get(room); if (m) { m.delete(pe.ident.fb); if (!m.size) roomLeft.delete(room); } }
     const ids = {}; for (const [p, o] of r) if (o.ident) ids[p] = pub(o.ident);
     tell(pe, { type: 'hello', peers: [...r.keys()], ids, host: r.host || null });
     if (!old) for (const [p, o] of r) if (p !== peer) tell(o, { type: 'joined', peer, id: pub(pe.ident) });
@@ -502,13 +508,20 @@
     // slots / startKey / startedAt: the host's last 'start' (see noteLobby); without one the match is never rated
     return { room: pick, humans, hasAi: !!r.hasAi, peerIps, slots: r.startSlots || null, startKey: r.startKey || null, startedAt: r.startedAt || null };
   }
-  function roomFbs(room) {
+  // ranks: the accounts that count as still in a room at time t. A connection that just dropped (SSE reconnect,
+  // reload, a network blip) is no leaver yet: an account is away only once it has been out of the room for
+  // RANK_LEAVE_MS without coming back (the 'left' event every peer sees must not let a false win claim pass)
+  const RANK_LEAVE_MS = NO_AUTH && process.env.AEVUM_RANK_LEAVE_MS != null ? Number(process.env.AEVUM_RANK_LEAVE_MS) : 60000;
+  const roomLeft = new Map();   // room -> Map(fb -> time it left that room)
+  function rankPresent(room, t) {
     const out = new Set();
     const r = room ? rooms.get(room) : null;
-    if (!r) return out;
-    for (const o of r.values()) if (o && !o.dead && o.ident && o.ident.fb) out.add(o.ident.fb);
+    if (r) for (const o of r.values()) if (o && o.ident && o.ident.fb) out.add(o.ident.fb);
+    const m = room ? roomLeft.get(room) : null;
+    if (m) for (const [fb, at] of m) if (t - at < RANK_LEAVE_MS) out.add(fb);
     return out;
   }
+  setInterval(() => { const t = Date.now(); for (const [room, m] of roomLeft) { for (const [fb, at] of m) if (t - at > 3600000) m.delete(fb); if (!m.size) roomLeft.delete(room); } }, 60000).unref();
   // in-memory only: browser id (aevum.vid from /mp/beat) seen for an account, used only to detect opponents on the same
   // device during a match (never persisted, swept after 10 min)
   const VID_RE = /^[A-Za-z0-9_-]{4,64}$/;
@@ -546,12 +559,15 @@
       reports: g.reports,
       ips: g.ips,
       vids: g.vids,
-      inRoom: roomFbs(g.room),
+      inRoom: rankPresent(g.room, t),
       waited,
     }).then((resRank) => {
       if (resRank && resRank.final === false) {
         g.rankPending = true;
         if (g.rankPromise === p) g.rankPromise = null;
+        // a player who left only a moment ago may become a leaver: look again once he stayed away long enough
+        const m = roomLeft.get(g.room);
+        if (m) for (const fb of g.holders.keys()) { const at = m.get(fb); if (at != null) rankRoomLeft(g.room, at + RANK_LEAVE_MS + 50 - Date.now()); }
         return resRank;
       }
       g.rankPending = false;
@@ -569,13 +585,10 @@
     return p;
   }
   // an account left a room: a match of that room whose rank waits on a missing player is settled again
-  const rankRetry = new Set();   // groups with a re-settle timer
   function rankRoomLeft(room, delay = 0) {
     const g = ID.groupByRoom(room);
-    if (!g || !g.rankPending || g.rankPromise || rankRetry.has(g)) return;
-    rankRetry.add(g);
+    if (!g || !g.rankPending || g.rankPromise) return;
     setTimeout(() => {
-      rankRetry.delete(g);
       if (!g.rankPending || g.rankPromise) return;
       const t = Date.now();
       const st = ID.groupReady(g, t);
