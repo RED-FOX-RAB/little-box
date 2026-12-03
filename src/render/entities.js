@@ -2860,7 +2860,7 @@ export class EntityView {
       this._syncRoot(v);
       const freeze = !!((built || U.fishInst || (e.kind === 'building' && e.done && !v.cons && v.pop <= 0 && !batchOn)) && !(v.ring && v.ring.visible) && !(U.spin && U.spin.visible) && !U.live && !(v.repRig && v.repRig.visible));
       if (v.root.matrixWorldAutoUpdate === freeze) {
-        if (freeze && v.inScene) v.root.updateMatrixWorld(true);
+        if (freeze) v.root.updateMatrixWorld(true);
         v.root.matrixWorldAutoUpdate = !freeze;
       }
       if (e.kind === 'building') {

@@ -1409,7 +1409,10 @@ export class Renderer {
     }
     if (!this.game.resourceNear) return null;
     const r = this.game.resourceNear(p.x, p.z, 1.4);
-    if (r && r.type === 'tree' && !r.dead && this._fogAt(r.x, r.z) > 0) return r.id;
+    if (r && !r.dead && this._fogAt(r.x, r.z) > 0) {
+      if (r.type === 'tree') return r.id;
+      if (r.type !== 'fish' && (r.x - p.x) * (r.x - p.x) + (r.z - p.z) * (r.z - p.z) <= 1.2 * 1.2) return r.id;
+    }
     return null;
   }
 
