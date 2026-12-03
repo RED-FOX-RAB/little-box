@@ -240,7 +240,7 @@ export function menu3Main(ui, note) {
     const tip = h('div', 'm3-tip m3-frame');
     const tipBody = htmlEl('button', 'm3-tip-body',
       `<span class="m3-tip-ico" aria-hidden="true">${SVG_BULB}</span>` +
-      `<span class="m3-tip-txt">${tr('<b>İpucu:</b> Önerin mi var? <b>Buraya tıkla ve yaz</b>, ya da oyunda <kbd>Enter</kbd> ile sohbeti açıp <b class="cmention">@claude</b> yaz; doğrudan geliştiriciye gider.')}</span>`);
+      `<span class="m3-tip-txt">${tr('<b>Önerin mi var?</b> <b>Buraya tıkla ve yaz</b> ya da sohbete <b class="cmention">@claude</b> ile yaz. Her gece 03.00 civarında tüm öneri ve hata bildirimleri toplanıp değerlendirilir, birkaç saat içinde oyuna eklenir.')}</span>`);
     tipBody.type = 'button';
     tipBody.onclick = click(() => ui._fbBox());
     const tipX = htmlEl('button', 'm3-tip-x', '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>');

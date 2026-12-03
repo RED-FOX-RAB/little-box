@@ -512,5 +512,6 @@ export default {
   "Son kayıttan": "From last save",
   "Kayıt yok": "No saves",
   "<b>İpucu:</b> Önerin mi var? <b>Buraya tıkla ve yaz</b>, ya da oyunda <kbd>Enter</kbd> ile sohbeti açıp <b class=\"cmention\">@claude</b> yaz; doğrudan geliştiriciye gider.": "<b>Tip:</b> Have an idea? <b>Click here and write</b>, or in game open chat with <kbd>Enter</kbd> and write <b class=\"cmention\">@claude</b>; it goes straight to the developer.",
+  "<b>Önerin mi var?</b> <b>Buraya tıkla ve yaz</b> ya da sohbete <b class=\"cmention\">@claude</b> ile yaz. Her gece 03.00 civarında tüm öneri ve hata bildirimleri toplanıp değerlendirilir, birkaç saat içinde oyuna eklenir.": "<b>Got an idea?</b> <b>Click here and write it</b> or write it in chat with <b class=\"cmention\">@claude</b>. Every night around 3 AM all suggestions and bug reports are collected and reviewed, and they reach the game within a few hours.",
   "Geliştirmeye katıl": "Contribute on GitHub",
 };
