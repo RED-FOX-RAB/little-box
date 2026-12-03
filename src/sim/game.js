@@ -1754,37 +1754,130 @@ export class Game {
     }
     this._pay(b.owner, d.cost); p.pending.push(techId); b.queue.push({ kind: 'tech', id: techId, t: 0, total: d.time }); return true;
   }
-  // true when the map has buildable coastal water where a dock can stand (cached once per map)
-  hasDockWater() {
-    if (this._hasDockWater !== undefined) return this._hasDockWater;
-    const m = this.map, N = m.size, T = m.tiles, sz = BUILDINGS.dock.size;
-    const minW = Math.max(2, sz - 1), minL = Math.max(3, sz);
+  // permanent terrain reachability mask (0/1 per tile) from player `owner`'s start over land/shallows (tiles !== 4 && !== 5)
+  _landReach(owner) {
+    const m = this.map, N = m.size, T = m.tiles;
+    if (!this._landReachC || this._landReachC.map !== m) this._landReachC = { map: m, by: new Map() };
+    const cached = this._landReachC.by.get(owner);
+    if (cached) return cached;
+    const p = this.players[owner];
+    const reach = new Uint8Array(N * N);
+    let rx0 = N, rx1 = -1, rz0 = N, rz1 = -1;
+    if (!p || p.spectator) { const res = { reach, rx0, rx1, rz0, rz1 }; this._landReachC.by.set(owner, res); return res; }
+    let sx = Math.max(1, Math.min(N - 2, p.startX | 0));
+    let sz = Math.max(1, Math.min(N - 2, p.startZ | 0));
+    if (T[sz * N + sx] === 4 || T[sz * N + sx] === 5) {
+      const anchor = this.buildings.find(b => !b.dead && b.owner === owner) || this.units.find(u => !u.dead && !u.naval && u.owner === owner);
+      if (anchor) { sx = Math.max(1, Math.min(N - 2, anchor.x | 0)); sz = Math.max(1, Math.min(N - 2, anchor.z | 0)); }
+    }
+    const q = new Int32Array(N * N);
+    let qh = 0, qt = 0;
+    const startIdx = sz * N + sx;
+    if (T[startIdx] !== 4 && T[startIdx] !== 5) {
+      reach[startIdx] = 1; q[qt++] = startIdx;
+      rx0 = rx1 = sx; rz0 = rz1 = sz;
+    }
+    while (qh < qt) {
+      const c = q[qh++], cx = c % N, cz = (c / N) | 0;
+      if (cx < rx0) rx0 = cx; if (cx > rx1) rx1 = cx;
+      if (cz < rz0) rz0 = cz; if (cz > rz1) rz1 = cz;
+      if (cx > 1) { const k = c - 1; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+      if (cx < N - 2) { const k = c + 1; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+      if (cz > 1) { const k = c - N; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+      if (cz < N - 2) { const k = c + N; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+    }
+    const res = { reach, rx0, rx1, rz0, rz1 };
+    this._landReachC.by.set(owner, res);
+    return res;
+  }
+  // true when `owner` (or any active player when omitted) can place a dock reachable on land from their start (or already owns one)
+  hasDockWater(owner = null) {
+    const m = this.map, N = m.size, T = m.tiles, B = m.blocked, R = this.resAt, bAt = this._bAt;
+    const blkV = this._blkV || 0, bLen = this.buildings.length, bVer = this._bFogVer || 0;
+    if (!this._hasDockWater) { this._landReachC = null; this._navSailM = null; }
+    if (!this._hasDockWater || this._hasDockWater.map !== m || this._hasDockWater.blkV !== blkV || this._hasDockWater.bLen !== bLen || this._hasDockWater.bVer !== bVer) {
+      this._hasDockWater = { map: m, blkV, bLen, bVer, by: new Map(), ps: null };
+    }
+    const cache = this._hasDockWater;
+    const key = owner == null ? -1 : owner;
+    if (cache.by.has(key)) return cache.by.get(key);
+    if (owner == null) {
+      const active = this.players.filter(p => p && !p.spectator && !p.defeated);
+      if (active.length) {
+        let any = false;
+        for (const p of active) if (this.hasDockWater(p.id)) { any = true; break; }
+        cache.by.set(key, any);
+        return any;
+      }
+    } else {
+      if (this.buildings.some(b => !b.dead && b.owner === owner && b.type === 'dock')) { cache.by.set(key, true); return true; }
+      const p = this.players[owner];
+      if (!p || p.spectator) { cache.by.set(key, false); return false; }
+    }
+    const sz = BUILDINGS.dock.size;
+    const minW = Math.max(2, sz - 1), minL = Math.max(3, sz), maxW = sz * sz - minL;
     const sail = this._navSailMask();
-    let found = false;
-    outer: for (let tz = 1; tz <= N - 1 - sz; tz += 2) {
-      for (let tx = 1; tx <= N - 1 - sz; tx += 2) {
-        let w = 0, l = 0, bad = false;
-        for (let j = 0; j < sz && !bad; j++) for (let i = 0; i < sz; i++) {
-          const t = T[(tz + j) * N + tx + i];
-          if (t === 5) { bad = true; break; }
-          if (t === 3 || t === 4) w++; else l++;
+    let ps = cache.ps;
+    if (!ps) {
+      let sx0 = N, sx1 = -1, sz0 = N, sz1 = -1;
+      const W = N + 1;
+      const wSum = new Int32Array(W * W), oSum = new Int32Array(W * W);
+      for (let z = 0; z < N; z++) {
+        const row = z * N, pRow = (z + 1) * W, prevRow = z * W;
+        let rw = 0, ro = 0;
+        for (let x = 0; x < N; x++) {
+          const i = row + x;
+          if (sail[i]) { if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (z < sz0) sz0 = z; if (z > sz1) sz1 = z; }
+          const t = T[i];
+          if (t === 3 || t === 4) rw++;
+          if (t === 5 || B[i] !== 0 || (bAt && bAt[i]) || R[i]) ro++;
+          wSum[pRow + x + 1] = wSum[prevRow + x + 1] + rw;
+          oSum[pRow + x + 1] = oSum[prevRow + x + 1] + ro;
         }
-        if (bad || w < minW || l < minL) continue;
-        for (let j = -2; j <= sz + 1; j++) for (let i = -2; i <= sz + 1; i++) {
-          if (i >= 0 && i < sz && j >= 0 && j < sz) continue;
-          const nx = tx + i, nz = tz + j;
-          if (nx >= 0 && nz >= 0 && nx < N && nz < N && sail[nz * N + nx]) { found = true; break outer; }
+      }
+      ps = cache.ps = { sx0, sx1, sz0, sz1, wSum, oSum, W };
+    }
+    if (ps.sx0 > ps.sx1) { cache.by.set(key, false); return false; }
+    let txMin = Math.max(1, ps.sx0 - sz - 1), txMax = Math.min(N - 1 - sz, ps.sx1 + 2);
+    let tzMin = Math.max(1, ps.sz0 - sz - 1), tzMax = Math.min(N - 1 - sz, ps.sz1 + 2);
+    let reach = null;
+    if (owner != null) {
+      const lr = this._landReach(owner);
+      if (lr.rx0 > lr.rx1) { cache.by.set(key, false); return false; }
+      reach = lr.reach;
+      txMin = Math.max(txMin, lr.rx0 - sz); txMax = Math.min(txMax, lr.rx1 + 1);
+      tzMin = Math.max(tzMin, lr.rz0 - sz); tzMax = Math.min(tzMax, lr.rz1 + 1);
+    }
+    let found = false;
+    const { wSum, oSum, W } = ps;
+    outer: for (let tz = tzMin; tz <= tzMax; tz++) {
+      const r0 = tz * W, r1 = (tz + sz) * W;
+      for (let tx = txMin; tx <= txMax; tx++) {
+        const obs = oSum[r1 + tx + sz] - oSum[r0 + tx + sz] - oSum[r1 + tx] + oSum[r0 + tx];
+        if (obs !== 0) continue;
+        const w = wSum[r1 + tx + sz] - wSum[r0 + tx + sz] - wSum[r1 + tx] + wSum[r0 + tx];
+        if (w < minW || w > maxW) continue;
+        if (!this.canPlace('dock', tx, tz, owner)) continue;
+        if (!reach) { found = true; break outer; }
+        for (let j = -1; j <= sz; j++) {
+          const z = tz + j; if (z < 1 || z >= N - 1) continue;
+          const zOff = z * N;
+          for (let i = -1; i <= sz; i++) {
+            const x = tx + i; if (x < 1 || x >= N - 1) continue;
+            const k = zOff + x;
+            if (reach[k] && T[k] !== 3 && T[k] !== 4) { found = true; break outer; }
+          }
         }
       }
     }
-    this._hasDockWater = found;
+    cache.by.set(key, found);
     return found;
   }
   // the named buildings the next age still needs (finished ones count)
   ageMissingTypes(owner) {
     const p = this.players[owner], a = p && AGES[p.age + 1]; if (!a || !a.reqTypes) return [];
     return a.reqTypes.filter(t => {
-      if (t === 'dock' && !this.hasDockWater()) return false;
+      if (t === 'dock' && !this.hasDockWater(owner)) return false;
       return !this.buildings.some(b => b.owner === owner && b.type === t && b.done && !b.dead);
     });
   }
@@ -1803,7 +1896,7 @@ export class Game {
     let avail = 0;
     for (const [id, b] of Object.entries(BUILDINGS)) {
       if (excl[id] || b.legacy || (b.age | 0) > (p.age | 0)) continue;
-      if (id === 'dock' && !this.hasDockWater()) continue;
+      if (id === 'dock' && !this.hasDockWater(owner)) continue;
       avail++;
     }
     const reqB = Math.min(a.reqBuildings, avail);

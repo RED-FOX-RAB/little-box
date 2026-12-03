@@ -388,7 +388,7 @@ export class UI {
       if (b.done && !b.dead && !excl[b.type]) owned.add(b.type);
     }
     const req = new Set(na.reqTypes || []);
-    const hasWater = safe(() => this.game.hasDockWater(), true);
+    const hasWater = safe(() => this.game.hasDockWater(p.id), true);
     const items = [];
     for (const [id, b] of Object.entries(BUILDINGS)) {
       if (excl[id] || (b.legacy && !owned.has(id))) continue;
@@ -397,9 +397,9 @@ export class UI {
       items.push({ id, name: tr(b.name), has: owned.has(id), req: req.has(id) });
     }
     items.sort((a, b) => (b.has - a.has) || (b.req - a.req) || a.name.localeCompare(b.name, loc()));
-    const n = owned.size, need = na.reqBuildings | 0;
+    const n = owned.size, need = Math.min(na.reqBuildings | 0, items.length);
     const rows = items.map((it) => `<span class="${it.has ? 'ok' : 'no'}${it.req ? ' req' : ''}">${it.has ? '✓' : '✕'} ${esc(it.name)}${it.req ? ' *' : ''}</span>`).join('');
-    const note = req.size ? `<div class="tbld-f">${esc(tr('* Bu çağ için zorunlu bina'))}</div>` : '';
+    const note = items.some(it => it.req) ? `<div class="tbld-f">${esc(tr('* Bu çağ için zorunlu bina'))}</div>` : '';
     return `<div class="tbld"><div class="tbld-h">${esc(tr('Sayılan binalar'))} (<b class="${n >= need ? 'ok' : 'no'}">${n}/${need}</b>)</div><div class="tbld-g">${rows}</div>${note}</div>`;
   }
   _showTip(node, s) {
