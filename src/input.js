@@ -121,7 +121,7 @@ export class Input {
 
   // ---------- placement ----------
   startPlacement(type) {
-    if (!this.active || !BUILDINGS[type]) return;
+    if (!this.active || !BUILDINGS[type] || BUILDINGS[type].legacy) return;
     this.movingId = null;
     this.placing = type; this.wallStart = null; this.placeDown = false; this.shiftPlaced = false;
     this.placeRot = this.canTurn(type) ? (this.placeRot | 0) & 3 : 0;   // (the last turn is kept for the next building)
@@ -161,9 +161,9 @@ export class Input {
     this.setLineLabel(null);
   }
   // wall-like tools: drag a line of 1-tile segments
-  isLineTool(type) { return type === 'wall' || type === 'gate' || type === 'rail'; }
+  isLineTool(type) { return type === 'wall' || type === 'gate'; }
   // drag-line tools (start tile -> end tile); gate stays a single-click 1-tile tool
-  isDragLine(type) { return type === 'wall' || type === 'rail'; }
+  isDragLine(type) { return type === 'wall'; }
   // 4-connected tile line (corner tile inserted on diagonal steps, so the wall stays closed)
   lineTiles(x0, z0, x1, z1) {
     const out = [[x0, z0]], dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0), sx = x1 > x0 ? 1 : -1, sz = z1 > z0 ? 1 : -1;

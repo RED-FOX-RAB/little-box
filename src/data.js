@@ -53,7 +53,7 @@ export const UNITS = {
   galleon: Object.assign(U('galleon', 'Kalyon', 'ship', 3, { wood: 220, gold: 120 }, 40, 320, 22, 3, 2.5, 12, 4, 13, 3, { ship: 1.6, building: 1.8 }, 'cannonball', '🚢', 'Toplu savaş gemisi. Gemilere ve kıyı binalarına karşı çok güçlü.'), { naval: true }),
   ironclad: Object.assign(U('ironclad', 'Zırhlı', 'ship', 4, { wood: 200, gold: 220, stone: 80 }, 45, 520, 34, 6, 2.6, 13, 4, 14, 3, { ship: 1.6, building: 2 }, 'cannonball', '⚓', 'Zırh kaplı buharlı savaş gemisi. Denizlerin hâkimi.'), { naval: true }),
   // railway train: spawned by the sim for each connected station pair, not trainable / not commandable
-  train: U('train', 'Tren', 'train', 4, {}, 0, 600, 0, 6, 4.5, 0, 1, 6, 0, {}, null, '🚂', 'İki bağlı istasyon arasında gidip gelir; her varışta altın kazandırır.'),
+  train: U('train', 'Tren', 'train', 4, {}, 0, 600, 0, 6, 4.5, 0, 1, 6, 0, {}, null, '🚂', 'Eski kayıtlardan kalan birim.'),
 };
 // (owner 2026-11-25: "askerlerin hızı çok yavaş") soldiers walk faster; villagers, carts and trains unchanged.
 // (owner 2026-11-25, naval rework) every ship (warships, fishing boats, transports, trade ships) sails 1.8x faster.
@@ -79,7 +79,7 @@ export const BUILDINGS = {
   university: B('university', 'Üniversite', 2, { wood: 200, gold: 100, stone: 100 }, 40, 1300, 3, 0, [], ['masonry', 'architecture', 'concrete', 'arrowslits', 'shrapnel', 'guardtower', 'fortify', 'bastion', 'ballistics'], null, 0, 0, 6, '🎓', 'Savunma ve mühendislik araştırmaları.'),
   castle: B('castle', 'Kale', 2, { stone: 600, gold: 200 }, 120, 4000, 4, 10, [], ['garrisonart', 'casemate'], null, 12, 9, 11, '🏰', 'Güçlü savunma yapısı: her 2 saniyede 3 hedefe birden ok yağdırır, saldırısı her çağda artar. En az kuleler kadar uzağa vurur.'),
   siege: B('siege', 'Kuşatma Atölyesi', 2, { wood: 200, stone: 100 }, 40, 1200, 3, 0, ['ram', 'catapult', 'cannon'], ['siegecraft', 'guncarriage', 'steelcarriage'], null, 0, 0, 6, '🛠️', 'Kuşatma silahları üretir.'),
-  factory: B('factory', 'Fabrika', 4, { wood: 300, stone: 200, gold: 200 }, 60, 2200, 4, 0, ['artillery', 'cannon'], ['assembly', 'steam', 'rifling', 'explosives', 'steelrails'], null, 0, 0, 7, '🏭', 'Sanayi çağı silahları üretir.'),
+  factory: B('factory', 'Fabrika', 4, { wood: 300, stone: 200, gold: 200 }, 60, 2200, 4, 0, ['artillery', 'cannon'], ['assembly', 'steam', 'rifling', 'explosives'], null, 0, 0, 7, '🏭', 'Sanayi çağı silahları üretir.'),
   mill: B('mill', 'Değirmen', 0, { wood: 100 }, 25, 800, 3, 0, [], [], ['food'], 0, 0, 5, '🌬️', 'Yiyecek teslim noktası (eski kayıtlar).'),
   lumbercamp: B('lumbercamp', 'Oduncu Kampı', 0, { wood: 70 }, 18, 600, 2, 0, [], ['axe', 'saw', 'twomansaw', 'steamsaw'], ['wood'], 0, 0, 5, '🪵', 'Odun teslim noktası. Odunculuk geliştirmeleri.'),
   minecamp: B('minecamp', 'Maden Ocağı', 0, { wood: 70 }, 18, 600, 2, 0, [], ['pickaxe', 'shaft', 'blasting', 'steampump'], ['stone', 'gold'], 0, 0, 5, '⛏️', 'Taş ve altın teslim noktası. Madencilik geliştirmeleri.'),
@@ -88,8 +88,8 @@ export const BUILDINGS = {
   dock: B('dock', 'İskele', 0, { wood: 150 }, 35, 1200, 3, 0, ['fishboat', 'transport', 'galley', 'galleon', 'ironclad'], ['nets', 'trawl', 'shipwright', 'gunnery', 'careening', 'copper', 'turret'], null, 0, 0, 6, '⚓', 'Kıyıya kurulur (7x7 alanda en az 6 su, 7 kara karesi; ağaç, taş veya balık olmamalı). Gemi üretir, balıkçı teknelerinin teslim noktası.'),
   bank: B('bank', 'Banka', 3, { wood: 200, stone: 200, gold: 150 }, 50, 1400, 3, 0, [], ['banking', 'guilds', 'centralbank'], null, 0, 0, 6, '🏦', 'Her banka 3 saniyede +1 altın kazandırır (en fazla 3 banka sayılır). Finans araştırmaları.'),
   pasture: B('pasture', 'Ağıl', 0, { wood: 130 }, 25, 500, 3, 0, [], ['breeding', 'clover', 'winterfold', 'fodder', 'dairy'], null, 0, 0, 3, '🐑', 'Koyun ağılı: koyunlar otlayıp yavaşça 8\'e çoğalır ve kimse çalışmasa da az ama düzenli yiyecek verir. En fazla 6 köylü içeride çalışıp çok daha fazlasını toplar.'),
-  station: B('station', 'İstasyon', 4, { wood: 250, stone: 150, gold: 100 }, 45, 1600, 3, 0, [], [], null, 0, 0, 6, '🚉', 'İki istasyonu ray hattıyla bağla: aralarında bir tren gidip gelir ve her varışta altın getirir.'),
-  rail: B('rail', 'Ray', 4, { wood: 8, stone: 4 }, 4, 250, 1, 0, [], [], null, 0, 0, 1, '🛤️', 'Basılı tutup sürükleyerek ray hattı çiz. Birlikler rayın üstünden geçebilir.'),
+  station: B('station', 'İstasyon', 4, { wood: 250, stone: 150, gold: 100 }, 45, 1600, 3, 0, [], [], null, 0, 0, 6, '🚉', 'Eski kayıtlardan kalan yapı.'),
+  rail: B('rail', 'Ray', 4, { wood: 8, stone: 4 }, 4, 250, 1, 0, [], [], null, 0, 0, 1, '🛤️', 'Eski kayıtlardan kalan yapı.'),
 };
 // The pasture went 4 -> 6 on 2026-11-17 (owner: "it looks far too small next to everything").
 // Buildings in real proportion to the people (owner decision 2026-11-13): footprints grow ~1.7x, the models
@@ -109,6 +109,10 @@ BUILDINGS.mill.legacy = true;
 // (owner 2026-11-20) the trade cart is out for now: trading with your own town center had no sense to it and
 // endless carts were endless gold. Kept only so old saves load; the market trains none and its Kervan research is gone.
 UNITS.tradecart.legacy = true;
+// (owner 2026-12-03) railway (stations, rails, trains) removed from play for now: kept as legacy so old saves load.
+BUILDINGS.station.legacy = true;
+BUILDINGS.rail.legacy = true;
+UNITS.train.legacy = true;
 // the farm (2026-11-13): one 12x12 piece = 3x3 cells of 4 tiles, a granary in the middle and 8 plots around it,
 // one farmer per plot. Its model is drawn at its real size (not scaled).
 export const FARM_SLOTS = 8;
@@ -232,3 +236,4 @@ Object.assign(TECHS, {
 });
 for (const t of Object.values(TECHS)) if (t.upgrade) UNITS[t.upgrade.from].upgradedBy = t.id;
 TECHS.caravan.legacy = true;   // (owner 2026-11-20: no trade carts for now, see UNITS.tradecart.legacy)
+TECHS.steelrails.legacy = true;   // (owner 2026-12-03: railway out of play for now, see BUILDINGS.station.legacy)

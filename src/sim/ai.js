@@ -19,7 +19,7 @@ const DIFF = {
     raidFrom: 22, pushFrom: 32, raidGap: 420, raidSize: 2, firstPush: 5, pushBase: 6, pushGrow: 2, pushGap: 420,
     attackAge: 1, capArmy: true, vilFocus: false, pushAll: false,
     counter: 0.25, moves: 1, builds: 1, prodQ: 1, tcQ: 1, prod: [1, 1, 2, 3, 3], tc2Age: 9, carts: 2,
-    towers: [0, 1, 1, 1, 2], castle: false, techPar: 1, rescout: 330, idleChance: 0.35, floatMul: 2.2, slack: 0, banks: 1, rails: 1,
+    towers: [0, 1, 1, 1, 2], castle: false, techPar: 1, rescout: 330, idleChance: 0.35, floatMul: 2.2, slack: 0, banks: 1, rails: 0,
     elastic: 0.4, tradeMul: 1.8, armyCap: [4, 12, 22, 32, 42], prodMax: [1, 2, 2, 4, 5], prodQmax: 2, towersX: 1,
     tcs: [1, 1, 2, 2, 2], fwd: 0.2, wallFrom: 18, wallSides: 1, wallTowers: 0, wallRmax: 20, wallChunk: 12, wallKeep: 120, wallBuilders: 1, wallGates2: false,
   },
@@ -29,7 +29,7 @@ const DIFF = {
     ageVill: [12, 21, 28, 34], ageDelay: [80, 95, 110, 140], barracksAt: 12,
     raidFrom: 14, pushFrom: 24, raidGap: 270, raidSize: 2, firstPush: 6, pushBase: 8, pushGrow: 3, pushGap: 270,
     counter: 0.45, moves: 2, builds: 2, prodQ: 1, tcQ: 1, prod: [1, 3, 4, 6, 7], tc2Age: 2, carts: 4,
-    towers: [0, 1, 1, 2, 3], castle: true, techPar: 2, rescout: 240, idleChance: 0.15, floatMul: 1.7, slack: 2, banks: 2, rails: 1,
+    towers: [0, 1, 1, 2, 3], castle: true, techPar: 2, rescout: 240, idleChance: 0.15, floatMul: 1.7, slack: 2, banks: 2, rails: 0,
     elastic: 0.8, tradeMul: 1.3, armyCap: [6, 20, 38, 56, 74], prodMax: [1, 4, 6, 9, 12], prodQmax: 3, towersX: 1,
     tcs: [1, 2, 3, 3, 3], fwd: 0.35, wallFrom: 14, wallSides: 4, wallTowers: 1, wallRmax: 24, wallChunk: 16, wallKeep: 60, wallBuilders: 1, wallGates2: true,
   },
@@ -38,7 +38,7 @@ const DIFF = {
     ageVill: [10, 18, 24, 30], ageDelay: [0, 0, 0, 0], barracksAt: 12,
     raidFrom: 7, pushFrom: 12, raidGap: 130, raidSize: 4, firstPush: 8, pushBase: 12, pushGrow: 5, pushGap: 120,
     counter: 1, moves: 3, builds: 3, prodQ: 2, tcQ: 2, prod: [1, 4, 6, 9, 11], tc2Age: 1, carts: 7,
-    towers: [0, 1, 2, 4, 5], castle: true, techPar: 3, rescout: 180, idleChance: 0, floatMul: 1.5, slack: 3, banks: 3, rails: 2,
+    towers: [0, 1, 2, 4, 5], castle: true, techPar: 3, rescout: 180, idleChance: 0, floatMul: 1.5, slack: 3, banks: 3, rails: 0,
     elastic: 1, tradeMul: 1.1, armyCap: [12, 34, 62, 100, 140], prodMax: [1, 5, 8, 12, 16], prodQmax: 4, towersX: 2,
     tcs: [1, 2, 3, 4, 4], fwd: 0.55, wallFrom: 12, wallSides: 4, wallTowers: 2, wallRmax: 26, wallChunk: 16, wallKeep: 40, wallBuilders: 1, wallGates2: true,
   },
@@ -58,7 +58,7 @@ const ROLE_W = [
 ];
 const MIL_B = ['barracks', 'archery', 'stable', 'siege', 'factory'];
 const SPREAD_B = MIL_B.concat(['blacksmith', 'temple', 'university', 'academy', 'bank', 'storage']);
-const ECO_TECHS = ['basket', 'axe', 'plow', 'wheelbarrow', 'pickaxe', 'crop', 'loom', 'breeding', 'caravan', 'saw', 'shaft', 'irrigation', 'handcart', 'banking', 'steam', 'guilds', 'nets', 'assembly', 'steelrails', 'coinage',
+const ECO_TECHS = ['basket', 'axe', 'plow', 'wheelbarrow', 'pickaxe', 'crop', 'loom', 'breeding', 'caravan', 'saw', 'shaft', 'irrigation', 'handcart', 'banking', 'steam', 'guilds', 'nets', 'assembly', 'coinage',
   // (2026-11-20) the pasture's own line and the later-age eco steps; town-center ones go through _tcTech
   'clover', 'winterfold', 'trawl', 'fertilizer', 'twomansaw', 'blasting', 'weighbridge', 'fodder',
   'thresher', 'steamsaw', 'steampump', 'freightwagon', 'centralbank', 'dairy', 'copper', 'turret'];
@@ -1726,6 +1726,7 @@ export class AIController {
 
   // ---------- railway (age 4): two stations 14-20 tiles apart + a rail line between them ----------
   _railAI(c) {
+    if (!this.d.rails) return;
     const { g, me, blds, vills } = c;
     if (me.age < 4 || vills.length < 10 || !BUILDINGS.station || !this.unlocked('building', 'station')) return;
     if (g.time - (this.railT || 0) < 8) return; this.railT = g.time;

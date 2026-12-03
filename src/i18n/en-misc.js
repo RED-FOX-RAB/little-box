@@ -694,4 +694,8 @@ export default {
   'Maç Bitti': 'Match Over',
   'Maç sona erdi.': 'The match has ended.',
   'Sonuç Ekranı': 'Result Screen',
+
+  // legacy railway descriptions
+  'Eski kayıtlardan kalan yapı.': 'Structure from an older save.',
+  'Eski kayıtlardan kalan birim.': 'Unit from an older save.',
 };
