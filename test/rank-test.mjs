@@ -172,6 +172,38 @@ const DAY = 86400000;
   ok(x.rated && x.changes.get('G').oldR === 1500 && Number(docs.get('ranks/G').r.integerValue) > 1500 && docs.get('ranks/G').n.integerValue === '41', 'read error: settled again once the store answers, from the real ratings');
 }
 
+// ---------- owner reset: a failed delete is reported, a save in flight never brings the doc back ----------
+{
+  const clock = Date.UTC(2026, 11, 3, 9);
+  const docs = new Map();
+  let slow = null, failRemove = false;
+  const store = {
+    async query() { return []; },
+    async doc() { return null; },
+    async patch(p, fields) { if (slow) await slow; docs.set(p, Object.assign({}, docs.get(p) || {}, fields)); },
+    async remove(p) { if (failRemove) throw new Error('delete failed'); docs.delete(p); },
+  };
+  const R = createRanks({ store, now: () => clock });
+  await R.load();
+  const m = (t) => ({ t0: t - 10 * 60000, t, hasAi: false, conflict: false, holders: new Map([['K', 't0'], ['L', 't1']]), holderInfo: new Map([['K', { name: 'Kaan', cr: clock - 10 * DAY }], ['L', { name: 'Lale', cr: clock - 10 * DAY }]]), reports: new Map([['K', { result: 'won', t }], ['L', { result: 'lost', t }]]), ips: new Map(), vids: new Map(), inRoom: new Set(['K', 'L']), waited: false });
+  await R.settleMatch(m(clock));
+  ok(docs.has('ranks/K'), 'reset: the doc exists');
+  failRemove = true;
+  let threw = false;
+  try { await R.reset('K'); } catch { threw = true; }
+  ok(threw && docs.has('ranks/K'), 'reset: a failed delete throws (not a silent ok)');
+  failRemove = false;
+  // a save that is still on its way when the owner resets: the delete waits for it, the doc stays gone
+  let release; slow = new Promise((r) => { release = r; });
+  const settling = R.settleMatch(m(clock + 1000));
+  await new Promise((r) => setTimeout(r, 20));
+  const resetting = R.reset('L');
+  await new Promise((r) => setTimeout(r, 20));
+  release(); slow = null;
+  await settling; await resetting;
+  ok(!docs.has('ranks/L') && R.summary('L').mp === 0, 'reset: a save in flight does not bring the reset doc back');
+}
+
 // ---------- match groups (srv/identity.mjs): a ranked match's players come from the host's start, not from requests ----------
 {
   let clock = Date.UTC(2026, 11, 3, 9);

@@ -245,17 +245,30 @@ export function createRanks({
     }
   }
 
-  async function save(fb) {
-    if (!store || typeof store.patch !== 'function') return true;
-    const rec = players.get(fb);
-    if (!rec) return false;
-    try {
-      await store.patch(RANKS_COL + '/' + fb, encodeRankFields(rec));
-      return true;
-    } catch (e) {
-      log('ranks save', e);
-      return false;
-    }
+  // the writes of one account run one after another (a save never lands after a reset's delete, see reset). A save
+  // writes the record as it is when its turn comes; a record that is gone by then (reset) is not written.
+  const writing = new Map();   // fb -> promise of the account's last queued write (never rejects)
+  function queueWrite(fb, fn) {
+    const p = (writing.get(fb) || Promise.resolve()).then(fn);
+    const tail = p.then(() => {}, () => {});
+    writing.set(fb, tail);
+    tail.then(() => { if (writing.get(fb) === tail) writing.delete(fb); });
+    return p;
+  }
+  function save(fb) {
+    if (!store || typeof store.patch !== 'function') return Promise.resolve(true);
+    if (!players.get(fb)) return Promise.resolve(false);
+    return queueWrite(fb, async () => {
+      const rec = players.get(fb);
+      if (!rec) return false;
+      try {
+        await store.patch(RANKS_COL + '/' + fb, encodeRankFields(rec));
+        return true;
+      } catch (e) {
+        log('ranks save', e);
+        return false;
+      }
+    });
   }
 
   function summaryOfRec(rec, crInput, t) {
@@ -560,12 +573,14 @@ export function createRanks({
     return null;
   }
 
+  // the owner's reset: the delete waits for the account's writes in flight (none lands after it); a failed delete
+  // throws to the caller (the admin route answers with an error instead of 'reset')
   async function reset(fb) {
     if (!FB_RE.test(String(fb || ''))) return false;
     players.delete(fb);
     topCache = null;
     if (store && typeof store.remove === 'function') {
-      try { await store.remove(RANKS_COL + '/' + fb); } catch (e) { log('ranks reset', e); }
+      await queueWrite(fb, () => store.remove(RANKS_COL + '/' + fb)).catch((e) => { log('ranks reset', e); throw e; });
     }
     return true;
   }
