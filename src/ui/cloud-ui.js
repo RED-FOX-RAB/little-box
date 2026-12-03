@@ -2,7 +2,7 @@
 // account card of the main menu, avatars, the account part of the Profil screen, save badges and the delete-save
 // question. All user-controlled text (e-mail, names, server messages) goes in via textContent only; avatar markup
 // is constant SVG from src/avatars.js.
-import { avatarById, avatarOf, AVATARS } from '../avatars.js';
+import { avatarById, avatarOf, defaultAvatar, isPhotoAvatar, AVATARS } from '../avatars.js';
 import { TP_RULES } from '../cloud/sync.js';
 import { levelOf } from '../rank.js';
 import { ask } from './ask.js';
@@ -19,11 +19,28 @@ const G_SVG = '<svg class="gbtn-g" viewBox="0 0 48 48" width="18" height="18" ar
   '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
 // ---------- avatars ----------
-// a round avatar (id from the profile; unknown / missing -> the automatic one of uid)
+let photoRelayBase = '';
+export function setPhotoRelayBase(base) { photoRelayBase = String(base || '').replace(/\/+$/, ''); }
+// a round avatar (id from the profile; photo 'ph-...' -> <img>, unknown / missing -> the automatic one of uid)
 export function avatarEl(id, uid, cls = '') {
-  const a = avatarById(avatarOf(id, uid));
   const s = h('span', 'av' + (cls ? ' ' + cls : ''));
-  if (a) { s.innerHTML = a.svg; s.title = tr(a.name); }
+  const renderPreset = (presetId) => {
+    const a = avatarById(presetId);
+    s.textContent = '';
+    if (a) { s.innerHTML = a.svg; s.title = tr(a.name); }
+  };
+  if (isPhotoAvatar(id)) {
+    const img = document.createElement('img');
+    img.className = 'av-photo';
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.src = photoRelayBase + '/mp/photo/' + id.slice(3);
+    img.onerror = () => renderPreset(defaultAvatar(uid));
+    s.append(img);
+    return s;
+  }
+  renderPreset(avatarOf(id, uid));
   return s;
 }
 // a grid of all avatars; onPick(id). current: the selected one

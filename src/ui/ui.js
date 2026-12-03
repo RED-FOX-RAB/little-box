@@ -61,7 +61,6 @@ const BUILD_CATS = {
   eco: { name: tr('Ekonomi'), icon: CAT_ICONS.eco, desc: tr('Ekonomi binaları: tarla, depo, pazar...'), list: ['towncenter', 'farm', 'lumbercamp', 'minecamp', 'storage', 'market', 'temple', 'university', 'bank', 'factory', 'dock', 'pasture'] },
   mil: { name: tr('Askeri'), icon: CAT_ICONS.mil, desc: tr('Askeri binalar: kışla, okçuluk, ahır...'), list: ['barracks', 'archery', 'stable', 'blacksmith', 'siege', 'castle', 'academy'] },
   def: { name: tr('Savunma'), icon: CAT_ICONS.def, desc: tr('Savunma yapıları: kule ve sur (kapı: bitmiş suru seç → Kapı Aç).'), list: ['tower', 'wall'] },
-  tra: { name: tr('Ulaşım'), icon: CAT_ICONS.tra, desc: tr('Ulaşım: istasyon ve demir yolu (Sanayi Çağı).'), list: ['station', 'rail'] },
 };
 // (players 2026-11-22: "I can't put a gate in my walls, couldn't find it") the build page's own words for the wall;
 // (owner 2026-11-23) no separate gate card: a gate is opened from a selected wall piece only
@@ -70,7 +69,7 @@ const BUILD_DESC = {
 };
 // Döndür on the building card (no sprite icon for it: Material Design rotate, Apache 2.0)
 const ROT_ICON = '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35A7.96 7.96 0 0 0 12 4z"/></svg>';
-const CAT_TR = { eco: tr('Ekonomi'), mil: tr('Askeri'), def: tr('Savunma'), tra: tr('Ulaşım') };
+const CAT_TR = { eco: tr('Ekonomi'), mil: tr('Askeri'), def: tr('Savunma') };
 const CAT_ICON = CAT_ICONS;
 const TILE_COL = [[79, 125, 58], [91, 74, 46], [201, 183, 122], [74, 163, 199], [31, 95, 150], [119, 115, 108], [47, 90, 44]];
 const MM = 220;
@@ -1088,7 +1087,7 @@ export class UI {
     if (opts && opts.move) {
       this.placeEl.innerHTML = `<span>${b.icon || ico('x-fullscreen')} ${tr('<b>{0}</b> taşı', esc(tr(b.name)))}</span><span class="place-desc" style="color:var(--dim)">${type === 'dock' ? tr('Kıyıya taşı: bir kısmı suda olmalı · Sol tık: taşı') : tr('Sol tık: yeni konuma taşı')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
     } else {
-      this.placeEl.innerHTML = `<span>${b.icon || ico('x-build')} ${tr('<b>{0}</b> yerleştir', esc(tr(b.name)))}</span><span class="tooltip-inline tc" style="display:flex;gap:8px">${this._costHtml(b.cost)}</span><span class="place-desc" style="color:var(--dim)">${type === 'wall' ? tr('Basılı tutup sürükle: sur hattı · Bırak: yerleştir') : type === 'gate' ? tr('Bitmiş bir sur parçasına tıkla: kapı olur') : type === 'rail' ? tr('Basılı tutup sürükle: ray hattı · Bırak: yerleştir') : type === 'dock' ? tr('Kıyıya yerleştir: bir kısmı suda olmalı · Sol tık: yerleştir') : tr('Sol tık: yerleştir · Shift+tık: birden çok, köylüler sırayla yapar')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
+      this.placeEl.innerHTML = `<span>${b.icon || ico('x-build')} ${tr('<b>{0}</b> yerleştir', esc(tr(b.name)))}</span><span class="tooltip-inline tc" style="display:flex;gap:8px">${this._costHtml(b.cost)}</span><span class="place-desc" style="color:var(--dim)">${type === 'wall' ? tr('Basılı tutup sürükle: sur hattı · Bırak: yerleştir') : type === 'gate' ? tr('Bitmiş bir sur parçasına tıkla: kapı olur') : type === 'dock' ? tr('Kıyıya yerleştir: bir kısmı suda olmalı · Sol tık: yerleştir') : tr('Sol tık: yerleştir · Shift+tık: birden çok, köylüler sırayla yapar')}${turn ? tr(' · R: döndür') : ''}${tr(' · Sağ tık / Esc: iptal')}</span><button type="button" class="mbtn small place-cancel">${tr('İptal')}</button>`;
     }
     const cancelBtn = this.placeEl.querySelector('.place-cancel');
     if (cancelBtn) cancelBtn.onclick = (e) => { e.stopPropagation(); this._click(); this.app.input?.cancelPlacement(); };
@@ -1627,12 +1626,6 @@ export class UI {
       const idle = PASTURE_IDLE_RATE * sh * (1 + pm * 0.5) * 60;
       let herd = 0; for (let i = 0; i < n; i++) herd += PASTURE_HERD_C[i] * 0.5 * (sh / 5) * (1 + pm) * 60;
       out.push(`<span>${ico('b-pasture')} ${tr('<b>{0}</b> koyun · <b>{1}/6</b> işçi', sh, n)}${way(k)}</span>`, `<span>${RES_ICON.food} ${tr('<b>~{0}</b>/dk', Math.round(idle + herd))}${n ? tr(' · işçisiz ~{0}/dk', Math.round(idle)) : ''}</span>`);
-    }
-    if (e.type === 'station') {
-      let trn = null;
-      for (let i = 0; i < units.length; i++) { const t = units[i]; if (t.train && !t.dead && (t.train.a === e.id || t.train.b === e.id)) { trn = t; break; } }
-      if (trn) out.push(`<span style="color:var(--good,#9be37a)">${tr('Bağlı: tren çalışıyor (+{0} altın/sefer)', Math.round(25 + (trn.train.path?.length || 0) * 1.2))}</span>`);
-      else out.push(`<span style="color:var(--dim)">${tr('Bağlı değil: başka bir istasyona ray döşe')}</span>`);
     }
     if (e.type === 'dock') {
       let fb = 0;
@@ -2684,7 +2677,7 @@ export class UI {
     const a = AGES[age]; if (!a) return;
     this.ageUpEl?.remove();
     const offered = new Set(); for (const k of Object.keys(BUILD_CATS)) for (const id of BUILD_CATS[k].list) offered.add(id);
-    const pick = (defs, flt) => Object.keys(defs).filter((id) => (defs[id].age ?? 0) === age && (!flt || flt(id))).map((id) => defs[id]);
+    const pick = (defs, flt) => Object.keys(defs).filter((id) => !defs[id].legacy && (defs[id].age ?? 0) === age && (!flt || flt(id))).map((id) => defs[id]);
     const rows = [[tr('Yeni Binalar'), pick(BUILDINGS, (id) => offered.has(id))], [tr('Yeni Birlikler'), pick(UNITS)], [tr('Yeni Teknolojiler'), pick(TECHS)]].filter((r) => r[1].length);
     let body = '';
     if (rows.length) {

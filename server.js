@@ -12,6 +12,7 @@
   // AEVUM_NO_AUTH=1 (local tests only): the relay also accepts peers without a ticket and dev identities.
   const { pathToFileURL } = await import('node:url');
   const IDM = await import(pathToFileURL(path.join(ROOT, 'srv', 'identity.mjs')).href);
+  const AVM = await import(pathToFileURL(path.join(ROOT, 'src', 'avatars.js')).href);
   const NO_AUTH = /^(1|true|yes)$/i.test(process.env.AEVUM_NO_AUTH || '');
   // AEVUM_TEST_ACCOUNTS=1 (local tests only): aevum-test-*@example.com password accounts are accepted as well
   const TEST_ACCOUNTS = /^(1|true|yes)$/i.test(process.env.AEVUM_TEST_ACCOUNTS || '');
@@ -325,6 +326,136 @@
   setInterval(gchatSave, 60000).unref();
   setInterval(() => { const t = Date.now(); for (const [fb, a] of gchatRate) if (!a.length || t - a[a.length - 1] > 60000) gchatRate.delete(fb); }, 5 * 60000).unref();
   const inviteAllRate = new Map();   // fb -> time of the last "invite everyone"
+  // ---- profile photos (/mp/photo): JPEG up to 24 KB, stored in Firestore photos/{id} via SA_STORE (memory-only without SA) ----
+  const PHOTO_ID_RE = /^[a-z0-9]{12}$/;
+  const PHOTO_AV_RE = /^ph-([a-z0-9]{12})$/;
+  const PHOTO_DATA_RE = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
+  const PHOTO_MAX_BYTES = 24 * 1024;
+  const PHOTO_BODY_MAX = 40960;
+  const PHOTO_LRU_MAX = 300;
+  const PHOTO_MISS_TTL = 10 * 60 * 1000, PHOTO_MISS_MAX = 4000;
+  const PHOTO_MISS_RATE_MAX = 30, PHOTO_MISS_RATE_MS = 60 * 1000;
+  const PHOTO_RATE_MAX = 5, PHOTO_RATE_MS = 3600 * 1000;
+  const PHOTO_ALPHA = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const photoCache = new Map();   // id -> { fb, buf, at } (LRU, oldest first)
+  const photoMiss = new Map();    // id -> ms epoch (negative LRU for missing/invalid docs)
+  const photoMissIp = new Map();  // ip -> { tok, t } (per-IP token bucket for cache misses only)
+  const photoByFb = new Map();    // fb -> current id (for deleting the previous photo)
+  const photoPending = new Map(); // fb -> Set<oldId> kept alive until profile switches away from it
+  const photoRate = new Map();    // fb -> [upload timestamps within 1 h]
+  const photoBusy = new Set();    // fb -> upload currently in flight (prevents concurrent race)
+  function newPhotoId() {
+    let s = '';
+    while (s.length < 12) {
+      for (const b of crypto.randomBytes(16)) { if (b < 252) { s += PHOTO_ALPHA[b % 36]; if (s.length === 12) break; } }
+    }
+    return s;
+  }
+  function photoCacheGet(id) {
+    const v = photoCache.get(id);
+    if (!v) return null;
+    photoCache.delete(id); photoCache.set(id, v);
+    return v;
+  }
+  function photoCacheSet(id, v) {
+    photoMiss.delete(id);
+    photoCache.delete(id); photoCache.set(id, v);
+    while (photoCache.size > PHOTO_LRU_MAX) photoCache.delete(photoCache.keys().next().value);
+  }
+  function photoMissHas(id) {
+    const t = photoMiss.get(id);
+    if (t == null) return false;
+    if (Date.now() - t >= PHOTO_MISS_TTL) { photoMiss.delete(id); return false; }
+    photoMiss.delete(id); photoMiss.set(id, t);
+    return true;
+  }
+  function photoMissSet(id) {
+    photoMiss.delete(id); photoMiss.set(id, Date.now());
+    while (photoMiss.size > PHOTO_MISS_MAX) photoMiss.delete(photoMiss.keys().next().value);
+  }
+  function photoMissAllow(ip) {
+    const now = Date.now();
+    let b = photoMissIp.get(ip);
+    if (!b) { b = { tok: PHOTO_MISS_RATE_MAX, t: now }; photoMissIp.set(ip, b); }
+    else {
+      b.tok = Math.min(PHOTO_MISS_RATE_MAX, b.tok + (now - b.t) * (PHOTO_MISS_RATE_MAX / PHOTO_MISS_RATE_MS));
+      b.t = now;
+    }
+    if (b.tok < 1) return false;
+    b.tok -= 1;
+    return true;
+  }
+  function parsePhotoDataUrl(raw) {
+    if (typeof raw !== 'string') return { ok: false, status: 400, error: 'Geçersiz JPEG fotoğrafı.' };
+    const m = PHOTO_DATA_RE.exec(raw);
+    if (!m) return { ok: false, status: 400, error: 'Geçersiz JPEG fotoğrafı.' };
+    const b64 = m[1];
+    if (b64.length < 8 || (b64.length & 3) !== 0) return { ok: false, status: 400, error: 'Geçersiz JPEG fotoğrafı.' };
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.toString('base64') !== b64) return { ok: false, status: 400, error: 'Geçersiz JPEG fotoğrafı.' };
+    if (buf.length > PHOTO_MAX_BYTES) return { ok: false, status: 413, error: 'Fotoğraf çok büyük (en fazla 24 KB).' };
+    if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[buf.length - 2] !== 0xff || buf[buf.length - 1] !== 0xd9) {
+      return { ok: false, status: 400, error: 'Geçersiz JPEG fotoğrafı.' };
+    }
+    return { ok: true, buf, dataUrl: raw };
+  }
+  async function loadPhoto(id) {
+    const hit = photoCacheGet(id);
+    if (hit) return hit;
+    if (photoMissHas(id)) return null;
+    if (!SA_STORE) { photoMissSet(id); return null; }
+    let d;
+    try { d = await SA_STORE.doc('photos/' + id); } catch (e) { logErr('photo read', e); return null; }
+    const f = d && d.fields;
+    const fb = f && f.fb && f.fb.stringValue;
+    const img = f && f.img && f.img.stringValue;
+    const at = Number(f && f.at && f.at.integerValue) || 0;
+    if (!fb || !img) { photoMissSet(id); return null; }
+    const parsed = parsePhotoDataUrl(img.startsWith('data:') ? img : 'data:image/jpeg;base64,' + img);
+    if (!parsed.ok) { photoMissSet(id); return null; }
+    const entry = { fb, buf: parsed.buf, at };
+    photoCacheSet(id, entry);
+    return entry;
+  }
+  async function removePhotoIfOwned(fb, oldId) {
+    if (!PHOTO_ID_RE.test(oldId)) return;
+    const cached = photoCache.get(oldId);
+    if (cached) {
+      if (cached.fb !== fb) return;
+      photoCache.delete(oldId);
+      photoMissSet(oldId);
+      if (SA_STORE) await SA_STORE.remove('photos/' + oldId).catch((e) => logErr('photo remove', e));
+    } else if (SA_STORE && !photoMissHas(oldId)) {
+      try {
+        const d = await SA_STORE.doc('photos/' + oldId);
+        if (!d) { photoMissSet(oldId); }
+        else if (d.fields && d.fields.fb && d.fields.fb.stringValue === fb) {
+          await SA_STORE.remove('photos/' + oldId);
+          photoMissSet(oldId);
+        }
+      } catch (e) { logErr('photo remove', e); }
+    }
+    const pend = photoPending.get(fb);
+    if (pend) { pend.delete(oldId); if (!pend.size) photoPending.delete(fb); }
+    if (photoByFb.get(fb) === oldId) photoByFb.delete(fb);
+  }
+  async function removeOwnPhotos(me, keepId = null) {
+    const cands = new Set();
+    const prev = photoByFb.get(me.fb);
+    if (prev) cands.add(prev);
+    const pend = photoPending.get(me.fb);
+    if (pend) for (const x of pend) cands.add(x);
+    const m = typeof me.av === 'string' ? PHOTO_AV_RE.exec(me.av) : null;
+    if (m) cands.add(m[1]);
+    if (keepId) cands.delete(keepId);
+    for (const oldId of cands) await removePhotoIfOwned(me.fb, oldId);
+  }
+  setInterval(() => {
+    const t = Date.now();
+    for (const [fb, a] of photoRate) { const r = a.filter(x => t - x < PHOTO_RATE_MS); if (r.length) photoRate.set(fb, r); else photoRate.delete(fb); }
+    for (const [id, at] of photoMiss) if (t - at >= PHOTO_MISS_TTL) photoMiss.delete(id);
+    for (const [ip, b] of photoMissIp) if (t - b.t > PHOTO_MISS_RATE_MS * 2) photoMissIp.delete(ip);
+  }, 10 * 60000).unref();
   setInterval(() => {
     const t = Date.now();
     for (const [fb, b] of inboxes) if (!b.waiter && t - b.seen > 10 * 60000) inboxes.delete(fb);
@@ -807,6 +938,109 @@
       STATS.report(30).then(r => reply(res, 200, J, JSON.stringify(r)), e => { logErr('stats', e); reply(res, 500, J, '{"error":"stats"}'); });
       return;
     }
+    // ---- profile photos: POST /mp/photo (upload), DELETE /mp/photo (remove), GET /mp/photo/{id} (public image) ----
+    if (url.pathname === '/mp/photo') {
+      if (req.method === 'POST') {
+        readBody(req, PHOTO_BODY_MAX, async (err, buf) => {
+          if (err === 'big') { reply(res, 413, J, JSON.stringify({ error: 'Fotoğraf çok büyük (en fazla 24 KB).' })); return; }
+          if (err) { reply(res, 400, J, JSON.stringify({ error: 'İstek okunamadı.' })); return; }
+          const me = identOf(req, url);
+          if (!me) { reply(res, 401, J, JSON.stringify({ error: 'Bilet geçersiz.' })); return; }
+          let body; try { body = JSON.parse(buf.toString('utf8') || '{}'); } catch { reply(res, 400, J, JSON.stringify({ error: 'Geçersiz istek.' })); return; }
+          const parsed = parsePhotoDataUrl(body && body.img);
+          if (!parsed.ok) { reply(res, parsed.status, J, JSON.stringify({ error: parsed.error })); return; }
+          if (photoBusy.has(me.fb)) { reply(res, 429, J, JSON.stringify({ error: 'Önceki fotoğraf yüklemesi sürüyor; biraz bekle.' })); return; }
+          const now = Date.now();
+          let arr = photoRate.get(me.fb);
+          if (!arr) photoRate.set(me.fb, arr = []);
+          const live = arr.filter(t => now - t < PHOTO_RATE_MS);
+          if (live.length >= PHOTO_RATE_MAX) {
+            photoRate.set(me.fb, live);
+            reply(res, 429, J, JSON.stringify({ error: 'Saatte en fazla 5 fotoğraf yükleyebilirsin; biraz bekle.' }));
+            return;
+          }
+          live.push(now);
+          photoRate.set(me.fb, live);
+          photoBusy.add(me.fb);
+          try {
+            let id = newPhotoId();
+            while (photoCache.has(id)) id = newPhotoId();
+            if (SA_STORE) {
+              try {
+                await SA_STORE.patch('photos/' + id, { fb: { stringValue: me.fb }, img: { stringValue: parsed.dataUrl }, at: { integerValue: String(now) } });
+              } catch (e) {
+                logErr('photo save', e);
+                const cur = photoRate.get(me.fb);
+                if (cur) { const idx = cur.lastIndexOf(now); if (idx >= 0) cur.splice(idx, 1); if (!cur.length) photoRate.delete(me.fb); }
+                reply(res, 503, J, JSON.stringify({ error: 'Fotoğraf şu an kaydedilemedi.' }));
+                return;
+              }
+            }
+            // keep the photo currently referenced by me.av alive until the client commits setAvatar (so a failed
+            // commit never leaves a broken avatar), while immediately cleaning up any unreferenced older upload
+            const am = typeof me.av === 'string' ? PHOTO_AV_RE.exec(me.av) : null;
+            const activeId = am ? am[1] : null;
+            await removeOwnPhotos(me, activeId);
+            if (activeId && activeId !== id) {
+              let pend = photoPending.get(me.fb);
+              if (!pend) photoPending.set(me.fb, pend = new Set());
+              pend.add(activeId);
+            }
+            photoCacheSet(id, { fb: me.fb, buf: parsed.buf, at: now });
+            photoByFb.set(me.fb, id);
+            reply(res, 200, J, JSON.stringify({ ok: true, id, av: 'ph-' + id }));
+          } finally {
+            photoBusy.delete(me.fb);
+          }
+        });
+        return;
+      }
+      if (req.method === 'DELETE') {
+        const me = identOf(req, url);
+        if (!me) { reply(res, 401, J, JSON.stringify({ error: 'Bilet geçersiz.' })); return; }
+        const targetId = url.searchParams.get('id') || '';
+        if (targetId) {
+          if (!PHOTO_ID_RE.test(targetId)) { reply(res, 400, J, JSON.stringify({ error: 'Geçersiz istek.' })); return; }
+          removePhotoIfOwned(me.fb, targetId).then(() => {
+            reply(res, 200, J, '{"ok":true}');
+          }, (e) => { logErr('photo delete', e); reply(res, 500, J, JSON.stringify({ error: 'Fotoğraf kaldırılamadı.' })); });
+          return;
+        }
+        removeOwnPhotos(me).then(() => {
+          photoByFb.delete(me.fb);
+          photoPending.delete(me.fb);
+          reply(res, 200, J, '{"ok":true}');
+        }, (e) => { logErr('photo delete', e); reply(res, 500, J, JSON.stringify({ error: 'Fotoğraf kaldırılamadı.' })); });
+        return;
+      }
+      reply(res, 405, J, '{"error":"method"}');
+      return;
+    }
+    if (url.pathname.startsWith('/mp/photo/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') { reply(res, 405, {}, ''); return; }
+      const id = url.pathname.slice('/mp/photo/'.length);
+      if (!PHOTO_ID_RE.test(id)) { reply(res, 404, { 'Cache-Control': 'public, max-age=300' }, ''); return; }
+      const servePhoto = (entry) => {
+        if (!entry) { reply(res, 404, { 'Cache-Control': 'public, max-age=300' }, ''); return; }
+        if (isBanned(entry.fb)) { reply(res, 404, { 'Cache-Control': 'no-store' }, ''); return; }
+        const etag = '"' + id + '"';
+        const head = {
+          'Content-Type': 'image/jpeg',
+          'Cache-Control': 'public, max-age=600',
+          ETag: etag,
+          'X-Content-Type-Options': 'nosniff',
+        };
+        const inm = String(req.headers['if-none-match'] || '');
+        if (inm && inm.split(',').some((t) => t.trim() === etag || t.trim() === '*')) { reply(res, 304, head, ''); return; }
+        head['Content-Length'] = entry.buf.length;
+        reply(res, 200, head, req.method === 'HEAD' ? undefined : entry.buf);
+      };
+      const hit = photoCacheGet(id);
+      if (hit) { servePhoto(hit); return; }
+      if (!photoMissAllow(clientIp(req))) { reply(res, 429, J, JSON.stringify({ error: 'Çok fazla istek; biraz bekle.' })); return; }
+      loadPhoto(id).then(servePhoto, (e) => { logErr('photo get', e); reply(res, 500, { 'Cache-Control': 'no-store' }, ''); });
+      return;
+    }
     // ---- weekly top players (last 7 days TP gained, srv/weekly.mjs): public top 50 {name, avatar, tp}, cached 1 min ----
     if (url.pathname === '/mp/weekly' && req.method === 'GET') {
       reply(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }, JSON.stringify(WEEKLY.top()));
@@ -941,8 +1175,21 @@
         if (!body || typeof body !== 'object') { reply(res, 400, J, '{"error":"bad json"}'); return; }
         const fail = (code, msg) => reply(res, code, J, JSON.stringify({ error: msg }));
         if (url.pathname === '/mp/auth') {
-          ID.auth(body).then((r) => {
+          ID.auth(body).then(async (r) => {
             if (isBanned(r.ident.fb, req)) { noteBannedIp(r.ident.fb, req); fail(403, 'Bu hesap oyundan uzaklaştırıldı.'); return; }
+            if (typeof r.ident.av === 'string' && r.ident.av.startsWith('ph-')) {
+              const pm = PHOTO_AV_RE.exec(r.ident.av);
+              const entry = pm ? await loadPhoto(pm[1]) : null;
+              if (!entry || entry.fb !== r.ident.fb) {
+                r = ID.reticket(Object.assign({}, r.ident, { av: AVM.defaultAvatar(r.ident.uid) }), r.ident.tp);
+              }
+            }
+            const pend = photoPending.get(r.ident.fb);
+            if (pend && pend.size) {
+              for (const oldId of [...pend]) {
+                if (r.ident.av !== 'ph-' + oldId) removePhotoIfOwned(r.ident.fb, oldId).catch((e) => logErr('photo pending', e));
+              }
+            }
             WEEKLY.touch(r.ident);
             reply(res, 200, J, JSON.stringify(Object.assign(r, OWNERS.has(r.ident.fb) ? { owner: true } : {})));
           }, (e) => {

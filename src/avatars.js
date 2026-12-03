@@ -65,7 +65,9 @@ export const AVATARS = DEFS.map(([id, name, bg, glyph]) => ({
     `<circle cx="32" cy="32" r="31" fill="${bg}"/><circle cx="32" cy="32" r="29" fill="none" stroke="${G2}" stroke-opacity="0.55" stroke-width="1.5"/>${glyph}</svg>`,
 }));
 export const AVATAR_IDS = AVATARS.map((a) => a.id);
-export const isAvatar = (id) => typeof id === 'string' && AVATAR_IDS.includes(id);
+export const PHOTO_RE = /^ph-[a-z0-9]{12}$/;
+export const isPhotoAvatar = (id) => typeof id === 'string' && PHOTO_RE.test(id);
+export const isAvatar = (id) => typeof id === 'string' && (AVATAR_IDS.includes(id) || PHOTO_RE.test(id));
 // the automatic avatar of a new account: picked from the profile uid (stable, spread over the set)
 export function defaultAvatar(uid) {
   const s = String(uid || '');

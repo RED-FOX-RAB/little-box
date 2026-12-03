@@ -535,6 +535,25 @@ export class CloudSync {
     this.kick();
     return { ok: true, error: '', profile: np };
   }
+  // upload a custom profile photo (JPEG data URL <= 24 KB) -> {ok, error, id, av}
+  async uploadPhoto(img) {
+    if (!this.loggedIn) return fail(tr('Giriş yapılmadı.'));
+    try {
+      const r = await this._withTicket((t) => this._relay('/mp/photo', { img }, t.ticket));
+      if (!r || !isAvatar(r.av)) return fail(tr('Fotoğraf yüklenemedi.'));
+      return { ok: true, error: '', id: r.id, av: r.av };
+    } catch (e) { return fail((e && e.message) || tr('Fotoğraf yüklenemedi.')); }
+  }
+  // delete the account's uploaded profile photo on the server (optional photoId: 'ph-...' or 12-char id) -> {ok, error}
+  async deletePhoto(photoId) {
+    if (!this.loggedIn) return fail(tr('Giriş yapılmadı.'));
+    const raw = typeof photoId === 'string' ? (photoId.startsWith('ph-') ? photoId.slice(3) : photoId) : '';
+    const pathname = raw ? '/mp/photo?id=' + encodeURIComponent(raw) : '/mp/photo';
+    try {
+      await this._withTicket((t) => this._relay(pathname, null, t.ticket, 'DELETE'));
+      return { ok: true, error: '' };
+    } catch (e) { return fail((e && e.message) || tr('Fotoğraf kaldırılamadı.')); }
+  }
   // the account profile as stored in the cloud (1 read): a rename on another PC reaches this PC
   async _pullMeta(sid) {
     const pp = this._base() + '/meta/profile', tp = this._base() + '/meta/tp';
@@ -581,11 +600,14 @@ export class CloudSync {
     this._alive(sid);
     if (st.tp === s) { st.tpDirty = false; this._save(); }
   }
-  async _relay(pathname, body, ticket) {
-    const headers = { 'Content-Type': 'application/json' };
+  async _relay(pathname, body, ticket, method = 'POST') {
+    const headers = {};
+    if (method !== 'DELETE' && body !== null) headers['Content-Type'] = 'application/json';
     if (ticket) headers['X-Aevum-Ticket'] = ticket;
+    const init = { method, headers };
+    if (method !== 'DELETE' && body !== null) init.body = JSON.stringify(body || {});
     let r;
-    try { r = await this.relayFetch(this.relayBase + pathname, { method: 'POST', headers, body: JSON.stringify(body || {}) }); } catch (e) { throw new CloudError('network', 'NETWORK', tr('Oyun sunucusuna ulaşılamadı.')); }
+    try { r = await this.relayFetch(this.relayBase + pathname, init); } catch (e) { throw new CloudError('network', 'NETWORK', tr('Oyun sunucusuna ulaşılamadı.')); }
     let j = null; try { j = await r.json(); } catch (e) { j = null; }
     if (!r.ok) throw new CloudError(r.status === 401 || r.status === 403 ? 'auth' : r.status >= 500 ? 'server' : 'bad', 'RELAY_' + r.status, (j && typeof j.error === 'string' && srvTr(j.error)) || tr('Sunucu hatası ({0}).', r.status), r.status);
     return j || {};

@@ -95,9 +95,7 @@ const DEFS = [
     check: (g) => age(g) >= 4, prog: (g) => frac(age(g), 4) },
   { id: 'factory1', title: tr('Buhar ve Çelik'), desc: tr('Bir fabrika kur.'), reward: { gold: 500 },
     check: (g) => cntB(g, 'factory') >= 1, prog: (g) => frac(cntB(g, 'factory'), 1) },
-  { id: 'rail1', title: tr('Demir Yolu'), desc: tr('İki istasyonu ray hattıyla birbirine bağla.'), reward: { gold: 400 },
-    check: (g) => typeof g.railPairs === 'function' && g.railPairs().some(p => p.owner === 0),
-    prog: (g) => frac(typeof g.railPairs === 'function' && g.railPairs().some(p => p.owner === 0) ? 1 : 0, 1) },
+  // (railway removed from play for now, owner 2026-12-03: rail1 quest retired)
   { id: 'tech30', title: tr('Her Şeyi Bilen'), desc: tr('30 teknoloji araştır.'), reward: { food: 500, wood: 500, gold: 800 },
     check: (g) => (g.players[0].techs ? g.players[0].techs.size : 0) >= 30, prog: (g) => frac((g.players[0].techs ? g.players[0].techs.size : 0), 30) },
   { id: 'conquer', title: tr('Çağların Hâkimi'), desc: tr('Tüm düşmanları yenilgiye uğrat.'), reward: { gold: 1000 }, needsEnemy: true,

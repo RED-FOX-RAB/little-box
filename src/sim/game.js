@@ -3694,9 +3694,9 @@ export class Game {
   }
 
   // ---------- railway (İstasyon + Ray + Tren) ----------
-  // connected station pairs per owner: [{a, b, owner, path:[[tx,tz],...]}]
-  // in multiplayer only the sim itself may trigger a recalc (it re-paths/removes trains); the view gets the cached pairs
-  railPairs() { if ((this._railDirty !== false || !this._railP) && (this._inSim || !this.mp)) this._railRecalc(); return this._railP || []; }
+  // (owner 2026-12-03) railway is out of play for now: no new trains spawn and trains give no gold.
+  // Standing stations/rails in old saves stay as plain buildings; any saved trains are removed cleanly.
+  railPairs() { return []; }
   _railAdj(s) { const out = []; for (let i = 0; i < s.size; i++) { out.push([s.tx + i, s.tz - 1], [s.tx + i, s.tz + s.size]); out.push([s.tx - 1, s.tz + i], [s.tx + s.size, s.tz + i]); } return out; }
   _railRecalc() {
     this._railDirty = false; const N = this.map.size, pairs = [];
@@ -3748,6 +3748,15 @@ export class Game {
     q.trainId = u.id; q.deadT = null; return u;
   }
   _railUpdate(dt) {
+    // (owner 2026-12-03) railway disabled for now: drop any trains from old saves, spawn none, credit no gold.
+    if (!this._railCleaned) {
+      this._railCleaned = true;
+      this._railP = [];
+      this._railDirty = false;
+      for (const u of this.units.slice()) if (u.train || u.type === 'train') this._railRemove(u);
+    }
+    return;
+    /* kept so railway can return later:
     this._railT = (this._railT || 0) - dt;
     if (this._railT <= 0) { this._railT = 5; this._railDirty = true; } // periodic safety recheck
     if (this._railDirty !== false || !this._railP) this._railRecalc();
@@ -3779,6 +3788,7 @@ export class Game {
       u.x = P[i0][0] + 0.5 + (P[i1][0] - P[i0][0]) * f; u.z = P[i0][1] + 0.5 + (P[i1][1] - P[i0][1]) * f;
       if (L > 0) { const a = Math.min(L - 1, i0), dx = (P[a + 1][0] - P[a][0]) * tr.dir, dz = (P[a + 1][1] - P[a][1]) * tr.dir; if (dx || dz) u.rot = datan2(dx, dz); }
     }
+    */
   }
 
   // ---------- naval (ships live on water tiles 3/4; land units keep using fords) ----------
