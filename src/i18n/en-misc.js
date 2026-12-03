@@ -762,4 +762,5 @@ export default {
   'Sonuç doğrulanamadı.': 'The result could not be verified.',
   'İsim ya da hesap kimliği gerekli.': 'A name or account id is needed.',
   'Rank puanı alınamadı.': 'Could not load the rank rating.',
+  '{0} gün kaldı': '{0} days left',
 };

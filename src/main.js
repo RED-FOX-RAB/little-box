@@ -459,7 +459,9 @@ function recordGame(game, final) {
         notifyTp(game, tr('🏆 Rank puanı: {0} ({1}{2})', r.rank.r, sign, r.rank.delta), r.rank.delta >= 0 ? 'good' : 'info');
       } else if (r && r.rank && r.rank.placement && !r.rank.placed) {
         const need = (r.rank.mpNeed | 0) || 10;
-        notifyTp(game, '🏆 ' + tr('Yerleştirme: {0}/{1} maç', Math.min(need, r.rank.mp | 0), need), 'info');
+        // (10/10 matches but the account is younger than 3 days: say what it still waits for)
+        const age = r.rank.ageOk === false ? ' · ' + tr('en az 3 günlük hesap gerekli') + ((r.rank.daysLeft | 0) > 0 ? ' (' + tr('{0} gün kaldı', r.rank.daysLeft | 0) + ')' : '') : '';
+        notifyTp(game, '🏆 ' + tr('Yerleştirme: {0}/{1} maç', Math.min(need, r.rank.mp | 0), need) + age, 'info');
       } else if (r && r.rank && r.rank.reason) {
         // why the match was not rated (under 5 minutes, AI, same network / device, missing or conflicting reports,
         // the daily cap against one opponent): already in English via srvTr (cloud.tpClaim)

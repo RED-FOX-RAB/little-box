@@ -140,7 +140,7 @@ export function menuProfile(ui, note, bad) {
       const mpNeed = (rk.mpNeed | 0) || PLACEMENT_MATCHES;
       const mpCur = Math.min(mpNeed, rk.mp | 0);
       rankBox.append(h('b', 'prof-rwait', tr('Yerleştirmede')));
-      const detail = tr('Yerleştirme: {0}/{1} maç', mpCur, mpNeed) + (rk.ageOk === false ? ' · ' + tr('en az 3 günlük hesap gerekli') : '');
+      const detail = tr('Yerleştirme: {0}/{1} maç', mpCur, mpNeed) + (rk.ageOk === false ? ' · ' + tr('en az 3 günlük hesap gerekli') + ((rk.daysLeft | 0) > 0 ? ' (' + tr('{0} gün kaldı', rk.daysLeft | 0) + ')' : '') : '');
       rankBox.append(h('span', '', detail));
     }
   };
