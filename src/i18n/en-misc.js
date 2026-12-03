@@ -717,6 +717,7 @@ export default {
   'Geçersiz JPEG fotoğrafı.': 'Invalid JPEG photo.',
   'Fotoğraf çok büyük (en fazla 24 KB).': 'Photo is too large (max 24 KB).',
   'Saatte en fazla 5 fotoğraf yükleyebilirsin; biraz bekle.': 'You can upload at most 5 photos per hour; please wait.',
+  'Önceki fotoğraf yüklemesi sürüyor; biraz bekle.': 'Previous photo upload is still in progress; please wait.',
   'Fotoğraf şu an kaydedilemedi.': 'Could not save photo right now.',
   'İstek okunamadı.': 'Could not read request.',
   'Geçersiz istek.': 'Invalid request.',

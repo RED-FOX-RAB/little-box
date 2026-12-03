@@ -136,6 +136,19 @@ try {
   const r6 = await postPhoto(TR, { img: toDataUrl(makeJpeg(48, 9)) });
   ok(okCount === 5 && r6.status === 429, 'rate limit allows 5 uploads/hour and refuses 6th with 429');
 
+  // 8b) Concurrent uploads: rate limit & photoBusy prevent race and leave at most 1 stored photo
+  const TC = await auth('concuser1', '5'.repeat(32), 'Paralel');
+  const concRes = await Promise.all(Array.from({ length: 10 }, (_, i) => postPhoto(TC, { img: toDataUrl(makeJpeg(64, 0x20 + i)) })));
+  const conc200 = [], conc429 = [];
+  for (const res of concRes) {
+    if (res.status === 200) conc200.push((await res.json()).id);
+    else if (res.status === 429) conc429.push(res.status);
+  }
+  let concAlive = 0;
+  for (const cid of conc200) if ((await getPhoto(cid)).status === 200) concAlive++;
+  ok(conc200.length >= 1 && conc200.length <= 5 && conc200.length + conc429.length === 10, `concurrent uploads bounded (${conc200.length} ok, ${conc429.length} limited)`);
+  ok(concAlive === 1, `concurrent uploads leave exactly 1 surviving photo (got ${concAlive})`);
+
   // 9) Banned account: cannot upload and its existing photo becomes 404 (and returns after unban)
   const rb = await postPhoto(TB, { img: toDataUrl(makeJpeg(80, 0x33)) });
   const jb = await rb.json();

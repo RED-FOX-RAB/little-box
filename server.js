@@ -337,6 +337,7 @@
   const photoCache = new Map();   // id -> { fb, buf, at } (LRU, oldest first)
   const photoByFb = new Map();    // fb -> current id (for deleting the previous photo)
   const photoRate = new Map();    // fb -> [upload timestamps within 1 h]
+  const photoBusy = new Set();    // fb -> upload currently in flight (prevents concurrent race)
   function newPhotoId() {
     let s = '';
     while (s.length < 12) {
@@ -904,20 +905,40 @@
           let body; try { body = JSON.parse(buf.toString('utf8') || '{}'); } catch { reply(res, 400, J, JSON.stringify({ error: 'Geçersiz istek.' })); return; }
           const parsed = parsePhotoDataUrl(body && body.img);
           if (!parsed.ok) { reply(res, parsed.status, J, JSON.stringify({ error: parsed.error })); return; }
-          const now = Date.now(), recent = (photoRate.get(me.fb) || []).filter(t => now - t < PHOTO_RATE_MS);
-          if (recent.length >= PHOTO_RATE_MAX) { reply(res, 429, J, JSON.stringify({ error: 'Saatte en fazla 5 fotoğraf yükleyebilirsin; biraz bekle.' })); return; }
-          let id = newPhotoId();
-          while (photoCache.has(id)) id = newPhotoId();
-          if (SA_STORE) {
-            try {
-              await SA_STORE.patch('photos/' + id, { fb: { stringValue: me.fb }, img: { stringValue: parsed.dataUrl }, at: { integerValue: String(now) } });
-            } catch (e) { logErr('photo save', e); reply(res, 503, J, JSON.stringify({ error: 'Fotoğraf şu an kaydedilemedi.' })); return; }
+          if (photoBusy.has(me.fb)) { reply(res, 429, J, JSON.stringify({ error: 'Önceki fotoğraf yüklemesi sürüyor; biraz bekle.' })); return; }
+          const now = Date.now();
+          let arr = photoRate.get(me.fb);
+          if (!arr) photoRate.set(me.fb, arr = []);
+          const live = arr.filter(t => now - t < PHOTO_RATE_MS);
+          if (live.length >= PHOTO_RATE_MAX) {
+            photoRate.set(me.fb, live);
+            reply(res, 429, J, JSON.stringify({ error: 'Saatte en fazla 5 fotoğraf yükleyebilirsin; biraz bekle.' }));
+            return;
           }
-          await removeOwnPhotos(me);
-          photoCacheSet(id, { fb: me.fb, buf: parsed.buf, at: now });
-          photoByFb.set(me.fb, id);
-          recent.push(now); photoRate.set(me.fb, recent);
-          reply(res, 200, J, JSON.stringify({ ok: true, id, av: 'ph-' + id }));
+          live.push(now);
+          photoRate.set(me.fb, live);
+          photoBusy.add(me.fb);
+          try {
+            let id = newPhotoId();
+            while (photoCache.has(id)) id = newPhotoId();
+            if (SA_STORE) {
+              try {
+                await SA_STORE.patch('photos/' + id, { fb: { stringValue: me.fb }, img: { stringValue: parsed.dataUrl }, at: { integerValue: String(now) } });
+              } catch (e) {
+                logErr('photo save', e);
+                const cur = photoRate.get(me.fb);
+                if (cur) { const idx = cur.lastIndexOf(now); if (idx >= 0) cur.splice(idx, 1); if (!cur.length) photoRate.delete(me.fb); }
+                reply(res, 503, J, JSON.stringify({ error: 'Fotoğraf şu an kaydedilemedi.' }));
+                return;
+              }
+            }
+            await removeOwnPhotos(me);
+            photoCacheSet(id, { fb: me.fb, buf: parsed.buf, at: now });
+            photoByFb.set(me.fb, id);
+            reply(res, 200, J, JSON.stringify({ ok: true, id, av: 'ph-' + id }));
+          } finally {
+            photoBusy.delete(me.fb);
+          }
         });
         return;
       }
