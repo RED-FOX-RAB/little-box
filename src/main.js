@@ -131,10 +131,11 @@ const app = {
     try { app.ui.clearInvites?.(); } catch (err) { /* ignore */ }
     attachGame(game, false);
     const meP = game.players[game.me];
+    const hasAi = (game.players || []).some(p => p && !p.spectator && p.isAI);
     histCtx.set(game, {
       mode: 'mp', match: session.match || session.code || 'MP',
       uids: ((session.start0 && session.start0.slots) || []).map(s => (s && s.kind === 'human' ? profile.cleanUid(s.uid) : null)),
-      mt: meP && meP.spectator ? null : tpStart('mp', session.match || session.code || null, meP ? meP.team : null),
+      mt: meP && meP.spectator ? null : tpStart('mp', session.match || session.code || null, meP ? meP.team : null, { ai: hasAi }),
     });
     app._mpAutoAt = game.tick + MP_AUTOSAVE_TICKS;
     app._mpWarmAt = app._mpAutoAt - SAVE_WARM_TICKS;
@@ -453,6 +454,10 @@ function recordGame(game, final) {
       const r = mt ? await cloud.tpClaim(mt, rec.result) : null;
       if (r && r.gained) notifyTp(game, tr('🏅 +{0} TP (toplam {1} TP)', r.gained, r.tp), 'good');
       else if (r && r.reason) notifyTp(game, '🏅 ' + r.reason, 'info');
+      if (r && r.rank && r.rank.rated) {
+        const sign = r.rank.delta > 0 ? '+' : '';
+        notifyTp(game, tr('🏆 Rank puanı: {0} ({1}{2})', r.rank.r, sign, r.rank.delta), r.rank.delta >= 0 ? 'good' : 'info');
+      }
     }
     return rec;
   })().catch(err => { console.warn('[history]', err); return null; });
@@ -482,7 +487,7 @@ function startBeat() {
   setInterval(beat, 60 * 1000);
 }
 
-function tpStart(mode, room, team) { return cloudOn() ? cloud.tpStart(mode, room, team).catch(() => null) : Promise.resolve(null); }
+function tpStart(mode, room, team, opts) { return cloudOn() ? cloud.tpStart(mode, room, team, opts).catch(() => null) : Promise.resolve(null); }
 function notifyTp(game, text, type) {
   try { if (app.game === game) game.events.emit('notify', { text, type }); else app.ui.toast?.(text, type); } catch (err) { console.warn(err); }
 }
