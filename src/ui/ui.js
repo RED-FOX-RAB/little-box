@@ -5,7 +5,7 @@ import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIO
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, loginScreen, avatarEl, tpText } from './cloud-ui.js';
-import { logChat, clipChat, CHAT_MAX, FB_MAX, chatMax } from '../chatlog.js';
+import { logChat, clipChat, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention } from './mention.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
 import { newsBox } from './news-ui.js';
@@ -3166,7 +3166,7 @@ export class UI {
       head.append(tg, el('span', 'chattitle', tr('Sohbet · Enter: gönder · Esc: kapat')));
       const feed = el('div', 'chatfeed', '<div class="cspacer"></div>');
       const row = el('div', 'chatin');
-      const i = el('input', 'mpinput'); i.maxLength = CHAT_MAX; i.placeholder = tr('Mesaj yaz… (@claude: hata / öneri bildir)'); i.autocomplete = 'off'; i.spellcheck = false;
+      const i = el('input', 'mpinput'); i.maxLength = FB_MAX; i.placeholder = tr('Mesaj yaz… (@claude: hata / öneri bildir)'); i.autocomplete = 'off'; i.spellcheck = false;
       // 📷: attach a screenshot of the game to the next @claude line (2026-11-25)
       const cam = el('button', 'chatshot', '📷'); cam.type = 'button'; cam.title = tr('Ekran görüntüsü ekle (yalnız @claude mesajlarına)');
       cam.setAttribute('aria-pressed', 'false');

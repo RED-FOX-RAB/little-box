@@ -1,10 +1,10 @@
 import { tr } from '../i18n.js';
-import { CHAT_MAX, FB_MAX, chatMax } from '../chatlog.js';
+import { FB_MAX, chatMax } from '../chatlog.js';
 // Aevum - @claude in the chat inputs (lobby and in-game): typing "@" opens a small list with @claude (arrow keys +
 // Enter/Tab, or a click), and while typing, @claude is highlighted inside the input itself (a mirror of the text
 // drawn over the input, whose own text is made transparent). A line with @claude is feedback for the developer.
-// Also keeps the input's maxLength matched to what is actually kept (CHAT_MAX = 200 normally, FB_MAX = 1000 with
-// @claude) and shows the remaining character count near the limit so nothing is clipped silently.
+// Keeps input.maxLength at FB_MAX (1000) so long pastes and write-first-tag-@claude-later never lose text, while
+// showing the remaining/overage character count against the active limit (200 normally, 1000 with @claude).
 const OPTIONS = [{ tag: '@claude', label: tr('Geliştiriciye hata / öneri gönder') }];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const hasClaude = (t) => /@claude/i.test(String(t || ''));
@@ -42,7 +42,6 @@ export function withMention(input) {
   const draw = () => {
     const v = String(input.value || '');
     const st = chatLimitState(v);
-    if (input.maxLength !== st.max) input.maxLength = st.max;
     count.classList.toggle('hidden', !st.show);
     if (st.show) {
       count.textContent = String(st.rem);
@@ -113,13 +112,7 @@ export function withMention(input) {
     else return;
     ev.preventDefault(); ev.stopImmediatePropagation(); ev.stopPropagation();
   }, true);
-  input.addEventListener('paste', (ev) => {
-    const txt = ev.clipboardData && ev.clipboardData.getData && ev.clipboardData.getData('text');
-    if (!txt) return;
-    const s = input.selectionStart ?? input.value.length, e = input.selectionEnd ?? s;
-    const next = String(input.value || '').slice(0, s) + txt + String(input.value || '').slice(e);
-    input.maxLength = chatMax(next);
-  });
+  if (input.maxLength !== FB_MAX) input.maxLength = FB_MAX;
   input.addEventListener('input', () => { sel = 0; draw(); openList(); });
   for (const t of ['keyup', 'click', 'scroll', 'select']) input.addEventListener(t, () => { raf(sync); if (t !== 'scroll' && t !== 'select') { if (String(input.value || '').includes('@')) openList(); else close(); } });
   input.addEventListener('blur', () => setTimeout(close, 120));

@@ -83,8 +83,7 @@ try {
   setChatSink(null);
   ok(gotSink.length === 1 && gotSink[0].room === 'GENEL' && /@claude/i.test(gotSink[0].text), '@claude general chat line reaches chat sink with room GENEL');
   const gchatSrc = fs.readFileSync(path.join(ROOT, 'src/ui/gchat-ui.js'), 'utf8');
-  const mentionSrc = fs.readFileSync(path.join(ROOT, 'src/ui/mention.js'), 'utf8');
-  ok(gchatSrc.includes('withMention(inp)') && gchatSrc.includes('CHAT_MAX') && mentionSrc.includes('FB_MAX'), 'gchat-ui attaches withMention (CHAT_MAX default, FB_MAX for @claude)');
+  ok(gchatSrc.includes('withMention(inp)') && gchatSrc.includes('FB_MAX'), 'gchat-ui attaches withMention autocomplete and FB_MAX to input');
 } catch (e) { fails++; console.log('  FAIL ' + (e && e.stack || e)); }
 try { srv.kill(); } catch { /* ignore */ }
 await wait(100);

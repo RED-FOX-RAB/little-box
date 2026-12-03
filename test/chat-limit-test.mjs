@@ -67,55 +67,58 @@ ok(CHAT_MAX === 200 && FB_MAX === 1000, 'constants CHAT_MAX=200, FB_MAX=1000');
   ok(s7.max === 200 && s7.rem === -50 && s7.show && s7.over, '250 non-@claude chars: rem -50, over');
 }
 
-// 2) Live input wiring via withMention
+// 2) Live input wiring via withMention: maxLength stays FB_MAX (1000) so pasting & tagging @claude later never loses text
 {
   const inp = mkEl('input');
-  inp.maxLength = FB_MAX; // even if caller started high, withMention clamps it to CHAT_MAX
+  inp.maxLength = FB_MAX;
   const wrap = withMention(inp);
   const count = wrap.children.find((c) => c.classList.contains('mn-count'));
   ok(!!count, 'withMention creates .mn-count badge');
-  ok(inp.maxLength === CHAT_MAX, 'initial maxLength is 200');
+  ok(inp.maxLength === FB_MAX, 'initial maxLength stays FB_MAX (1000)');
   ok(count.classList.contains('hidden'), 'counter starts hidden');
 
   // typing near 200
   inp.value = 'a'.repeat(175);
   inp.dispatch('input');
-  ok(inp.maxLength === CHAT_MAX, 'still 200 without @claude');
+  ok(inp.maxLength === FB_MAX, 'maxLength remains FB_MAX so @claude can still be typed later');
   ok(!count.classList.contains('hidden') && count.textContent === '25', 'shows 25 remaining at 175 chars');
 
-  // typing @claude raises maxLength to 1000 and hides counter
-  inp.value = '@claude ' + 'a'.repeat(175);
+  // pasting or typing >200 untagged chars stays intact and shows negative overage
+  inp.value = 'a'.repeat(600);
   inp.dispatch('input');
-  ok(inp.maxLength === FB_MAX, 'maxLength rises to 1000 with @claude');
-  ok(count.classList.contains('hidden'), 'counter hides when plenty of @claude room remains');
+  ok(inp.maxLength === FB_MAX && inp.value.length === 600, '600-char untagged draft is not truncated in input');
+  ok(!count.classList.contains('hidden') && count.textContent === '-400' && count.classList.contains('over'), 'shows -400 overage until tagged with @claude');
+
+  // write first, tag @claude after -> switches to 1000 limit cleanly with all text kept
+  inp.value = '@claude ' + inp.value;
+  inp.dispatch('input');
+  ok(inp.maxLength === FB_MAX && inp.value.length === 608, 'tagging @claude after writing keeps all 608 chars');
+  ok(count.classList.contains('hidden'), 'counter hides once @claude raises limit to 1000 with 392 left');
 
   // approaching 1000 with @claude shows counter
   inp.value = '@claude ' + 'a'.repeat(980);
   inp.dispatch('input');
   ok(!count.classList.contains('hidden') && count.textContent === '12' && count.classList.contains('near'), 'shows 12 remaining near 1000');
 
-  // removing @claude while >200 chars drops maxLength back to 200 and shows negative overage
+  // removing @claude while >200 chars shows negative overage while keeping maxLength at FB_MAX
   inp.value = 'a'.repeat(260);
   inp.dispatch('input');
-  ok(inp.maxLength === CHAT_MAX, 'maxLength drops back to 200 when @claude removed');
+  ok(inp.maxLength === FB_MAX, 'maxLength stays FB_MAX when @claude removed');
   ok(!count.classList.contains('hidden') && count.textContent === '-60' && count.classList.contains('over'), 'shows -60 overage in over state');
 
-  // pasting a long @claude message raises maxLength before browser truncation
+  // clearing hides counter
   inp.value = '';
   inp.dispatch('input');
-  ok(inp.maxLength === CHAT_MAX && count.classList.contains('hidden'), 'reset to 200 and hidden when cleared');
-  inp.dispatch('paste', { clipboardData: { getData: () => '@claude ' + 'z'.repeat(400) } });
-  ok(inp.maxLength === FB_MAX, 'paste containing @claude unlocks maxLength to 1000 before insert');
-  inp.dispatch('paste', { clipboardData: { getData: () => 'normal ' + 'z'.repeat(400) } });
-  ok(inp.maxLength === CHAT_MAX, 'paste without @claude keeps maxLength at 200');
+  ok(inp.maxLength === FB_MAX && count.classList.contains('hidden'), 'hides counter when cleared');
 }
 
-// 3) All chat inputs in ui.js and gchat-ui.js start at CHAT_MAX and use withMention
+// 3) All chat inputs in ui.js and gchat-ui.js keep FB_MAX and enforce chatMax on send
 {
   const gchat = readFileSync(new URL('../src/ui/gchat-ui.js', import.meta.url), 'utf8');
   const ui = readFileSync(new URL('../src/ui/ui.js', import.meta.url), 'utf8');
-  ok((gchat.match(/inp\.maxLength = CHAT_MAX/g) || []).length === 2, 'gchat-ui.js sets CHAT_MAX on both general and room chat inputs');
-  ok(/i\.maxLength = CHAT_MAX/.test(ui), 'ui.js sets CHAT_MAX on in-game chat input');
+  ok((gchat.match(/inp\.maxLength = FB_MAX/g) || []).length === 2, 'gchat-ui.js sets FB_MAX on both general and room chat inputs');
+  ok(/i\.maxLength = FB_MAX/.test(ui), 'ui.js sets FB_MAX on in-game chat input');
+  ok((gchat.match(/raw\.length > lim/g) || []).length === 2 && /raw\.length > lim/.test(ui), 'send handlers check raw.length > chatMax(raw) without silent clipping');
   ok(chatMax('hello') === 200 && chatMax('hi @claude') === 1000, 'chatMax agrees');
 }
 

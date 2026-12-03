@@ -5,7 +5,7 @@
 // "Arkadaş Ekle" and "Davet Et". Every name and line goes in via textContent.
 import { avatarEl } from './cloud-ui.js';
 import { levelOf } from '../rank.js';
-import { logChat, clipChat, CHAT_MAX, chatMax } from '../chatlog.js';
+import { logChat, clipChat, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention, hasClaude } from './mention.js';
 import { tr, pn } from '../i18n.js';
 import { withBusy } from './busy.js';
@@ -180,7 +180,7 @@ export function gchatPanel(ui, opts) {
   }
   const form = h('form', 'gc-form');
   const inp = h('input', 'mpinput gc-inp');
-  inp.maxLength = CHAT_MAX;
+  inp.maxLength = FB_MAX;
   inp.autocomplete = 'off';
   inp.spellcheck = false;
   inp.placeholder = tr('Herkese yaz… (@claude: hata / öneri)');
@@ -356,7 +356,7 @@ export function lobbyChatPanel(ui, room) {
   const msg = h('div', 'gc-msg hidden');
   const form = h('form', 'gc-form');
   const inp = h('input', 'mpinput gc-inp');
-  inp.maxLength = CHAT_MAX;
+  inp.maxLength = FB_MAX;
   inp.autocomplete = 'off';
   inp.spellcheck = false;
   inp.placeholder = tr('Odaya yaz… (@claude: hata / öneri)');
