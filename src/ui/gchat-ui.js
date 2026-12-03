@@ -3,7 +3,7 @@
 // opens, then each new line through the inbox long-poll the game already keeps (main.js -> gchatIn), so it costs no
 // extra connection. Community rules are shown once before the first line. A name opens a small profile card with
 // "Arkadaş Ekle" and "Davet Et". Every name and line goes in via textContent.
-import { avatarEl } from './cloud-ui.js';
+import { avatarEl, rankBadge } from './cloud-ui.js';
 import { levelOf } from '../rank.js';
 import { logChat, clipChat, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention, hasClaude } from './mention.js';
@@ -86,10 +86,14 @@ export async function showPlayer(ui, m) {
   const top = h('div', 'gc-ptop');
   top.append(avatarEl(m.av, m.uid, 'av-md'));
   const nm = h('div', 'gc-pname');
-  nm.append(h('b', '', pn(m.name) || tr('Oyuncu')));
-  if (m.own) nm.append(h('span', 'gc-own', tr('Geliştirici')));
+  const nmTop = h('div', 'gc-pnamerow');
+  nmTop.append(h('b', '', pn(m.name) || tr('Oyuncu')));
+  if (m.rt) { const tb = rankBadge(m.rt, 'gc-tier'); if (tb) nmTop.append(tb); }
+  if (m.own) nmTop.append(h('span', 'gc-own', tr('Geliştirici')));
+  nm.append(nmTop);
   const lv = levelOf(m.tp | 0);
-  nm.append(h('small', 'prof-dim', tr('Seviye {0}', lv.level) + ' · ' + lv.rank));
+  const lvLine = tr('Seviye {0}', lv.level) + ' · ' + lv.rank + (m.rt && Number.isFinite(Number(m.rr)) ? ' · ' + tr('Rank {0}', m.rr | 0) : '');
+  nm.append(h('small', 'prof-dim', lvLine));
   top.append(nm); p.append(top);
   const stats = h('div', 'gc-pstats prof-dim', tr('Yükleniyor...')); p.append(stats);
   const msg = h('div', 'mperr hidden'); p.append(msg);
@@ -162,21 +166,32 @@ export function gchatPanel(ui, opts) {
   const onNum = h('b', '', '');
   onBadge.append(onDot, onNum);
   head.append(title, onBadge);
-  let weeklyBox = null, weeklySec = null;
+  let weeklyBox = null, weeklySec = null, wTitleTxt = null, wSub = null, tabWeekly = null, tabRanks = null;
   const rb = h('button', 'gc-rbtn', tr('Kurallar')); rb.type = 'button'; rb.onclick = () => { safe(() => ui._click()); showRules(ui); };
   head.append(rb);
   const list = h('div', 'gc-list');
   list.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
   // (owner 2026-12-02: "ikiye böl, üst genel sohbet, alt haftanın oyuncuları; tıklamak durumunda kalınmasın") the weekly
-  // top list sits under the chat, always in view
+  // top list sits under the chat, always in view, with tabs for "Haftalık" (default) and "Sıralama" (Elo rating)
   if (showWeekly) {
     wrap.classList.add('gc-split');
     weeklySec = h('section', 'gc-wsec');
     const wh = h('div', 'gc-whead');
-    wh.append(h('span', 'gc-wtitle', tr('Haftanın Oyuncuları')), h('span', 'gc-wsub', tr('Son 7 günde kazanılan TP')));
+    const wt = h('span', 'gc-wtitle');
+    wTitleTxt = h('span', 'gc-wtitle-txt', tr('Haftanın Oyuncuları'));
+    wt.append(wTitleTxt);
+    const wTabs = h('div', 'gc-wtabs');
+    wTabs.setAttribute('role', 'tablist');
+    tabWeekly = h('button', 'gc-wtab on', tr('Haftalık'));
+    tabWeekly.type = 'button'; tabWeekly.setAttribute('role', 'tab'); tabWeekly.setAttribute('aria-selected', 'true');
+    tabRanks = h('button', 'gc-wtab', tr('Sıralama'));
+    tabRanks.type = 'button'; tabRanks.setAttribute('role', 'tab'); tabRanks.setAttribute('aria-selected', 'false');
+    wTabs.append(tabWeekly, tabRanks);
+    wh.append(wt, wTabs);
+    wSub = h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP'));
     weeklyBox = h('div', 'gc-weekly');
     weeklyBox.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
-    weeklySec.append(wh, weeklyBox);
+    weeklySec.append(wh, wSub, weeklyBox);
   }
   const form = h('form', 'gc-form');
   const inp = h('input', 'mpinput gc-inp');
@@ -194,7 +209,8 @@ export function gchatPanel(ui, opts) {
   if (weeklySec) wrap.append(weeklySec);
   let loadWeekly = null;
   if (showWeekly && weeklyBox) {
-    let wSeq = 0, wDone = false;
+    let wSeq = 0, wDone = false, rDone = false, wTab = 'weekly';
+    const showWait = () => { weeklyBox.textContent = ''; const w = h('div', 'gc-wait'); w.append(h('i'), h('i'), h('i')); weeklyBox.append(w); };
     const renderWeekly = (rows) => {
       weeklyBox.textContent = '';
       if (!rows.length) { weeklyBox.append(h('div', 'prof-dim gc-empty', tr('Son 7 günde henüz TP kazanan oyuncu yok.'))); return; }
@@ -208,25 +224,71 @@ export function gchatPanel(ui, opts) {
         weeklyBox.append(row);
       });
     };
+    const renderRanks = (rows) => {
+      weeklyBox.textContent = '';
+      if (!rows.length) { weeklyBox.append(h('div', 'prof-dim gc-empty', tr('Henüz sıralamaya giren oyuncu yok.'))); return; }
+      rows.forEach((p, idx) => {
+        const rank = idx + 1;
+        const row = h('div', 'gc-wrow' + (rank <= 3 ? ' top' + rank : ''));
+        row.append(h('span', 'gc-wrank', '#' + rank));
+        row.append(avatarEl(p.avatar, p.name || String(rank), 'av-sm'));
+        row.append(h('span', 'gc-wname', pn(p.name) || tr('Oyuncu')));
+        const tb = rankBadge(p.tier, 'gc-wtier'); if (tb) row.append(tb);
+        row.append(h('span', 'gc-wtp', String(p.r | 0)));
+        weeklyBox.append(row);
+      });
+    };
     loadWeekly = async () => {
       const seq = ++wSeq;
-      if (!wDone) { weeklyBox.textContent = ''; const w = h('div', 'gc-wait'); w.append(h('i'), h('i'), h('i')); weeklyBox.append(w); }
+      if (!wDone) showWait();
       try {
         const data = cloud && cloud.weeklyTop
           ? await cloud.weeklyTop()
           : await fetch('/mp/weekly').then((r) => (r.ok ? r.json() : Promise.reject(new Error(tr('Sıralama alınamadı ({0}).', r.status)))));
-        if (seq !== wSeq) return;
+        if (seq !== wSeq || wTab !== 'weekly') return;
         wDone = true;
         renderWeekly(Array.isArray(data && data.players) ? data.players : []);
       } catch (e) {
-        if (seq !== wSeq || wDone) return;
+        if (seq !== wSeq || wTab !== 'weekly' || wDone) return;
         weeklyBox.textContent = '';
         weeklyBox.append(h('div', 'prof-dim gc-empty', errText(e)));
       }
     };
+    const loadRanks = async () => {
+      const seq = ++wSeq;
+      if (!rDone) showWait();
+      try {
+        const data = cloud && cloud.rankTop
+          ? await cloud.rankTop()
+          : await fetch('/mp/ranks').then((r) => (r.ok ? r.json() : Promise.reject(new Error(tr('Sıralama alınamadı ({0}).', r.status)))));
+        if (seq !== wSeq || wTab !== 'ranks') return;
+        rDone = true;
+        renderRanks(Array.isArray(data && data.players) ? data.players : []);
+      } catch (e) {
+        if (seq !== wSeq || wTab !== 'ranks' || rDone) return;
+        weeklyBox.textContent = '';
+        weeklyBox.append(h('div', 'prof-dim gc-empty', errText(e)));
+      }
+    };
+    const setWTab = (next) => {
+      if (next === wTab) return;
+      safe(() => ui._click());
+      wTab = next;
+      const isW = wTab === 'weekly';
+      if (tabWeekly) { tabWeekly.classList.toggle('on', isW); tabWeekly.setAttribute('aria-selected', String(isW)); }
+      if (tabRanks) { tabRanks.classList.toggle('on', !isW); tabRanks.setAttribute('aria-selected', String(!isW)); }
+      if (wTitleTxt) wTitleTxt.textContent = isW ? tr('Haftanın Oyuncuları') : tr('Sıralama');
+      if (wSub) wSub.textContent = isW ? tr('Son 7 günde kazanılan TP') : tr('İnsan rakiplere karşı Rank puanı');
+      if (isW) { wDone = false; loadWeekly(); } else { rDone = false; loadRanks(); }
+    };
+    if (tabWeekly) tabWeekly.onclick = () => setWTab('weekly');
+    if (tabRanks) tabRanks.onclick = () => setWTab('ranks');
     loadWeekly();
     // (the list changes slowly: again every 5 minutes while the menu is open)
-    const wt = setInterval(() => { if (wrap._shown && !wrap.isConnected) { clearInterval(wt); return; } if (!document.hidden && wrap.isConnected) loadWeekly(); }, 300000);
+    const wt = setInterval(() => {
+      if (wrap._shown && !wrap.isConnected) { clearInterval(wt); return; }
+      if (!document.hidden && wrap.isConnected) { if (wTab === 'weekly') loadWeekly(); else loadRanks(); }
+    }, 300000);
   }
   if (!cloud || !cloud.loggedIn) {
     list.append(h('div', 'prof-dim gc-empty', tr('Sohbet için giriş yap.')));
@@ -268,6 +330,7 @@ export function gchatPanel(ui, opts) {
       n.title = tr('Profili gör');
       n.onclick = () => showPlayer(ui, m);
       r.append(n);
+      if (m.rt) { const tb = rankBadge(m.rt, 'gc-tier'); if (tb) r.append(tb); }
       if (m.own) r.append(h('span', 'gc-own', tr('Geliştirici')));
       r.append(renderText(m.text));
       list.append(r);

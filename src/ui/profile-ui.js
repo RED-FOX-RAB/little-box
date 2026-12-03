@@ -4,9 +4,9 @@
 // Every user-controlled string (own / other players' names, imported files) goes in via textContent only.
 import { AGES } from '../data.js';
 import * as P from '../profile.js';
-import { loginScreen, statusPill, avatarEl, avatarPicker, setPhotoRelayBase, tpText, TP_RULE_TEXT } from './cloud-ui.js';
+import { loginScreen, statusPill, avatarEl, avatarPicker, setPhotoRelayBase, tpText, TP_RULE_TEXT, rankBadge } from './cloud-ui.js';
 import { avatarOf, defaultAvatar, isPhotoAvatar } from '../avatars.js';
-import { levelOf } from '../rank.js';
+import { levelOf, PLACEMENT_MATCHES } from '../rank.js';
 import { ask } from './ask.js';
 import { RES_ICONS, keepIcons } from '../icons.js';
 import { tr, loc, pn } from '../i18n.js';
@@ -105,7 +105,11 @@ export function menuProfile(ui, note, bad) {
   avCol.append(av, avBtn);
   const idCol = h('div', 'prof-idcol');
   const form = h('form', 'prof-nameform');
-  form.append(h('label', '', tr('Kullanıcı Adı')));
+  const nameLbl = h('label', 'prof-namelbl');
+  nameLbl.append(document.createTextNode(tr('Kullanıcı Adı')));
+  const tierSlot = h('span', 'prof-tierslot');
+  nameLbl.append(tierSlot);
+  form.append(nameLbl);
   const nrow = h('div', 'prof-namerow');
   const inp = h('input', 'mpinput prof-name'); inp.maxLength = P.NAME_MAX; inp.value = prof.name; inp.autocomplete = 'nickname';
   inp.setAttribute('aria-label', tr('Kullanıcı adı'));
@@ -117,7 +121,40 @@ export function menuProfile(ui, note, bad) {
   const tpBox = h('div', 'prof-tp');
   const L = levelOf(t.tp);
   tpBox.append(h('span', 'prof-lv', tr('Seviye {0} · {1} — sonraki seviye {2} TP', L.level, L.rank, L.next)), h('b', '', tpText(t.tp)), h('span', '', t.n ? tr('{0} zafer · {1} yenilgi sayıldı', t.w, t.l) : tr('Henüz puanlı maç yok')));
-  idCol.append(form, acc, tpBox);
+  const rankBox = h('div', 'prof-rank');
+  const drawRank = (rk) => {
+    tierSlot.textContent = '';
+    rankBox.textContent = '';
+    rankBox.append(h('span', 'prof-lv', tr('Rank puanı')));
+    if (!rk) {
+      rankBox.append(h('span', 'prof-dim', tr('Yükleniyor...')));
+      return;
+    }
+    if (rk.placed) {
+      const tb1 = rankBadge(rk.tier, 'prof-tier'); if (tb1) tierSlot.append(tb1);
+      rankBox.append(h('b', '', fmtNum(rk.r | 0)));
+      const tb2 = rankBadge(rk.tier, 'prof-tier'); if (tb2) rankBox.append(tb2);
+      rankBox.append(h('span', '', rk.n ? tr('{0} zafer · {1} yenilgi', rk.w | 0, rk.l | 0) : tr('Henüz dereceli maç yok')));
+    } else {
+      const bu = rankBadge('unplaced', 'prof-tier'); if (bu) tierSlot.append(bu);
+      const mpNeed = (rk.mpNeed | 0) || PLACEMENT_MATCHES;
+      const mpCur = Math.min(mpNeed, rk.mp | 0);
+      rankBox.append(h('b', 'prof-rwait', tr('Yerleştirmede')));
+      const detail = tr('Yerleştirme: {0}/{1} maç', mpCur, mpNeed) + (rk.ageOk === false ? ' · ' + tr('en az 3 günlük hesap gerekli') + ((rk.daysLeft | 0) > 0 ? ' (' + tr('{0} gün kaldı', rk.daysLeft | 0) + ')' : '') : '');
+      rankBox.append(h('span', '', detail));
+    }
+  };
+  drawRank(cloud.rank || null);
+  if (typeof cloud.myRank === 'function') {
+    safe(() => cloud.myRank().then((rk) => { if (rankBox.isConnected && rk) drawRank(rk); }).catch((e) => {
+      // the server could not be asked: say so (a made-up 'placement 0/10' would look as if the rank was reset)
+      if (!rankBox.isConnected || cloud.rank) return;
+      tierSlot.textContent = '';
+      rankBox.textContent = '';
+      rankBox.append(h('span', 'prof-lv', tr('Rank puanı')), h('span', 'prof-dim', (e && e.message) || tr('Rank puanı alınamadı.')));
+    }));
+  }
+  idCol.append(form, acc, tpBox, rankBox);
   head.append(avCol, idCol);
   box.append(head);
   box.append(h('div', 'prof-tprule', TP_RULE_TEXT));

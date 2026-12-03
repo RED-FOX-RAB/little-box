@@ -183,6 +183,7 @@ export class CloudSync {
     this.relayBase = opts.relayBase || '';
     this.relayFetch = opts.relayFetch || opts.fetch;
     this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false;
+    this._rank = null; this._rankTop = null;
     this._friends = null; this._friendsP = null; this._friendsGen = 0;
     this._setup = false;
     this.offline = false; this.lastError = '';
@@ -431,7 +432,7 @@ export class CloudSync {
     this._stCache = null; this._saveList = null; this.offline = false; this.lastError = '';
     this._autoAt.clear(); this._pendingAuto.clear(); this._savedMem.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
-    this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._friends = null; this._friendsP = null; this._friendsGen++;
+    this._tkt = null; this._tktP = null; this._tktErr = null; this._tktReread = false; this._rank = null; this._friends = null; this._friendsP = null; this._friendsGen++;
     const g = jget(this.ls, GUEST_KEY, null);
     lsDel(this.ls, GUEST_KEY);
     if (this.guestless) { if (this.o.profile.clear) this.o.profile.clear(); }
@@ -446,7 +447,7 @@ export class CloudSync {
     if (!now) { if (!before) return; this.auth.forget(); }
     else if (before && before.uid === now.uid && this.auth.s) { this.auth.s.refreshToken = now.refreshToken; return; }   // same account (a refresh there)
     else this.auth.load();
-    this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._friends = null; this._friendsP = null; this._friendsGen++;
+    this._stCache = null; this._saveList = null; this.offline = false; this.lastError = ''; this._tkt = null; this._tktP = null; this._tktErr = null; this._rank = null; this._friends = null; this._friendsP = null; this._friendsGen++;
     this._autoAt.clear(); this._pendingAuto.clear(); this._savedMem.clear();
     if (this._retry != null) { this.clearTimer(this._retry); this._retry = null; }
     if (!this.loggedIn && this.guestless && this.o.profile.clear) this.o.profile.clear();
@@ -640,6 +641,7 @@ export class CloudSync {
         }
         if (!this.auth.user || this.auth.user.uid !== fb) throw new CloudError('stale', 'SESSION_CHANGED', tr('Oturum değişti.'));
         this._setTicket({ ticket: r.ticket, ident: r.ident, exp: r.exp, fb, owner: r.owner === true });
+        if (r.rank && typeof r.rank === 'object') this._rank = r.rank;
         if (reread) this._tktReread = false;
         this._tktErr = null;
         return this._tkt;
@@ -692,13 +694,20 @@ export class CloudSync {
   }
   // a match starts -> the server's match ticket (null when it cannot be had: no TP for this match then).
   // team: my team in a multiplayer match; the server keeps it as my team for the result (a claim cannot change it)
-  async tpStart(mode, room, team) {
-    try { const r = await this._withTicket((t) => this._relay('/mp/tp/start', Number.isInteger(team) ? { mode, room, team } : { mode, room }, t.ticket)); return typeof r.mt === 'string' ? r.mt : null; } catch (e) { console.warn('[tp] start', e && e.message); return null; }
+  // opts: { ai?: boolean } marks whether any AI slot is in the match (AI matches are unranked)
+  async tpStart(mode, room, team, opts) {
+    try {
+      const body = { mode, room };
+      if (Number.isInteger(team)) body.team = team;
+      if (opts && opts.ai) body.ai = true;
+      const r = await this._withTicket((t) => this._relay('/mp/tp/start', body, t.ticket));
+      return typeof r.mt === 'string' ? r.mt : null;
+    } catch (e) { console.warn('[tp] start', e && e.message); return null; }
   }
-  // a match ended -> {ok, gained, tp, reason}. team: my team in a multiplayer match (default: the record that was
+  // a match ended -> {ok, gained, tp, reason, rank}. team: my team in a multiplayer match (default: the record that was
   // just stored, see onRecord). A multiplayer win waits on the server for the other players' reports (pending).
   async tpClaim(mt, result, team) {
-    if (!mt || (result !== 'won' && result !== 'lost')) return { ok: false, gained: 0, tp: this.tp.tp, reason: '' };
+    if (!mt || (result !== 'won' && result !== 'lost')) return { ok: false, gained: 0, tp: this.tp.tp, reason: '', rank: null };
     if (team == null && this._lastRec && this._lastRec.mode === 'mp' && this.now() - this._lastRec.at < 60000) team = this._lastRec.team;
     // (2026-11-23) pulls are 'lazy' now (up to 20 minutes old): the server builds the new ledger on the one sent here,
     // so a ledger another PC raised meanwhile is read first (1 read per match). Otherwise that PC's TP would be lost.
@@ -713,6 +722,12 @@ export class CloudSync {
         if (!r.pending || i >= 20) break;
         await new Promise((res) => this.setTimer(res, Math.max(1000, Math.min(10000, (r.retryIn | 0) || 5000))));
       }
+      if (r.rank && typeof r.rank === 'object') {
+        // why a match was not rated: the server's Turkish text, shown in the player's language
+        if (typeof r.rank.reason === 'string') r.rank.reason = srvTr(r.rank.reason);
+        this._rank = r.rank;
+        this._rankTop = null;
+      }
       if (r.ok && typeof r.ledger === 'string') {
         const st = this._st();
         if (r.ledger !== st.tp) { st.tp = r.ledger; st.tpDirty = true; this._save(); }
@@ -723,9 +738,24 @@ export class CloudSync {
           else this._dropTicket(true);
         }
         this._emit(); this.kick();
+      } else if (r.rank && typeof r.rank === 'object') {
+        this._emit();
       }
-      return { ok: !!r.ok, gained: r.gained | 0, tp: r.tp | 0, reason: srvTr(r.reason || '') };
-    } catch (e) { console.warn('[tp] claim', e && e.message); return { ok: false, gained: 0, tp: this.tp.tp, reason: tr('TP şu an hesaplanamadı ({0}).', (e && e.message) || e) }; }
+      return { ok: !!r.ok, gained: r.gained | 0, tp: r.tp | 0, reason: srvTr(r.reason || ''), rank: (r.rank && typeof r.rank === 'object') ? r.rank : null };
+    } catch (e) { console.warn('[tp] claim', e && e.message); return { ok: false, gained: 0, tp: this.tp.tp, reason: tr('TP şu an hesaplanamadı ({0}).', (e && e.message) || e), rank: null }; }
+  }
+  get rank() { return this._rank; }
+  // own server-verified skill rating summary -> {r, n, w, l, mp, mpNeed, placed, tier, ageOk, daysLeft} | null
+  async myRank() {
+    if (!this.loggedIn) return null;
+    const r = await this._withTicket(async (t) => {
+      let res;
+      try { res = await this.relayFetch(this.relayBase + '/mp/rank/me', { cache: 'no-store', headers: { 'X-Aevum-Ticket': t.ticket } }); } catch (e) { throw new CloudError('network', 'NETWORK', tr('Oyun sunucusuna ulaşılamadı.')); }
+      if (!res.ok) throw new CloudError(res.status === 401 ? 'auth' : 'server', 'RANK_' + res.status, tr('Sıralama alınamadı ({0}).', res.status), res.status);
+      return res.json();
+    });
+    if (r && typeof r === 'object') { this._rank = r; this._emit(); }
+    return this._rank;
   }
 
   // ---------- friends ----------
@@ -897,6 +927,18 @@ export class CloudSync {
     const j = await r.json();
     const data = { updated: Number(j && j.updated) || now, players: Array.isArray(j && j.players) ? j.players : [] };
     this._weekly = { at: now, data };
+    return data;
+  }
+  // ranked top 50 placed players by skill rating (server.js GET /mp/ranks, cached 1 min) -> {updated, players: [{name, avatar, r, tier, w, l}]}
+  async rankTop() {
+    const now = this.now();
+    if (this._rankTop && now - this._rankTop.at >= 0 && now - this._rankTop.at < 60000) return this._rankTop.data;
+    let r;
+    try { r = await this.relayFetch(this.relayBase + '/mp/ranks'); } catch (e) { throw new CloudError('network', 'NETWORK', tr('Oyun sunucusuna ulaşılamadı.')); }
+    if (!r.ok) throw new CloudError('server', 'RANKS_' + r.status, tr('Sıralama alınamadı ({0}).', r.status), r.status);
+    const j = await r.json();
+    const data = { updated: Number(j && j.updated) || now, players: Array.isArray(j && j.players) ? j.players : [] };
+    this._rankTop = { at: now, data };
     return data;
   }
   // a player's public card (name, avatar, games, wins) by account id, or null

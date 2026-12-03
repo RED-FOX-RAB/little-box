@@ -100,6 +100,7 @@ export function createIdentity(opts = {}) {
   const noAuth = !!opts.noAuth;
   const certsUrl = opts.certsUrl || CERTS_URL;
   const tpMinMs = opts.tpMinMs != null ? opts.tpMinMs : TP_MIN_MS;
+  const mpWaitMs = opts.mpWaitMs != null ? opts.mpWaitMs : MP_WAIT_MS;
   const testAccounts = !!opts.testAccounts;
   const uidStore = opts.uidStore || null;
   const log = opts.log || (() => {});
@@ -158,7 +159,11 @@ export function createIdentity(opts = {}) {
     let prof = null, tp = null;
     for (const x of Array.isArray(arr) ? arr : []) {
       if (!x.found) continue;
-      if (x.found.name.endsWith('/meta/profile')) prof = fields(x.found);
+      if (x.found.name.endsWith('/meta/profile')) {
+        prof = fields(x.found);
+        const ct = x.found.createTime ? Date.parse(x.found.createTime) : NaN;
+        if (Number.isFinite(ct) && ct > 0) prof._createTime = ct;
+      }
       else if (x.found.name.endsWith('/meta/tp')) tp = fields(x.found);
     }
     return { prof, ledger: tp && typeof tp.s === 'string' ? tp.s : null };
@@ -209,7 +214,7 @@ export function createIdentity(opts = {}) {
     let fb, prof, ledgerS = null;
     if (noAuth && body && body.dev) {
       const d = body.dev;
-      fb = String(d.fb || ''); prof = { uid: d.uid, name: d.name, avatar: d.av };
+      fb = String(d.fb || ''); prof = { uid: d.uid, name: d.name, avatar: d.av, created: d.created };
       if (!FB_RE.test(fb)) throw new IdentityError('BAD_DEV', 'dev kimliği geçersiz.', 400);
       ledgerS = typeof d.ledger === 'string' ? d.ledger : null;
     } else {
@@ -239,13 +244,17 @@ export function createIdentity(opts = {}) {
     }
     if (!prof || !UID_RE.test(prof.uid || '') || !cleanName(prof.name)) throw new IdentityError('NO_PROFILE', 'Hesap profili henüz hazır değil.', 409);
     const L = openLedger(ledgerS, fb);
-    const ident = { fb, uid: prof.uid, name: cleanName(prof.name), av: cleanAv(prof.avatar), tp: L ? L.tp : 0 };
+    const crRaw = prof._createTime != null ? prof._createTime : Number(prof.created);
+    const cr = Number.isFinite(crRaw) && crRaw > 0 ? Math.trunc(crRaw) : now();
+    const ident = { fb, uid: prof.uid, name: cleanName(prof.name), av: cleanAv(prof.avatar), tp: L ? L.tp : 0, cr };
     const exp = now() + TICKET_TTL;
     return { ticket: sign(keys, Object.assign({ k: 't', exp }, ident)), ident, exp };
   }
   // the same identity with a new TP (after a credited match, so the client needs no new /mp/auth) -> {ticket, ident, exp}
   function reticket(ident, tp) {
+    const cr = Number.isFinite(Number(ident.cr)) && Number(ident.cr) > 0 ? Math.trunc(Number(ident.cr)) : 0;
     const id = { fb: ident.fb, uid: ident.uid, name: cleanName(ident.name), av: cleanAv(ident.av), tp: Number.isInteger(tp) && tp >= 0 ? tp : ident.tp | 0 };
+    if (cr > 0) id.cr = cr;
     const exp = now() + TICKET_TTL;
     return { ticket: sign(keys, Object.assign({ k: 't', exp }, id)), ident: id, exp };
   }
@@ -253,7 +262,10 @@ export function createIdentity(opts = {}) {
   function checkTicket(s) {
     const o = unsign(keys, s);
     if (!o || o.k !== 't' || !(o.exp > now()) || !FB_RE.test(o.fb || '') || !UID_RE.test(o.uid || '')) return null;
-    return { fb: o.fb, uid: o.uid, name: cleanName(o.name), av: cleanAv(o.av), tp: o.tp | 0 };
+    const cr = Number.isFinite(Number(o.cr)) && Number(o.cr) > 0 ? Math.trunc(Number(o.cr)) : 0;
+    const id = { fb: o.fb, uid: o.uid, name: cleanName(o.name), av: cleanAv(o.av), tp: o.tp | 0 };
+    if (cr > 0) id.cr = cr;
+    return id;
   }
   // ---------- multiplayer matches (memory only: the server is a single instance) ----------
   // gid -> {id, room, t0, humans: Set(fb) (the room's accounts), holders: Map(fb -> team | null) (the accounts that
@@ -295,7 +307,11 @@ export function createIdentity(opts = {}) {
   }
 
   // a match starts: {mode 'sp'|'mp', room?, team?} -> signed match ticket. ctx (multiplayer, from the relay):
-  // {room, humans: [fb]} = the relay room this account is in and the verified accounts in it
+  // {room, humans: [fb]} = the relay room this account is in and the verified accounts in it.
+  // With ctx.slots (a Map fb -> team, from the 'start' message the relay saw from the room's host, server.js) the
+  // match is 'strict': its players and their teams are those slots, the team in the body is ignored, and an account
+  // that is not in the slots is never a holder (it cannot report for, nor be rated in, this match). ctx.startKey
+  // (the relay's id of that start) binds one group to one started match; ctx.startedAt is when the relay saw it.
   function matchStart(ident, body = {}, ctx = null) {
     if (!body || typeof body !== 'object') body = {};
     const t = now();
@@ -304,19 +320,62 @@ export function createIdentity(opts = {}) {
     let gid = null;
     if (mode === 'mp' && ctx && typeof ctx.room === 'string') {
       sweepGroups(t);
-      // every player of one match asks within a few seconds: they share one group (a new one once results came in)
+      const strict = ctx.slots instanceof Map && ctx.startKey != null;
+      // every player of one match asks within a few seconds: they share one group (a new one once results came in).
+      // A strict group belongs to one started match: the same start always finds the same group.
       let g = groups.get(roomGroup.get(ctx.room));
-      if (!g || t - g.t0 > MP_JOIN_MS || g.reports.size) {
-        g = { id: crypto.randomBytes(9).toString('hex'), room: ctx.room, t0: t, humans: new Set(), holders: new Map(), reports: new Map(), conflict: false };
+      const reuse = g && (strict ? g.strict && g.startKey === ctx.startKey : !g.strict && !(t - g.t0 > MP_JOIN_MS || g.reports.size));
+      if (!reuse) {
+        g = { id: crypto.randomBytes(9).toString('hex'), room: ctx.room, t0: t, humans: new Set(), holders: new Map(), holderInfo: new Map(), reports: new Map(), hasAi: false, conflict: false, ips: new Map(), vids: new Map(), rankPromise: null, rankResult: null, strict, startKey: strict ? ctx.startKey : null, startedAt: strict && Number.isFinite(ctx.startedAt) ? ctx.startedAt : null };
+        // strict: every human player of the start is a holder from the beginning, with the team of its slot
+        if (strict) for (const [fb, tm] of ctx.slots) if (typeof fb === 'string' && fb && g.holders.size < 16) g.holders.set(fb, okTeam(tm));
         groups.set(g.id, g); roomGroup.set(ctx.room, g.id);
       }
+      if ((ctx && ctx.hasAi) || body.ai === true || body.hasAi === true) g.hasAi = true;
       for (const fb of ctx.humans || []) if (typeof fb === 'string' && g.humans.size < 16) g.humans.add(fb);
       g.humans.add(ident.fb);
-      // the first team an account names for this match is its team (asking again cannot change it)
-      if (!g.holders.has(ident.fb) && g.holders.size < 16) g.holders.set(ident.fb, okTeam(body.team));
+      // the first team an account names for this match is its team (asking again cannot change it); a strict group
+      // never takes a holder from a request
+      if (!g.strict && !g.holders.has(ident.fb) && g.holders.size < 16) g.holders.set(ident.fb, okTeam(body.team));
+      if (g.holders.has(ident.fb)) {
+        const cr = Number.isFinite(Number(ident.cr)) && Number(ident.cr) > 0 ? Math.trunc(Number(ident.cr)) : 0;
+        g.holderInfo.set(ident.fb, { name: ident.name || '', av: ident.av || '', cr });
+      }
       gid = g.id;
     }
     return { mt: sign(keys, { k: 'm', fb: ident.fb, mid: crypto.randomBytes(9).toString('hex'), t0: t, mode, room, g: gid }) };
+  }
+  function firstWinTime(g) {
+    let min = null;
+    for (const r of g.reports.values()) if (r.result === 'won' && (min == null || r.t < min)) min = r.t;
+    return min;
+  }
+  function groupReady(g, t) {
+    if (!g) return { ready: false, waited: false };
+    if (g.conflict) return { ready: true, waited: false };
+    const wt0 = firstWinTime(g);
+    if (wt0 == null) return { ready: false, waited: false };
+    const holders = [...g.holders.keys()];
+    const missing = holders.some((fb) => !g.reports.has(fb));
+    if (!missing) return { ready: true, waited: false };
+    if (t - wt0 >= mpWaitMs) return { ready: true, waited: true };
+    return { ready: false, waited: false };
+  }
+  function activeGroupsOf(fb) {
+    const out = [];
+    for (const g of groups.values()) if (g.holders.has(fb) && !g.rankPromise) out.push(g);
+    return out;
+  }
+  function groupByRoom(room) {
+    const gid = roomGroup.get(room);
+    return gid ? groups.get(gid) || null : null;
+  }
+  function getGroup(gid) { return gid ? groups.get(gid) || null : null; }
+  function groupTeams(g) {
+    const out = new Map();
+    if (!g) return out;
+    for (const fb of g.holders.keys()) out.set(fb, teamKey(g, fb));
+    return out;
   }
   // a finished match: {mt, result 'won'|'lost', ledger} -> {ok, ledger, tp, gained, reason, pending?, retryIn?}
   // (a team in the claim is ignored: the team named at the match start counts)
@@ -330,25 +389,41 @@ export function createIdentity(opts = {}) {
     const L = openLedger(body.ledger, ident.fb);
     if (!L) return { ok: false, reason: 'TP kaydı doğrulanamadı.' };
     const keep = (reason, extra) => Object.assign({ ok: true, ledger: body.ledger || sign(keys, L), tp: L.tp, gained: 0, reason }, extra || null);
-    if (L.mids.includes(m.mid) || midCredited(m.mid, t)) return keep('Bu maç zaten sayıldı.');
+    // (a multiplayer claim again: no TP, but its match's rank may be settled now, see server.js settleGroup)
+    if (L.mids.includes(m.mid) || midCredited(m.mid, t)) return keep('Bu maç zaten sayıldı.', m.mode === 'mp' && m.g && groups.has(m.g) ? { _mp: { gid: m.g, t } } : null);
     const result = body.result;
     if (result !== 'won' && result !== 'lost') return { ok: false, reason: 'Sonuç geçersiz.' };
-    if (t - m.t0 < tpMinMs) return keep('Maç ' + Math.round(tpMinMs / 60000) + ' dakikadan kısa sürdü: TP verilmez.');
-    // matches of one account do not overlap: one that started before the last counted match ended is not counted
-    if (m.t0 < L.last - 60000) return keep('Aynı anda oynanan ikinci maç: TP verilmez.');
+    // multiplayer: the match's group keeps this account's first report before anything else, also for a claim that
+    // gives no TP (a short match): the rank of the match is then measured to its first report (srv/ranks.mjs)
+    let g = null, rep = null;
     if (m.mode === 'mp') {
-      const g = m.g ? groups.get(m.g) : null;
-      if (!g && result === 'won') return keep('Maçın sonucu sunucuda doğrulanamadı: galibiyet TP vermez.');
+      g = m.g ? groups.get(m.g) : null;
+      // a strict match takes reports only from the players of its start: anyone else in the room is not in it
+      if (g && g.strict && !g.holders.has(ident.fb)) g = null;
       if (g) {
-        let rep = g.reports.get(ident.fb);
+        if (g.holders.has(ident.fb)) {
+          const prev = g.holderInfo.get(ident.fb) || {};
+          const cr = Number.isFinite(Number(ident.cr)) && Number(ident.cr) > 0 ? Math.trunc(Number(ident.cr)) : (prev.cr || 0);
+          g.holderInfo.set(ident.fb, { name: ident.name || prev.name || '', av: ident.av || prev.av || '', cr });
+        }
+        rep = g.reports.get(ident.fb);
         if (!rep) {
           rep = { result, t };
           g.reports.set(ident.fb, rep);
           checkConflict(g);
         }
-        if (rep.result !== result) return keep('Bu maç için başka bir sonuç bildirildi.');
+      }
+    }
+    const mpRef = g ? { _mp: { gid: g.id, t } } : null;
+    if (t - m.t0 < tpMinMs) return keep('Maç ' + Math.round(tpMinMs / 60000) + ' dakikadan kısa sürdü: TP verilmez.', mpRef);
+    // matches of one account do not overlap: one that started before the last counted match ended is not counted
+    if (m.t0 < L.last - 60000) return keep('Aynı anda oynanan ikinci maç: TP verilmez.', mpRef);
+    if (m.mode === 'mp') {
+      if (!g && result === 'won') return keep('Maçın sonucu sunucuda doğrulanamadı: galibiyet TP vermez.');
+      if (g) {
+        if (rep.result !== result) return keep('Bu maç için başka bir sonuç bildirildi.', { _mp: { gid: g.id, t } });
         if (result === 'won') {
-          if (g.conflict) return keep('Oyuncuların bildirdiği sonuçlar çelişiyor: galibiyet TP vermez.');
+          if (g.conflict) return keep('Oyuncuların bildirdiği sonuçlar çelişiyor: galibiyet TP vermez.', { _mp: { gid: g.id, t } });
           // wait for every account that asked for a ticket of this match (not every account in the room); with
           // players on different start teams, also for at least one loss. MP_WAIT_MS at most: a player who left
           // never reports (an all-win of two teams is a conflict, above)
@@ -356,12 +431,12 @@ export function createIdentity(opts = {}) {
           const missing = holders.some((fb) => !g.reports.has(fb));
           const multiTeam = new Set(holders.map((fb) => teamKey(g, fb))).size > 1;
           const aLoss = [...g.reports.values()].some((x) => x.result === 'lost');
-          if ((missing || (multiTeam && !aLoss)) && t - rep.t < MP_WAIT_MS) return keep('Diğer oyuncuların sonucu bekleniyor.', { pending: true, retryIn: 5000 });
+          if ((missing || (multiTeam && !aLoss)) && t - rep.t < mpWaitMs) return keep('Diğer oyuncuların sonucu bekleniyor.', { pending: true, retryIn: 5000, _mp: { gid: g.id, t, pending: true } });
         }
       }
     }
     const wt = L.wt.filter((x) => t - x < TP_WIN_CAP_MS);
-    if (result === 'won' && wt.length >= TP_WIN_CAP) return keep('Bir saatte en çok ' + TP_WIN_CAP + ' galibiyet TP verir.');
+    if (result === 'won' && wt.length >= TP_WIN_CAP) return keep('Bir saatte en çok ' + TP_WIN_CAP + ' galibiyet TP verir.', m.mode === 'mp' && m.g ? { _mp: { gid: m.g, t } } : null);
     const gained = result === 'won' ? TP_WIN : TP_LOSS;
     const N = { v: 1, fb: L.fb, tp: L.tp + gained, w: L.w + (result === 'won' ? 1 : 0), l: L.l + (result === 'lost' ? 1 : 0), n: L.n + 1, last: t, mids: L.mids.concat([m.mid]).slice(-LEDGER_MIDS), wt: result === 'won' ? wt.concat([t]) : wt };
     const ledger = sign(keys, N);
@@ -369,7 +444,9 @@ export function createIdentity(opts = {}) {
     creditedMids.set(m.mid, t);
     const c = accounts.get(ident.fb);
     if (c) c.ledgerS = ledger;   // (the cached account shows the new TP in its next ticket)
-    return { ok: true, ledger, tp: N.tp, gained, reason: '', _meta: { mid: m.mid, t0: m.t0, result } };
+    const out = { ok: true, ledger, tp: N.tp, gained, reason: '', _meta: { mid: m.mid, t0: m.t0, result } };
+    if (m.mode === 'mp' && m.g) out._mp = { gid: m.g, t };
+    return out;
   }
   // the client asks what its stored ledger is worth
   function ledgerInfo(ident, s) {
@@ -377,5 +454,5 @@ export function createIdentity(opts = {}) {
     return L ? { ok: true, tp: L.tp, w: L.w, l: L.l, n: L.n } : { ok: false, tp: 0 };
   }
 
-  return { verifyIdToken, readAccount, auth, reticket, checkTicket, matchStart, matchClaim, ledgerInfo, openLedger, _sign: (o) => sign(keys, o) };
+  return { verifyIdToken, readAccount, auth, reticket, checkTicket, matchStart, matchClaim, ledgerInfo, openLedger, getGroup, groupByRoom, activeGroupsOf, groupReady, groupTeams, _sign: (o) => sign(keys, o) };
 }
