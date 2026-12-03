@@ -122,8 +122,9 @@ try {
   ok((await delPhoto(T1)).status === 200, 'DELETE /mp/photo succeeds');
   ok((await getPhoto(id2)).status === 404, 'GET after DELETE -> 404');
 
-  // 7) Missing / invalid ids -> 404
-  ok((await getPhoto('aaaaaaaaaaaa')).status === 404, 'missing photo id -> 404');
+  // 7) Missing / invalid ids -> 404 with 5 min cache header
+  const missRes = await getPhoto('aaaaaaaaaaaa');
+  ok(missRes.status === 404 && missRes.headers.get('cache-control') === 'public, max-age=300', 'missing photo id -> 404 with public, max-age=300');
   ok((await getPhoto('BAD_ID')).status === 404, 'invalid photo id -> 404');
   ok((await fetch(base + '/mp/photo/..%2fserver.js')).status === 404, 'encoded path traversal -> 404');
 
@@ -172,6 +173,15 @@ try {
   const idx = await fetch(base + '/');
   const csp = idx.headers.get('content-security-policy-report-only') || idx.headers.get('content-security-policy') || '';
   ok(/img-src[^;]*'self'/.test(csp), 'CSP img-src allows self');
+
+  // 11) Cache-miss rate limit (30/min per IP -> 429) without limiting cached photo hits
+  let miss429 = 0;
+  for (let i = 0; i < 35; i++) {
+    const mr = await getPhoto('miss' + String(i).padStart(8, '0'));
+    if (mr.status === 429) miss429++;
+  }
+  ok(miss429 >= 1, `cache-miss flood rate limited with 429 (${miss429} limited)`);
+  ok((await getPhoto(jb.id)).status === 200, 'cached photo hit still returns 200 during miss rate limit');
 } catch (e) {
   fails++; console.log('  FAIL ' + ((e && e.stack) || e));
 } finally {

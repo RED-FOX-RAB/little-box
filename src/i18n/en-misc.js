@@ -721,4 +721,5 @@ export default {
   'Fotoğraf şu an kaydedilemedi.': 'Could not save photo right now.',
   'İstek okunamadı.': 'Could not read request.',
   'Geçersiz istek.': 'Invalid request.',
+  'Çok fazla istek; biraz bekle.': 'Too many requests; please wait.',
 };
