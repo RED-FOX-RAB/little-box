@@ -1792,11 +1792,11 @@ export class Game {
   }
   // true when `owner` (or any active player when omitted) can place a dock reachable on land from their start (or already owns one)
   hasDockWater(owner = null) {
-    const m = this.map, N = m.size, T = m.tiles, B = m.blocked, R = this.resAt, bAt = this._bAt;
+    const m = this.map, N = m.size, T = m.tiles;
     const blkV = this._blkV || 0, bLen = this.buildings.length, bVer = this._bFogVer || 0;
-    if (!this._hasDockWater) { this._landReachC = null; this._navSailM = null; }
+    if (!this._hasDockWater) { this._landReachC = null; this._navSailM = null; this._dockWaterStatic = null; }
     if (!this._hasDockWater || this._hasDockWater.map !== m || this._hasDockWater.blkV !== blkV || this._hasDockWater.bLen !== bLen || this._hasDockWater.bVer !== bVer) {
-      this._hasDockWater = { map: m, blkV, bLen, bVer, by: new Map(), ps: null };
+      this._hasDockWater = { map: m, blkV, bLen, bVer, by: new Map() };
     }
     const cache = this._hasDockWater;
     const key = owner == null ? -1 : owner;
@@ -1816,26 +1816,25 @@ export class Game {
     }
     const sz = BUILDINGS.dock.size;
     const minW = Math.max(2, sz - 1), minL = Math.max(3, sz), maxW = sz * sz - minL;
-    const sail = this._navSailMask();
-    let ps = cache.ps;
-    if (!ps) {
+    // tiles never change after map gen: cache the sail bounding box and water prefix sum once per map
+    let ps = this._dockWaterStatic;
+    if (!ps || ps.map !== m) {
+      const sail = this._navSailMask();
       let sx0 = N, sx1 = -1, sz0 = N, sz1 = -1;
       const W = N + 1;
-      const wSum = new Int32Array(W * W), oSum = new Int32Array(W * W);
+      const wSum = new Int32Array(W * W);
       for (let z = 0; z < N; z++) {
         const row = z * N, pRow = (z + 1) * W, prevRow = z * W;
-        let rw = 0, ro = 0;
+        let rw = 0;
         for (let x = 0; x < N; x++) {
           const i = row + x;
           if (sail[i]) { if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (z < sz0) sz0 = z; if (z > sz1) sz1 = z; }
           const t = T[i];
           if (t === 3 || t === 4) rw++;
-          if (t === 5 || B[i] !== 0 || (bAt && bAt[i]) || R[i]) ro++;
           wSum[pRow + x + 1] = wSum[prevRow + x + 1] + rw;
-          oSum[pRow + x + 1] = oSum[prevRow + x + 1] + ro;
         }
       }
-      ps = cache.ps = { sx0, sx1, sz0, sz1, wSum, oSum, W };
+      ps = this._dockWaterStatic = { map: m, sx0, sx1, sz0, sz1, wSum, W };
     }
     if (ps.sx0 > ps.sx1) { cache.by.set(key, false); return false; }
     let txMin = Math.max(1, ps.sx0 - sz - 1), txMax = Math.min(N - 1 - sz, ps.sx1 + 2);
@@ -1849,12 +1848,10 @@ export class Game {
       tzMin = Math.max(tzMin, lr.rz0 - sz); tzMax = Math.min(tzMax, lr.rz1 + 1);
     }
     let found = false;
-    const { wSum, oSum, W } = ps;
+    const { wSum, W } = ps;
     outer: for (let tz = tzMin; tz <= tzMax; tz++) {
       const r0 = tz * W, r1 = (tz + sz) * W;
       for (let tx = txMin; tx <= txMax; tx++) {
-        const obs = oSum[r1 + tx + sz] - oSum[r0 + tx + sz] - oSum[r1 + tx] + oSum[r0 + tx];
-        if (obs !== 0) continue;
         const w = wSum[r1 + tx + sz] - wSum[r0 + tx + sz] - wSum[r1 + tx] + wSum[r0 + tx];
         if (w < minW || w > maxW) continue;
         if (!this.canPlace('dock', tx, tz, owner)) continue;
@@ -1892,11 +1889,10 @@ export class Game {
     if (p.age >= 4) return { ok: false, reason: 'Zaten son çağdasın' };
     if (this.buildings.some(b => b.owner === owner && b.queue.some(q => q.kind === 'age'))) return { ok: false, reason: 'Çağ atlama sürüyor' };
     const a = AGES[p.age + 1];
-    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1 };
+    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1, dock: 1 };
     let avail = 0;
     for (const [id, b] of Object.entries(BUILDINGS)) {
       if (excl[id] || b.legacy || (b.age | 0) > (p.age | 0)) continue;
-      if (id === 'dock' && !this.hasDockWater(owner)) continue;
       avail++;
     }
     const reqB = Math.min(a.reqBuildings, avail);

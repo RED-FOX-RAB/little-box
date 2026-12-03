@@ -106,5 +106,19 @@ for (const [mt, size, seed] of [['highlands', 192, 17], ['plains', 128, 14]]) {
   ok(a.hasDockWater(0) === b.hasDockWater(0) && a.hasDockWater(1) === b.hasDockWater(1) && a.hash() === b.hash(), 'deterministic and identical across peers');
 }
 
+// 6) Perf: wSum + sail bbox cached once per map across _blkV bumps, and canAgeUp does not trigger hasDockWater
+{
+  const g = new Game({ mapSize: 128, mapType: 'islands', enemies: 1, seed: 7, fog: 'explored' });
+  g.canAgeUp(0);
+  ok(!g._dockWaterStatic && !g._hasDockWater, 'canAgeUp does not compute hasDockWater');
+  ok(g.hasDockWater(0) === true, 'islands has dock water');
+  const st0 = g._dockWaterStatic;
+  const wSum0 = st0 && st0.wSum;
+  ok(!!wSum0 && !('oSum' in st0), 'static cache keeps wSum only (no oSum)');
+  g._blkV = (g._blkV || 0) + 1;
+  ok(g.hasDockWater(0) === true, 'hasDockWater still true after _blkV bump');
+  ok(g._dockWaterStatic === st0 && g._dockWaterStatic.wSum === wSum0, 'wSum reused without reallocation after _blkV bump');
+}
+
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 process.exit(fails.length ? 1 : 0);
