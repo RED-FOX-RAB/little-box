@@ -2909,6 +2909,12 @@ export class Game {
         const push = Math.min(minD - td, Math.max(0, R - 1.0 - BACK));
         rx -= dx * push; rz -= dz * push;
       }
+      // Never walk backwards away from the commanded target when already at a safe distance (>= minD):
+      // hold (or close only lateral offset) while the soldiers move past into the lead.
+      const toRear = (rx - u.x) * dx + (rz - u.z) * dz;
+      if (toRear < 0 && dhypot(u.x - tx, u.z - tz) >= minD) {
+        rx -= dx * toRear; rz -= dz * toRear;
+      }
     }
     const N = this.map.size;
     rx = Math.min(N - 1.01, Math.max(1, rx)); rz = Math.min(N - 1.01, Math.max(1, rz));
