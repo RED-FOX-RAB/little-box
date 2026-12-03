@@ -12,6 +12,7 @@
   // AEVUM_NO_AUTH=1 (local tests only): the relay also accepts peers without a ticket and dev identities.
   const { pathToFileURL } = await import('node:url');
   const IDM = await import(pathToFileURL(path.join(ROOT, 'srv', 'identity.mjs')).href);
+  const AVM = await import(pathToFileURL(path.join(ROOT, 'src', 'avatars.js')).href);
   const NO_AUTH = /^(1|true|yes)$/i.test(process.env.AEVUM_NO_AUTH || '');
   // AEVUM_TEST_ACCOUNTS=1 (local tests only): aevum-test-*@example.com password accounts are accepted as well
   const TEST_ACCOUNTS = /^(1|true|yes)$/i.test(process.env.AEVUM_TEST_ACCOUNTS || '');
@@ -1147,8 +1148,15 @@
         if (!body || typeof body !== 'object') { reply(res, 400, J, '{"error":"bad json"}'); return; }
         const fail = (code, msg) => reply(res, code, J, JSON.stringify({ error: msg }));
         if (url.pathname === '/mp/auth') {
-          ID.auth(body).then((r) => {
+          ID.auth(body).then(async (r) => {
             if (isBanned(r.ident.fb, req)) { noteBannedIp(r.ident.fb, req); fail(403, 'Bu hesap oyundan uzaklaştırıldı.'); return; }
+            if (typeof r.ident.av === 'string' && r.ident.av.startsWith('ph-')) {
+              const pm = PHOTO_AV_RE.exec(r.ident.av);
+              const entry = pm ? await loadPhoto(pm[1]) : null;
+              if (!entry || entry.fb !== r.ident.fb) {
+                r = ID.reticket(Object.assign({}, r.ident, { av: AVM.defaultAvatar(r.ident.uid) }), r.ident.tp);
+              }
+            }
             WEEKLY.touch(r.ident);
             reply(res, 200, J, JSON.stringify(Object.assign(r, OWNERS.has(r.ident.fb) ? { owner: true } : {})));
           }, (e) => {

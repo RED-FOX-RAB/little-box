@@ -48,10 +48,11 @@ const srv = await startServer(port, {
 });
 
 try {
-  const auth = async (fb, uid, name, av = 'crown') => {
+  const authFull = async (fb, uid, name, av = 'crown') => {
     const r = await fetch(base + '/mp/auth', { method: 'POST', body: JSON.stringify({ dev: { fb, uid, name, av } }) });
-    return (await r.json()).ticket;
+    return r.json();
   };
+  const auth = async (fb, uid, name, av = 'crown') => (await authFull(fb, uid, name, av)).ticket;
   const postPhoto = (tk, body, raw) => fetch(base + '/mp/photo', {
     method: 'POST',
     headers: Object.assign({ 'Content-Type': 'application/json' }, tk ? { 'X-Aevum-Ticket': tk } : {}),
@@ -115,10 +116,25 @@ try {
   const g2 = await getPhoto(id2);
   ok(g2.status === 200 && Buffer.compare(Buffer.from(await g2.arrayBuffer()), jpg2) === 0, 'second photo served with new bytes');
 
-  // 5) Another user cannot delete T1's photo even if its ticket claims T1's av
-  const T2forged = await auth('photouser2', '2'.repeat(32), 'Veli', 'ph-' + id2);
-  await delPhoto(T2forged);
-  ok((await getPhoto(id2)).status === 200, 'another user cannot delete T1 photo via forged av');
+  // 5) Foreign photo id is rejected at /mp/auth (and another user cannot delete T1's photo)
+  const ownAuth = await authFull('photouser1', '1'.repeat(32), 'Ali', 'ph-' + id2);
+  ok(ownAuth.ident && ownAuth.ident.av === 'ph-' + id2, 'owner gets its own ph- avatar in relay ticket');
+  const foreignAuth = await authFull('photouser2', '2'.repeat(32), 'Veli', 'ph-' + id2);
+  const def2 = defaultAvatar('2'.repeat(32));
+  ok(foreignAuth.ident && foreignAuth.ident.av === def2, 'foreign ph- avatar falls back to default preset in relay ticket');
+  const gcForeign = await fetch(base + '/mp/gchat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Aevum-Ticket': foreignAuth.ticket },
+    body: JSON.stringify({ text: 'selam' }),
+  });
+  const gcLine = (await gcForeign.json()).m;
+  ok(gcForeign.status === 200 && gcLine && gcLine.av === def2, 'chat line carries default preset instead of foreign photo');
+  const missingAuth = await authFull('photouser2', '2'.repeat(32), 'Veli', 'ph-zzzzzzzzzzzz');
+  ok(missingAuth.ident && missingAuth.ident.av === def2, 'non-existent ph- avatar falls back to default preset in relay ticket');
+  const malformedAuth = await authFull('photouser2', '2'.repeat(32), 'Veli', 'ph-short');
+  ok(malformedAuth.ident && malformedAuth.ident.av === def2, 'malformed ph- avatar falls back to default preset in relay ticket');
+  await delPhoto(foreignAuth.ticket);
+  ok((await getPhoto(id2)).status === 200, 'another user cannot delete T1 photo');
 
   // 6) Own DELETE removes the photo
   ok((await delPhoto(T1)).status === 200, 'DELETE /mp/photo succeeds');
