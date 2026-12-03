@@ -4,6 +4,25 @@
 // "Katkıda bulunanlar" with a link to their GitHub profile.
 export const CHANGELOG = [
   {
+    v: '0.9.20', date: '2026-12-03', title: 'Profil Fotoğrafı ve Düzeltmeler',
+    items: [
+      'Profil ekranında Avatarı Değiştir altına Fotoğraf Yükle düğmesi geldi: kendi fotoğrafını profil resmi yapabilirsin, fotoğraf kare olarak kırpılıp küçültülür. Fotoğrafı Kaldır ile eski avatarına dönebilirsin. Uygunsuz fotoğraf yükleyen hesaplar uyarısız kapatılır.',
+      'Tren, istasyon ve raylar şimdilik oyundan kaldırıldı: inşa menüsünde Ulaşım bölümü yok, trenler artık altın getirmiyor ve Çelik Raylar teknolojisi kalktı. Eski kayıtlardaki istasyon ve raylar yerinde durur, silinebilir.',
+      'Okçu, arbaletçi ve tüfekli gibi menzilli piyadeleri seçince çıkan kesikli menzil halkası kaldırıldı. Toplarda, savaş gemilerinde ve kule yerleştirirken menzil gösterilmeye devam ediyor.',
+      'Ana menünün üst çubuğunda Destek Ol düğmesi var: oyunun sunucu ve geliştirme masraflarına bağışla katkı verebilirsin. Bağış oyunda avantaj vermez. Sol alt köşe sadeleşti.',
+      'Kayıtlı tek oyunculu bir oyun yüklenince binaların görünmemesi ve köylülerin kullanılamaması düzeldi.',
+      'Suyu olmayan ya da iskele kurulamayan haritalarda çağ atlama listesinde iskele artık gösterilmiyor.',
+      'Tarlada çalışan bir köylüye saldır deyince askerler artık tarlayı değil köylüyü hedef alıyor.',
+      'Saldırı emrinde şifacılar hedeften geri geri uzaklaşmıyor ya da ordunun önüne geçmiyor; ordunun arkasında, iyileştirebilecekleri mesafede kalıyorlar.',
+      'Çok oyunculuda bir oyuncu maçtan çıkınca ekranda takılı kalan bekleme uyarısı kalkıyor; uyarıların sağında kapatma çarpısı var.',
+      'Bir madenin ya da çalılığın hemen yanına tıklayınca köylüler ve toplanma noktası artık madeni seçiyor; köylüler işe gidiyor.',
+      'Kuleler ve kaleler kurulduktan sonra artık taşınamıyor. Diğer binaları taşımak eskisi gibi.',
+      'Sohbette mesaj 200 karakteri geçince kaç karakter kaldığı ya da ne kadar aşıldığı görünüyor ve metin gönderilirken sessizce kesilmiyor. @claude içeren mesajlar 1000 karaktere kadar yazılabilir.',
+      'Pazarda al ve sat düğmelerine basılı tutunca işlem tekrar tekrar yapılıyor.',
+      'L tuşu seçili kara birliklerini en yakın, yeri olan kendi nakliye gemine bindiriyor.',
+    ],
+  },
+  {
     v: '0.9.19', date: '2026-12-02', title: 'Oda Sohbeti, Teslim Ol ve Hata Düzeltmeleri',
     items: [
       'Bir balık sürüsünde en fazla 3 balıkçı gemisi yan yana çalışıyor; fazlası yakındaki başka bir sürüye gidiyor, yoksa biraz daha uzaktan balık tutuyor. Kalabalık sürülerde gemiler artık takılı kalmıyor.',
