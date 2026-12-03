@@ -819,9 +819,11 @@
           const slots = new Map();
           for (const s of sl) {
             if (!s || typeof s !== 'object' || s.spectator || s.kind !== 'human' || typeof s.peer !== 'string') continue;
-            // the slot's peer id -> its verified account (connected now, or the account that owns that peer id here)
+            // the slot's peer id -> the verified account CONNECTED in the room right now. (Not r.owners: a host could put
+            // the old peer id of someone who once passed through the lobby into a hand-made start and take that account's
+            // rating while it is away; an unmapped slot simply has no holder, so such a match cannot be rated.)
             const o = r.get(s.peer);
-            const fb = (o && o.ident && o.ident.fb) || (r.owners && r.owners.get(s.peer)) || null;
+            const fb = (o && o.ident && o.ident.fb) || null;
             if (fb && !slots.has(fb) && slots.size < 16) slots.set(fb, Number.isInteger(s.team) ? s.team : null);
           }
           r.startSlots = slots;
@@ -1440,7 +1442,11 @@
                 if (!mp.pending) {
                   const st = ID.groupReady(g, mp.t);
                   if (st.ready || g.rankPromise) {
-                    const rankRes = await settleGroup(g, mp.t, st.waited);
+                    // (at most 4 s: a slow Firestore never holds up the TP answer; the settle goes on and the player sees the
+                    // new rating in the profile)
+                    let rankT = null;
+                    const rankRes = await Promise.race([settleGroup(g, mp.t, st.waited), new Promise((ok) => { rankT = setTimeout(() => ok(null), 4000); })]);
+                    clearTimeout(rankT);
                     if (rankRes) {
                       const mine = rankRes.changes && rankRes.changes.get(me.fb);
                       r.rank = mine ? Object.assign({}, mine) : Object.assign(RANKS.summary(me.fb, me.cr), { delta: 0, rated: false, placement: false, reason: rankRes.reason || '' });
