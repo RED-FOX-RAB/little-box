@@ -319,8 +319,8 @@ export function createRanks({
 
   // Settle a finished multiplayer match once.
   // match: {
-  //   t0: ms epoch start,
-  //   t: ms epoch settle (optional, defaults to now()),
+  //   t0: ms epoch start (the server's time of the match start),
+  //   t: ms epoch settle (optional, defaults to now()); the match ends at its first report (see below),
   //   hasAi: bool,
   //   conflict: bool,
   //   holders: Map(fb -> teamKey string),
@@ -340,7 +340,17 @@ export function createRanks({
       return unranked('Yeterli insan oyuncu yok.');
     }
     const t = match.t != null ? match.t : now();
-    if (match.t0 == null || t - match.t0 < rankMinMs) {
+    // the match's length: from its start (t0, when the relay saw the host's start) to its end, which is the first
+    // report of a player (the first win report with 3+ teams, where a beaten player reports while the others play
+    // on), not the time of the claim that settles it: a winner cannot hold back his claim to pass the 5 minutes
+    let end = t;
+    const nTeams = new Set(match.holders.values()).size;
+    for (const [fb, rep] of match.reports || []) {
+      if (!rep || !match.holders.has(fb) || !Number.isFinite(rep.t)) continue;
+      if (nTeams > 2 && rep.result !== 'won') continue;
+      if (rep.t < end) end = rep.t;
+    }
+    if (match.t0 == null || end - match.t0 < rankMinMs) {
       return unranked('Maç 5 dakikadan kısa sürdü: dereceli sayılmaz.');
     }
     if (match.hasAi) {

@@ -529,7 +529,8 @@
   function settleGroup(g, t, waited) {
     if (g.rankPromise) return g.rankPromise;
     const p = RANKS.settleMatch({
-      t0: g.t0,
+      // the start the relay saw (noteLobby), not the first /mp/tp/start: a player cannot ask for a ticket early
+      t0: g.strict ? g.startedAt : g.t0,
       t,
       hasAi: !!g.hasAi,
       conflict: !!g.conflict,

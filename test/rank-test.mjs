@@ -95,6 +95,18 @@ const DAY = 86400000;
   const unranked = async (m, re, label) => { const r0 = rE(), n0 = R.summary('E').mp; const x = await R.settleMatch(m); ok(!x.rated && !x.placement && re.test(x.reason) && rE() === r0 && R.summary('E').mp === n0, label + ' (' + x.reason + ')'); };
   // short match
   await unranked(match({ E: 0, F: 1 }, 0, { extra: { t0: clock - RANK_MIN_MS + 1000 } }), /5 dakikadan kısa/, 'short: under 5 minutes -> unranked');
+  // the end is the first report, not the claim that settles: a 2-minute win claimed at minute 10 is short
+  {
+    const m = match({ E: 0, F: 1 }, 0);
+    m.reports.get('F').t = m.t0 + 2 * 60000;
+    await unranked(m, /5 dakikadan kısa/, 'short: measured to the first report (the loser reported at minute 2)');
+    // 3+ teams: a beaten player's early loss is not the end of the match (only the first win report is)
+    const m3 = match({ E: 0, F: 1, A: 2 }, 0);
+    m3.reports.get('A').t = m3.t0 + 60000;
+    m3.hasAi = true;   // (the next check after the length: nothing is rated here)
+    const x3 = await R.settleMatch(m3);
+    ok(/Yapay/.test(x3.reason),'short: with 3 teams an early loss report does not end the match (' + x3.reason + ')');
+  }
   // AI in the match
   await unranked(match({ E: 0, F: 1 }, 0, { extra: { hasAi: true } }), /Yapay zekâ/, 'ai: a match with AI -> unranked');
   // same IP / same browser id between opponents
@@ -162,6 +174,16 @@ const DAY = 86400000;
   ok(ID.groupByRoom('R1') === g, 'strict group: the same start -> the same group (even after reports)');
   ID.matchStart(who('fA'), { mode: 'mp', room: 'R1' }, ctx({ startKey: 8 }));
   ok(ID.groupByRoom('R1') !== g && ID.groupByRoom('R1').strict, 'strict group: a new start -> a new group');
+  // a claim under the 5-minute TP limit gives no TP, but its report is kept: the match is known to be short
+  const ID2 = createIdentity({ keys: [Buffer.from('rank-test-key-0123456789')], noAuth: true, now: () => clock, mpWaitMs: 1000 });
+  const ctx2 = { room: 'R2', humans: ['fA', 'fB'], slots, startKey: 9, startedAt: clock };
+  ID2.matchStart(who('fA'), { mode: 'mp', room: 'R2' }, ctx2);
+  const mtB2 = ID2.matchStart(who('fB'), { mode: 'mp', room: 'R2' }, ctx2).mt;
+  clock += 2 * 60000;
+  const cs = ID2.matchClaim(who('fB'), { mt: mtB2, result: 'lost', ledger: '' });
+  const g2 = ID2.groupByRoom('R2');
+  ok(!cs.gained && /kısa/.test(cs.reason) && g2.reports.get('fB') && g2.reports.get('fB').t === clock && cs._mp && cs._mp.gid === g2.id, 'short claim: no TP, but the report is kept for the rank (' + cs.reason + ')');
+  ok(g2.startedAt === clock - 2 * 60000, 'strict group: the start time is the relay\'s');
 }
 
 // ---------- the relay endpoints ----------

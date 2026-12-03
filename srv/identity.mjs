@@ -393,26 +393,34 @@ export function createIdentity(opts = {}) {
     if (L.mids.includes(m.mid) || midCredited(m.mid, t)) return keep('Bu maç zaten sayıldı.', m.mode === 'mp' && m.g && groups.has(m.g) ? { _mp: { gid: m.g, t } } : null);
     const result = body.result;
     if (result !== 'won' && result !== 'lost') return { ok: false, reason: 'Sonuç geçersiz.' };
-    if (t - m.t0 < tpMinMs) return keep('Maç ' + Math.round(tpMinMs / 60000) + ' dakikadan kısa sürdü: TP verilmez.');
-    // matches of one account do not overlap: one that started before the last counted match ended is not counted
-    if (m.t0 < L.last - 60000) return keep('Aynı anda oynanan ikinci maç: TP verilmez.');
+    // multiplayer: the match's group keeps this account's first report before anything else, also for a claim that
+    // gives no TP (a short match): the rank of the match is then measured to its first report (srv/ranks.mjs)
+    let g = null, rep = null;
     if (m.mode === 'mp') {
-      let g = m.g ? groups.get(m.g) : null;
+      g = m.g ? groups.get(m.g) : null;
       // a strict match takes reports only from the players of its start: anyone else in the room is not in it
       if (g && g.strict && !g.holders.has(ident.fb)) g = null;
-      if (!g && result === 'won') return keep('Maçın sonucu sunucuda doğrulanamadı: galibiyet TP vermez.');
       if (g) {
         if (g.holders.has(ident.fb)) {
           const prev = g.holderInfo.get(ident.fb) || {};
           const cr = Number.isFinite(Number(ident.cr)) && Number(ident.cr) > 0 ? Math.trunc(Number(ident.cr)) : (prev.cr || 0);
           g.holderInfo.set(ident.fb, { name: ident.name || prev.name || '', av: ident.av || prev.av || '', cr });
         }
-        let rep = g.reports.get(ident.fb);
+        rep = g.reports.get(ident.fb);
         if (!rep) {
           rep = { result, t };
           g.reports.set(ident.fb, rep);
           checkConflict(g);
         }
+      }
+    }
+    const mpRef = g ? { _mp: { gid: g.id, t } } : null;
+    if (t - m.t0 < tpMinMs) return keep('Maç ' + Math.round(tpMinMs / 60000) + ' dakikadan kısa sürdü: TP verilmez.', mpRef);
+    // matches of one account do not overlap: one that started before the last counted match ended is not counted
+    if (m.t0 < L.last - 60000) return keep('Aynı anda oynanan ikinci maç: TP verilmez.', mpRef);
+    if (m.mode === 'mp') {
+      if (!g && result === 'won') return keep('Maçın sonucu sunucuda doğrulanamadı: galibiyet TP vermez.');
+      if (g) {
         if (rep.result !== result) return keep('Bu maç için başka bir sonuç bildirildi.', { _mp: { gid: g.id, t } });
         if (result === 'won') {
           if (g.conflict) return keep('Oyuncuların bildirdiği sonuçlar çelişiyor: galibiyet TP vermez.', { _mp: { gid: g.id, t } });
