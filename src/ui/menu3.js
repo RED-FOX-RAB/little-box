@@ -16,6 +16,10 @@ import {
 } from './menu-shared.js';
 import { withBusy } from './busy.js';
 import { privacyLink } from './privacy-ui.js';
+
+// (owner 2026-12-03) the donation page
+const SUPPORT_URL = 'https://buymeacoffee.com/sibersorfcu/e/605401';
+const SVG_CUP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3c-.6.8-.6 1.7 0 2.5M11.5 3c-.6.8-.6 1.7 0 2.5"/></svg>';
 import { ITEM_ARTS, BANNER_SVG, SVG_SWORDS2, SVG_CHEV, SVG_PLANE, SVG_HAMMER, SVG_FLOPPY, laurel } from './menu3-art.js';
 
 export { MENU3 };
@@ -207,16 +211,28 @@ export function menu3Main(ui, note) {
   leftInner.append(listEl);
   if (newsEl) leftInner.append(newsEl);
   leftCol.append(leftInner);
-  const gh = h('a', 'm3-gh');
+  // (owner 2026-12-03) the bottom-left corner, tidied: a visible "Aevum'a Destek Ol" (Buy Me a Coffee) chip on top,
+  // the GitHub and privacy links as one small line under it
+  const sup = h('a', 'm3-support');
+  sup.href = SUPPORT_URL;
+  sup.target = '_blank';
+  sup.rel = 'noopener noreferrer';
+  sup.title = tr('Bağışlar ödeme sayfasında işlenir; oyunda bir avantaj vermez.');
+  sup.innerHTML = `<span class="m3-support-ico" aria-hidden="true">${SVG_CUP}</span><span class="m3-support-txt"><b></b><small></small></span>`;
+  sup.querySelector('b').textContent = tr("Aevum'a Destek Ol");
+  sup.querySelector('small').textContent = tr('Sunucu ve geliştirme masraflarına katkı');
+  sup.onclick = () => { safe(() => ui._click()); };
+  const gh = h('a', 'm3-flink');
   gh.href = 'https://github.com/flickrz/aevum-rts';
   gh.target = '_blank';
   gh.rel = 'noopener noreferrer';
   gh.title = 'github.com/flickrz/aevum-rts';
   gh.innerHTML = `<span class="m3-gh-ico" aria-hidden="true">${SVG_GITHUB}</span><span></span>`;
   gh.querySelector('span:last-child').textContent = tr('Geliştirmeye katıl');
-  // (owner 2026-12-02) the privacy policy: a small text link next to the GitHub chip, taking no room of its own
+  const links = h('div', 'm3-flinks');
+  links.append(gh, h('span', 'm3-fdot', '·'), privacyLink(ui, 'm3-flink m3-priv'));
   const foot = h('div', 'm3-foot');
-  foot.append(gh, privacyLink(ui, 'm3-priv'));
+  foot.append(sup, links);
   leftCol.append(foot);
 
   // the middle: the live village and the tip bar at the bottom

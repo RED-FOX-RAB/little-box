@@ -30,7 +30,8 @@ const TR = [
   ['Nerede saklanıyor', [
     ['Google Firebase (Authentication ve Firestore): hesabın, profilin, kayıtların, maç geçmişin, sohbet ve geri bildirim kayıtların.',
      'Render: oyun sunucusu. Odalar, davetler ve çevrimiçi listesi yalnızca sunucu belleğinde tutulur.',
-     'jsDelivr: oyunun dosyaları buradan yüklenir. Google Fonts: yazı tipleri buradan yüklenir. Bu hizmetler, sayfayı açtığında IP adresini kendi kurallarına göre görebilir.'],
+     'jsDelivr: oyunun dosyaları buradan yüklenir. Google Fonts: yazı tipleri buradan yüklenir. Bu hizmetler, sayfayı açtığında IP adresini kendi kurallarına göre görebilir.',
+     'Bağışlar: "Aevum\'a Destek Ol" bağlantısı Buy Me a Coffee sayfasını açar. Bağış orada, onların kurallarıyla işlenir; kart ve ödeme bilgilerin bize gelmez. Bağış oyunda bir avantaj vermez.'],
     'Bu hizmetlerin sunucuları Türkiye dışında, örneğin ABD veya Avrupa\'da olabilir. Oyunu kullanarak verilerinin bu hizmetlere aktarılmasına açık rıza vermiş olursun.',
   ]],
   ['Ne kadar süre', [
@@ -76,7 +77,8 @@ const EN = [
   ['Where it is stored', [
     ['Google Firebase (Authentication and Firestore): your account, profile, saves, match history, chat and feedback logs.',
      'Render: the game server. Rooms, invites and the online list are kept only in server memory.',
-     'jsDelivr: the game files load from here. Google Fonts: the fonts load from here. These services may see your IP address under their own rules when you open the page.'],
+     'jsDelivr: the game files load from here. Google Fonts: the fonts load from here. These services may see your IP address under their own rules when you open the page.',
+     'Donations: the "Support Aevum" link opens a Buy Me a Coffee page. Donations are handled there, under their rules; your card and payment details never reach us. A donation gives no advantage in the game.'],
     'The servers of these services may be outside Turkey, for example in the USA or Europe. By using the game you give your explicit consent to your data being transferred to them.',
   ]],
   ['How long', [
