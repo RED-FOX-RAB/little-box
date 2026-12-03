@@ -457,6 +457,9 @@ function recordGame(game, final) {
       if (r && r.rank && r.rank.rated) {
         const sign = r.rank.delta > 0 ? '+' : '';
         notifyTp(game, tr('🏆 Rank puanı: {0} ({1}{2})', r.rank.r, sign, r.rank.delta), r.rank.delta >= 0 ? 'good' : 'info');
+      } else if (r && r.rank && r.rank.placement && !r.rank.placed) {
+        const need = (r.rank.mpNeed | 0) || 10;
+        notifyTp(game, '🏆 ' + tr('Yerleştirme: {0}/{1} maç', Math.min(need, r.rank.mp | 0), need), 'info');
       }
     }
     return rec;

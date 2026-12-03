@@ -5,7 +5,7 @@
 import { LANG, tr } from '../i18n.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
-export const PRIVACY_DATE = '2026-12-02';
+export const PRIVACY_DATE = '2026-12-03';
 
 // [heading, [paragraph or [list items]]]
 const TR = [
@@ -15,7 +15,8 @@ const TR = [
   ]],
   ['Hangi verileri topluyoruz', [
     ['Hesap: Google ile giriş yaptığında Google\'dan hesap kimliğin, e-posta adresin ve görünen adın gelir. E-posta adresin yalnızca giriş için kullanılır, diğer oyunculara gösterilmez ve oyun sunucusunda saklanmaz. Görünen adın sadece oyuncu adı önermek için kullanılır.',
-     'Oyuncu bilgilerin: seçtiğin oyuncu adı ve avatar, TP puanın ve seviyen, oynadığın ve kazandığın maç sayısı, maç geçmişin (maçtaki oyuncuların adları, takımlar ve sonuç), bulut kayıtların ve arkadaş listen.',
+     'Oyuncu bilgilerin: seçtiğin oyuncu adı ve avatar, TP puanın, rank puanın ve seviyen, oynadığın, dereceli ve kazandığın maç sayısı, maç geçmişin (maçtaki oyuncuların adları, takımlar ve sonuç), bulut kayıtların ve arkadaş listen.',
+     'Rank doğrulaması: kötüye kullanımı önlemek için sunucu, yalnızca maç sırasında ve yalnızca bellekte, rakiplerin aynı cihazı (tarayıcı kimliği) veya aynı ağı (IP adresi) kullanıp kullanmadığını karşılaştırır; bu karşılaştırmaya ait hiçbir bilgi saklanmaz.',
      'Sohbet: Genel Sohbet\'e ve oda sohbetine yazdığın mesajlar ile gönderdiğin satırların bir kaydı. Sohbet herkese açıktır.',
      'Geri bildirim: @claude ile gönderdiğin mesajlar ve kamera düğmesini açtıysan o anki oyun sahnesinin bir ekran görüntüsü (yalnızca 3D sahne, en fazla 960 piksel genişlikte).',
      'Teknik kayıtlar: çok oyunculu maçlarda senkron bozulursa oyunun sürümü, harita, oyuncu adları ve oyun durumunun özetleri (tarayıcı motorunun türü dahil).',
@@ -23,7 +24,7 @@ const TR = [
      'IP adresi: yalnızca kötüye kullanımı önlemek için kullanılır. Giriş yapmamış ziyaretlerde en fazla 1 saat sunucu belleğinde kalır. Kuralları çiğnediği için yasaklanan bir hesabın kullandığı IP adresleri 30 gün boyunca engellenir ve yasak kaydında tutulur.'],
   ]],
   ['Kimler görebilir', [
-    ['Diğer oyuncular: oyuncu adın, avatarın, TP puanın, maç ve galibiyet sayın, çevrimiçi olup olmadığın, haftalık sıralamadaki yerin ve sohbet mesajların. Aynı odadaki oyuncular maç sırasında oyuncu kimliğini de görür.',
+    ['Diğer oyuncular: oyuncu adın, avatarın, TP puanın, rank puanın ve kademen, maç ve galibiyet sayın, çevrimiçi olup olmadığın, haftalık sıralamadaki ve rank sıralamasındaki yerin ve sohbet mesajların. Aynı odadaki oyuncular maç sırasında oyuncu kimliğini de görür.',
      'Geliştirici: geri bildirimlerin ve ekran görüntülerin, sohbet kayıtların, senkron kayıtları, yasak kayıtları ve toplu istatistikler. Bunlar yalnızca oyunu düzeltmek, geliştirmek ve kurallara uyulmasını sağlamak için kullanılır.',
      'Verilerini başka hiç kimseyle paylaşmayız ve satmayız. Yasal bir zorunluluk olursa yetkili makamlara bildirim yapılabilir.'],
   ]],
@@ -62,7 +63,8 @@ const EN = [
   ]],
   ['What we collect', [
     ['Account: when you sign in with Google we receive your account id, e-mail address and display name. Your e-mail is used only to sign in; it is never shown to other players and not stored on the game server. Your display name is only used to suggest a player name.',
-     'Player data: the player name and avatar you choose, your TP and level, the number of matches you played and won, your match history (the names of the players in a match, teams and result), your cloud saves and your friends list.',
+     'Player data: the player name and avatar you choose, your TP, rank rating and level, the number of matches and rated matches you played and won, your match history (the names of the players in a match, teams and result), your cloud saves and your friends list.',
+     'Rank verification: to prevent abuse, the server compares, only during a match and only in memory, whether opponents use the same device (browser id) or network (IP address); none of this is stored.',
      'Chat: the messages you write in the General Chat and in room chats, and a log of the lines you send. The chat is public.',
      'Feedback: messages you send with @claude and, if you turned on the camera button, a screenshot of the game scene at that moment (only the 3D scene, at most 960 pixels wide).',
      'Technical reports: when a multiplayer match goes out of sync, the game version, the map, the player names and summaries of the game state (including the browser engine family).',
@@ -70,7 +72,7 @@ const EN = [
      'IP address: used only to stop abuse. For visits without sign-in it stays in server memory for at most 1 hour. The IP addresses used by an account banned for breaking the rules are blocked for 30 days and kept in the ban record.'],
   ]],
   ['Who can see it', [
-    ['Other players: your player name, avatar, TP, number of matches and wins, whether you are online, your place in the weekly ranking and your chat messages. Players in the same room also see your player id during a match.',
+    ['Other players: your player name, avatar, TP, rank rating and tier, number of matches and wins, whether you are online, your place in the weekly and ranked leaderboards and your chat messages. Players in the same room also see your player id during a match.',
      'The developer: your feedback and screenshots, chat logs, sync reports, ban records and overall statistics, used only to fix and improve the game and to keep the rules.',
      'We share your data with no one else and never sell it. Authorities may be informed if the law requires it.'],
   ]],

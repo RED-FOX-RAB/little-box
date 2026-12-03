@@ -338,10 +338,18 @@
 .m3-root .m3-chat.gchat.panel:not(.m3-wcard) { flex: 1.35 1 0; height: auto; }
 .m3-root .m3-chat.gchat.panel.m3-wcard { flex: 1 1 0; height: auto; }
 .m3-chat .gc-wsec { flex: 1 1 auto; margin: 0; gap: 0; }
-.m3-chat .gc-whead { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--p)); padding: 0 calc(4 * var(--p)) calc(14 * var(--p)) calc(8 * var(--p)); }
-.m3-chat .gc-wtitle { display: flex; align-items: center; gap: calc(10 * var(--p)); font-family: var(--serif); font-weight: 600; font-size: calc(23 * var(--p)); color: var(--ink); white-space: nowrap; }
+.m3-chat .gc-whead { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--p)); padding: 0 calc(4 * var(--p)) calc(8 * var(--p)) calc(8 * var(--p)); }
+.m3-chat .gc-wtitle { display: flex; align-items: center; gap: calc(10 * var(--p)); font-family: var(--serif); font-weight: 600; font-size: calc(23 * var(--p)); color: var(--ink); white-space: nowrap; min-width: 0; }
+.m3-chat .gc-wtitle-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m3-chat .gc-wtitle .m3-card-ico { width: calc(30 * var(--p)); height: calc(30 * var(--p)); }
-.m3-chat .gc-whead .gc-wsub { font-size: max(10px, calc(12.5 * var(--p))); margin: 0; padding: 0; border: 0; }
+.m3-chat .gc-wtabs { gap: calc(3 * var(--p)); padding: calc(2.5 * var(--p)); border-radius: calc(9 * var(--p)); }
+.m3-chat .gc-wtab { padding: calc(3.5 * var(--p)) calc(10 * var(--p)); border-radius: calc(7 * var(--p)); font-size: max(10px, calc(12.5 * var(--p))); }
+#ui .m3-chat .gc-wtab { color: var(--dim); }
+#ui .m3-chat .gc-wtab:hover:not(.on) { color: var(--ink); }
+#ui .m3-chat .gc-wtab.on { color: var(--gold-hi); }
+.m3-chat .gc-wsec > .gc-wsub { font-size: max(10px, calc(12.5 * var(--p))); margin: 0; padding: 0 calc(6 * var(--p)) calc(8 * var(--p)) calc(8 * var(--p)); border: 0; }
+.m3-chat .gc-wtier { font-size: max(9px, calc(11 * var(--p))); line-height: max(14px, calc(17 * var(--p))); padding: 0 calc(6 * var(--p)); }
+.m3-chat .gc-tier { font-size: max(9.5px, calc(11.5 * var(--p))); line-height: max(15px, calc(18 * var(--p))); padding: 0 calc(6 * var(--p)); margin-right: calc(7 * var(--p)); }
 .m3-chat .gc-line { display: block; padding: calc(2.5 * var(--p)) calc(4 * var(--p)) calc(2.5 * var(--p)) calc(62 * var(--p)); position: relative; border-radius: calc(8 * var(--p)); }
 .m3-chat .gc-line > .gc-time { position: absolute; left: calc(6 * var(--p)); top: calc(4.5 * var(--p)); margin: 0; font-size: max(9.5px, calc(13.5 * var(--p))); color: var(--muted); opacity: 1; }
 .m3-chat .gc-name { font-weight: 800; margin-right: calc(10 * var(--p)); color: var(--gold) !important; }

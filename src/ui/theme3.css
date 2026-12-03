@@ -333,7 +333,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .lb-head h2::after, .theme3 .gc-modal h2::after, .theme3 .news-modal h2::after { margin-left: 0; }
 .theme3 .mp-wrap .mpnote, .theme3 .menu-box.friends .mpnote, .theme3 .menu-box.profile .mpnote { font-size: 14.5px; line-height: 1.5; margin-bottom: 14px; }
 /* small caps section labels, with a fading gold line where there is room */
-.theme3 .prof-h, .theme3 .lb-maph, .theme3 .lb-invite-h, .theme3 .lb-settings .frow > label, .theme3 .prof-nameform > label, .theme3 .mp-rooms .op-title, .theme3 .prof-tp .prof-lv {
+.theme3 .prof-h, .theme3 .lb-maph, .theme3 .lb-invite-h, .theme3 .lb-settings .frow > label, .theme3 .prof-nameform > label, .theme3 .mp-rooms .op-title, .theme3 .prof-tp .prof-lv, .theme3 .prof-rank .prof-lv {
   font-family: var(--caps); font-weight: 600; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold);
 }
 .theme3 .prof-h { display: flex; align-items: center; gap: 12px; font-size: 13px; margin: 20px 0 10px; }
@@ -501,6 +501,15 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .prof-tp { gap: 4px 14px; }
 .theme3 .prof-tp b { font-family: var(--serif); font-weight: 600; font-size: 31px; line-height: 1; color: var(--gold-hi); font-variant-numeric: lining-nums tabular-nums; }
 .theme3 .prof-tp span { font-size: 13.5px; }
+.theme3 .prof-rank { gap: 4px 12px; border-top-color: rgba(201, 160, 86, .18); }
+.theme3 .prof-rank b { font-family: var(--serif); font-weight: 600; font-size: 26px; line-height: 1; color: var(--gold-hi); font-variant-numeric: lining-nums tabular-nums; }
+.theme3 .prof-rank b.prof-rwait { font-family: var(--sans); font-size: 14px; font-weight: 700; color: var(--dim); }
+.theme3 .prof-rank span { font-size: 13.5px; }
+.theme3 .prof-rank .rk-tier, .theme3 .prof-nameform .rk-tier { font-family: var(--sans); font-size: 11px; line-height: 17px; letter-spacing: .2px; text-transform: none; }
+.theme3 .gc-wtabs { background: #131415; border-color: rgba(201, 160, 86, .35); }
+.theme3 #ui .gc-wtab { color: var(--dim); font-family: var(--sans); }
+.theme3 #ui .gc-wtab:hover:not(.on) { color: var(--ink); }
+.theme3 #ui .gc-wtab.on { background: var(--t3-on); border-color: rgba(201, 160, 86, .6); color: var(--gold-hi); }
 .theme3 .prof-tprule, .theme3 .prof-meta { font-size: 13px; color: var(--muted); }
 .theme3 .prof-cards { gap: 10px; margin: 12px 0 6px; }
 .theme3 .prof-card { padding: 12px 14px; border-radius: 12px; }

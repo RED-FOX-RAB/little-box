@@ -4,7 +4,7 @@
 // is constant SVG from src/avatars.js.
 import { avatarById, avatarOf, defaultAvatar, isPhotoAvatar, AVATARS } from '../avatars.js';
 import { TP_RULES } from '../cloud/sync.js';
-import { levelOf } from '../rank.js';
+import { levelOf, tierById } from '../rank.js';
 import { ask } from './ask.js';
 import { tr, loc } from '../i18n.js';
 
@@ -57,6 +57,19 @@ export function avatarPicker(current, onPick) {
 }
 export const tpText = (n) => (n | 0).toLocaleString(loc()) + ' TP';
 export const TP_RULE_TEXT = tr('Zafer +{0} TP · Yenilgi +{1} TP · Yarıda bırakılan ya da 5 dakikadan kısa maç {2} TP. Puanlar oyun sunucusunda doğrulanır.', TP_RULES.won, TP_RULES.lost, TP_RULES.abandoned);
+// subtle skill-tier pill ('bronz'|'gumus'|'altin'|'elmas'|'efsane'|'unplaced') -> span | null
+export function rankBadge(tierId, cls = '') {
+  if (tierId === 'unplaced') {
+    const s = h('span', 'rk-tier rk-unplaced' + (cls ? ' ' + cls : ''), tr('Yerleştirmede'));
+    s.title = tr('Yerleştirme tamamlanınca kademe açılır');
+    return s;
+  }
+  const t = tierById(tierId);
+  if (!t) return null;
+  const s = h('span', 'rk-tier rk-' + t.id + (cls ? ' ' + cls : ''), t.label);
+  s.title = t.label;
+  return s;
+}
 
 // ---------- sign in ----------
 const mergeQuestion = (n) => ask({ title: tr('Maç Geçmişi'), text: tr('Bu bilgisayarda giriş yapılmadan oynanmış {0} maç var.\nBu maçlar hesabına eklensin mi?', n), ok: tr('Hesabıma ekle'), cancel: tr('Ekleme') });
@@ -285,4 +298,4 @@ export async function confirmDeleteSaves(items, all = false) {
   return { cloud: false };
 }
 
-export default { googleBlock, googleLogin, resumeGoogleRedirect, loginScreen, accountLine, statusPill, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, avatarEl, avatarPicker, tpText };
+export default { googleBlock, googleLogin, resumeGoogleRedirect, loginScreen, accountLine, statusPill, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, avatarEl, avatarPicker, tpText, rankBadge };
