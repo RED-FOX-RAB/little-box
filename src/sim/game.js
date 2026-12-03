@@ -2905,10 +2905,11 @@ export class Game {
         const push = Math.min(minD - td, Math.max(0, R - 1.0 - BACK));
         rx -= dx * push; rz -= dz * push;
       }
-      // Never walk backwards away from the commanded target when already at a safe distance (>= minD):
-      // hold (or close only lateral offset) while the soldiers move past into the lead.
+      // Only hold position instead of stepping back to the rear spot when already behind/even with the
+      // escort centroid, within heal range R of it, and at a safe distance (>= minD) from the target.
       const toRear = (rx - u.x) * dx + (rz - u.z) * dz;
-      if (toRear < 0 && dhypot(u.x - tx, u.z - tz) >= minD) {
+      const ahead = (u.x - fx) * dx + (u.z - fz) * dz;
+      if (toRear < 0 && ahead <= 0 && dhypot(u.x - fx, u.z - fz) <= R && dhypot(u.x - tx, u.z - tz) >= minD) {
         rx -= dx * toRear; rz -= dz * toRear;
       }
     }
