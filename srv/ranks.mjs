@@ -27,6 +27,8 @@ export const RANK_MIN_MS = 5 * 60 * 1000;
 export const TOP_LIMIT = 50;
 export const CACHE_MS = 60 * 1000;
 export const RANKS_COL = 'ranks';
+// ensure(fb) when the store could not be read (unlike null: no doc / not a valid account)
+export const READ_FAILED = Symbol('rank read failed');
 
 const FB_RE = /^[A-Za-z0-9]{1,128}$/;
 const AV_RE = /^[a-z0-9-]{1,24}$/;
@@ -235,8 +237,12 @@ export function createRanks({
         }
         return players.get(fb);
       }
-    } catch (e) { log('ranks read', e); }
-    return null;
+      return null;
+    } catch (e) {
+      // a failed read is not 'no doc': a settle must not take it for a new account and overwrite the stored rating
+      log('ranks read', e);
+      return READ_FAILED;
+    }
   }
 
   async function save(fb) {
@@ -428,8 +434,10 @@ export function createRanks({
       }
     }
 
-    // Ensure every holder's rank record is loaded from store (if any)
-    await Promise.all(allFbs.map((fb) => ensure(fb)));
+    // Ensure every holder's rank record is loaded from store (if any). A read that failed: no verdict now (not
+    // final, the match is settled again later), never a fresh 1000 record saved over the real one
+    const got = await Promise.all(allFbs.map((fb) => ensure(fb)));
+    if (got.includes(READ_FAILED)) return notYet('Sunucu hatası.');
 
     // Build / refresh records in memory (without mutating ratings yet)
     const info = match.holderInfo || new Map();

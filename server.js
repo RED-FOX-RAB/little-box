@@ -58,7 +58,13 @@
     isBanned: (fb) => BANNED.has(fb),
     rankMinMs: rankMinEnv,
   });
-  RANKS.load(); setTimeout(() => RANKS.load(), 25000).unref();
+  // the whole ranks collection is read once; until that worked, every settle reads its players' docs one by one. A
+  // failed load is tried again (25 s, then doubling up to 10 minutes) until it works
+  (function loadRanks(first) {
+    RANKS.load().then((ok) => {
+      if (!ok) setTimeout(() => loadRanks(Math.min(first * 2, 10 * 60000)), first).unref();
+    });
+  })(25000);
   if (!SA) console.warn('AEVUM_SA yok: istatistikler yalnizca bellekte tutulur.');
   // the owner's admin page (/admin, /mp/admin/*, srv/admin.mjs): the @claude lines and the decisions on them, live
   // from Firestore. Without a service account only local tests have one (AEVUM_NO_AUTH: an in-memory store, seeded

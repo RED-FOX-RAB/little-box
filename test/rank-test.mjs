@@ -150,6 +150,28 @@ const DAY = 86400000;
   ok(PLACEMENT_AGE_MS === 3 * DAY, 'placement age is 3 days');
 }
 
+// ---------- a Firestore read that fails during a settle never overwrites a stored rating ----------
+{
+  const clock = Date.UTC(2026, 11, 3, 9);
+  const enc = (r, mp) => ({ r: { integerValue: String(r) }, n: { integerValue: '40' }, w: { integerValue: '25' }, l: { integerValue: '15' }, mp: { integerValue: String(mp) }, cr: { integerValue: String(clock - 30 * DAY) }, at: { integerValue: '1' }, name: { stringValue: 'P' }, av: { stringValue: '' } });
+  const docs = new Map([['ranks/G', enc(1500, 60)], ['ranks/H', enc(1450, 60)]]);
+  let down = true, patches = 0;
+  const store = {
+    async query() { throw new Error('firestore down'); },
+    async doc(p) { if (down) throw new Error('firestore down'); const f = docs.get(p); return f ? { name: p, fields: f } : null; },
+    async patch(p, fields) { patches++; docs.set(p, Object.assign({}, docs.get(p) || {}, fields)); },
+    async remove(p) { docs.delete(p); },
+  };
+  const R = createRanks({ store, now: () => clock });
+  ok((await R.load()) === false, 'read error: the collection load fails');
+  const m = { t0: clock - 10 * 60000, t: clock, hasAi: false, conflict: false, holders: new Map([['G', 't0'], ['H', 't1']]), holderInfo: new Map(), reports: new Map([['G', { result: 'won', t: clock }], ['H', { result: 'lost', t: clock }]]), ips: new Map(), vids: new Map(), inRoom: new Set(['G', 'H']), waited: false };
+  let x = await R.settleMatch(m);
+  ok(!x.rated && x.final === false && /Sunucu hatası/.test(x.reason) && patches === 0 && docs.get('ranks/G').r.integerValue === '1500', 'read error: no verdict, nothing saved over the stored rating (' + x.reason + ')');
+  down = false;
+  x = await R.settleMatch(m);
+  ok(x.rated && x.changes.get('G').oldR === 1500 && Number(docs.get('ranks/G').r.integerValue) > 1500 && docs.get('ranks/G').n.integerValue === '41', 'read error: settled again once the store answers, from the real ratings');
+}
+
 // ---------- match groups (srv/identity.mjs): a ranked match's players come from the host's start, not from requests ----------
 {
   let clock = Date.UTC(2026, 11, 3, 9);
