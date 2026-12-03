@@ -34,17 +34,17 @@ ok(CMD_METHODS.includes('cmdMoveBuilding') && METHODS.includes('cmdMoveBuilding'
 // 1b) guard: no teleporting into an enemy base, into the unexplored, or while under fire
 {
   const g = mk();
-  const a1 = spot(g, 'tower'); const b = g._addBuilding('tower', 0, a1[0], a1[1], true);
+  const a1 = spot(g, 'barracks'); const b = g._addBuilding('barracks', 0, a1[0], a1[1], true);
   const e = g.players[1];
-  const near = spot(g, 'tower', 0, [e.startX | 0, e.startZ | 0]);
+  const near = spot(g, 'barracks', 0, [e.startX | 0, e.startZ | 0]);
   ok(!!near && !g.canMoveBuildingTo(0, b.id, near[0], near[1]), 'cannot move next to enemy buildings');
-  const far = spot(g, 'tower', 40);
+  const far = spot(g, 'barracks', 40);
   b.hitT = g.time;
   ok(!g.canMoveBuildingTo(0, b.id, far[0], far[1]), 'cannot move right after being hit');
   b.hitT = g.time - 11;
   ok(g.canMoveBuildingTo(0, b.id, far[0], far[1]), 'can move again 10 s after a hit');
   g.cfg.fog = undefined;
-  const dark = spot(g, 'tower', 0, [(g.map.size / 2) | 0, 4]);
+  const dark = spot(g, 'barracks', 0, [(g.map.size / 2) | 0, 4]);
   ok(!dark || !g.canMoveBuildingTo(0, b.id, dark[0], dark[1]) || g._isExplored(0, dark[0] + 0.5, dark[1] + 0.5), 'cannot move into unexplored land');
 }
 
@@ -162,21 +162,21 @@ ok(CMD_METHODS.includes('cmdMoveBuilding') && METHODS.includes('cmdMoveBuilding'
   const freeH = spot(g, 'house', 25);
   ok(!g.canMoveBuilding(0, fndId) && g.cmdMoveBuilding(0, fndId, freeH[0], freeH[1]) === false, 'cannot move unfinished foundation');
 
-  for (const t of ['wall', 'gate', 'rail']) {
+  for (const t of ['wall', 'gate', 'rail', 'tower', 'castle']) {
     ok(NO_MOVE.has(t), 'NO_MOVE excludes ' + t);
     const b = g._addBuilding(t, 0, ...spot(g, t), true);
     const to = spot(g, t, 15);
     ok(!g.canMoveBuilding(0, b.id) && g.cmdMoveBuilding(0, b.id, to[0], to[1]) === false, 'refuses moving ' + t);
   }
-  const tw = g._addBuilding('tower', 0, ...spot(g, 'tower'), true);
-  const twTo = spot(g, 'tower', 25);
-  ok(NO_ROTATE.has('tower') && g.cmdMoveBuilding(0, tw.id, twTo[0], twTo[1], 2) === true && tw.rot === 0, 'non-rotatable tower moves and keeps rot 0');
+  const fm = g._addBuilding('farm', 0, ...spot(g, 'farm'), true);
+  const fmTo = spot(g, 'farm', 25);
+  ok(NO_ROTATE.has('farm') && g.cmdMoveBuilding(0, fm.id, fmTo[0], fmTo[1], 2) === true && fm.rot === 0, 'non-rotatable farm moves and keeps rot 0');
 
   // invalid coordinates / occupied target
   const h = g._addBuilding('house', 0, ...spot(g, 'house'), true);
   ok(g.execCommand(0, 'cmdMoveBuilding', [0, h.id, NaN, 10]) === false, 'NaN coords refused');
   ok(g.execCommand(0, 'cmdMoveBuilding', [0, h.id, -5, -5]) === false, 'out-of-bounds coords refused');
-  ok(g.execCommand(0, 'cmdMoveBuilding', [0, h.id, tw.tx, tw.tz]) === false, 'occupied target refused');
+  ok(g.execCommand(0, 'cmdMoveBuilding', [0, h.id, fm.tx, fm.tz]) === false, 'occupied target refused');
 }
 
 // 7) Determinism & save/load

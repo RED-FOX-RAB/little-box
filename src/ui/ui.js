@@ -5,7 +5,7 @@ import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIO
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, loginScreen, avatarEl, tpText } from './cloud-ui.js';
-import { logChat, clipChat, FB_MAX } from '../chatlog.js';
+import { logChat, clipChat, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention } from './mention.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
 import { newsBox } from './news-ui.js';
@@ -79,6 +79,8 @@ const SPEED_UI_OPTS = [[0.5, tr('Çok Yavaş')], [0.75, tr('Yavaş')], [1, tr('N
 const PEACE_UI_OPTS = [[0, tr('Yok')], [10, tr('10 dk')], [20, tr('20 dk')], [30, tr('30 dk')], [45, tr('45 dk')]];
 const FLARE_MS = 7000;
 const CARD_GUARD_MS = 350;   // after the command card switches page, clicks / hover on it wait this long
+const HOLD_DELAY_MS = 400;   // market buy/sell hold-to-repeat: wait before first repeat
+const HOLD_STEP_MS = 150;    // market buy/sell hold-to-repeat: interval between repeats
 const ATTACK_TEXT = 'Saldırı altındasın!';   // the sim's notify text for underAttack (the attack banner shows it instead of a toast)
 // food rates the selection panel shows (mirror src/sim/game.js): a farmer's food / s while his plot is ripe (FARM_RATE),
 // the ripe share of a plot's 30 s cycle less the walks to the granary (measured 2026-11-22: 8 farmers ~160 food/min),
@@ -387,7 +389,7 @@ export class UI {
       if (b.done && !b.dead && !excl[b.type]) owned.add(b.type);
     }
     const req = new Set(na.reqTypes || []);
-    const hasWater = safe(() => this.game.hasDockWater(), true);
+    const hasWater = safe(() => this.game.hasDockWater(p.id), true);
     const items = [];
     for (const [id, b] of Object.entries(BUILDINGS)) {
       if (excl[id] || (b.legacy && !owned.has(id))) continue;
@@ -396,9 +398,9 @@ export class UI {
       items.push({ id, name: tr(b.name), has: owned.has(id), req: req.has(id) });
     }
     items.sort((a, b) => (b.has - a.has) || (b.req - a.req) || a.name.localeCompare(b.name, loc()));
-    const n = owned.size, need = na.reqBuildings | 0;
+    const n = owned.size, need = Math.min(na.reqBuildings | 0, items.length);
     const rows = items.map((it) => `<span class="${it.has ? 'ok' : 'no'}${it.req ? ' req' : ''}">${it.has ? '✓' : '✕'} ${esc(it.name)}${it.req ? ' *' : ''}</span>`).join('');
-    const note = req.size ? `<div class="tbld-f">${esc(tr('* Bu çağ için zorunlu bina'))}</div>` : '';
+    const note = items.some(it => it.req) ? `<div class="tbld-f">${esc(tr('* Bu çağ için zorunlu bina'))}</div>` : '';
     return `<div class="tbld"><div class="tbld-h">${esc(tr('Sayılan binalar'))} (<b class="${n >= need ? 'ok' : 'no'}">${n}/${need}</b>)</div><div class="tbld-g">${rows}</div>${note}</div>`;
   }
   _showTip(node, s) {
@@ -422,6 +424,8 @@ export class UI {
 
   // ------------------------------------------------------------------ menu
   showMenu() {
+    this._stopHold();
+    this._clearNetBanner();
     this.mode = 'menu';
     this.menuEl.classList.remove('hidden');
     this.hudEl.classList.add('hidden');
@@ -1000,7 +1004,7 @@ export class UI {
       this.tut = safe(() => new TutorialUI(this, game), null);
       if (this.tut && this.saveBtn) this.saveBtn.style.display = 'none';
     }
-    if (this.netEl) { this.netEl.remove(); this.netEl = null; }
+    this._clearNetBanner();
     this.scoreSig = null;
     if (this.mode !== 'hud') this.showHUD();
   }
@@ -1894,6 +1898,7 @@ export class UI {
             name: `${RES_NAME[a]} ver, ${RES_NAME[b]} al`,
             get desc() { return tr('100 {0} karşılığında {1} {2} al. Shift: 5 kez (500).', RES_NAME[a], Math.floor(safe(() => g.tradeRate(a, b, p.id ?? 0), 0)), RES_NAME[b]); },
             check: () => ((p.res[a] || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz ') + RES_NAME[a].toLowerCase() }),
+            repeat: a,
             run: () => { let ok = false; for (let i = many(); i > 0; i--) if (safe(() => g.trade(this._me(), a, b), false)) ok = true; return ok; },
           });
         }
@@ -1977,6 +1982,7 @@ export class UI {
           icon: RES_ICON[r], lbl: tr('Sat'), name: `${RES_NAME[r]} Sat`,
           get desc() { return tr('100 {0} karşılığında {1} Altın al. Shift: 5 kez (500).', RES_NAME[r], Math.floor(safe(() => g.tradeRate(r, 'gold', p.id ?? 0), 0))); },
           check: () => ((p.res[r] || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz ') + RES_NAME[r].toLowerCase() }),
+          repeat: r,
           run: () => { let ok = false; for (let i = many(); i > 0; i--) if (safe(() => g.trade(this._me(), r, 'gold'), false)) ok = true; return ok; },
         });
       }
@@ -1985,6 +1991,7 @@ export class UI {
           icon: RES_ICON[r], lbl: tr('Al'), name: `${RES_NAME[r]} Al`,
           get desc() { return tr('100 Altın karşılığında {0} {1} al. Shift: 5 kez (500 Altın).', Math.floor(safe(() => g.tradeRate('gold', r, p.id ?? 0), 0)), RES_NAME[r]); },
           check: () => ((p.res.gold || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz altın') }),
+          repeat: 'gold',
           run: () => { let ok = false; for (let i = many(); i > 0; i--) if (safe(() => g.trade(this._me(), 'gold', r), false)) ok = true; return ok; },
         });
       }
@@ -2014,20 +2021,87 @@ export class UI {
     if (this._cardPage !== this.page) { if (this._cardPage != null) this._cardGuardT = performance.now() + CARD_GUARD_MS; this._cardPage = this.page; }
     const specs = this._specs(ents);
     specs.forEach((s, i) => { if (s) s.hotkey = HOTKEYS[i]; });
-    if (this._pruned && samePage && this._cardKeep(specs)) return;
+    if ((this._pruned || this._hold) && samePage && this._cardKeep(specs)) return;
+    this._stopHold();
     this.cardEl.classList.toggle('empty', !specs.some(Boolean)); // no commands -> hide the whole card
     this.cardEl.innerHTML = '';
     this.buttons = [];
+    const usePtr = typeof window !== 'undefined' && 'PointerEvent' in window;
     specs.forEach((s, i) => {
       if (!s) { this.cardEl.append(el('div', 'cmd-empty')); this.buttons.push(null); return; }
       const html = cmdHtml(s);
       const node = el('button', 'cmd', html);
       const b = { node, spec: s, ok: true, html };
-      node.onclick = () => { if (performance.now() < (this._cardGuardT || 0)) return; this._press(b); };
+      let heldClick = false;
+      const startHold = (ev) => {
+        if (!b.spec.repeat) return;
+        if (ev && ev.pointerType !== 'touch' && ev.button !== 0) return;
+        if (performance.now() < (this._cardGuardT || 0)) return;
+        if (this.app?.paused || this.app?.net?.paused) return;
+        heldClick = true;
+        this._startHold(b, i);
+      };
+      const stopHold = () => { if (this._hold && this._hold.b === b) this._stopHold(); };
+      if (usePtr) {
+        node.onpointerdown = startHold;
+        node.onpointerup = stopHold;
+        node.onpointerleave = stopHold;
+        node.onpointercancel = stopHold;
+      } else {
+        node.onmousedown = startHold;
+        node.onmouseup = stopHold;
+        node.onmouseleave = stopHold;
+      }
+      node.onclick = () => {
+        if (heldClick) { heldClick = false; return; }
+        if (performance.now() < (this._cardGuardT || 0)) return;
+        this._press(b);
+      };
       node.oncontextmenu = (ev) => { ev.preventDefault(); if (this.page !== 'root') this.cardBack(); };   // right click: back to the main card
       this._tip(node, () => b.spec);
       this.cardEl.append(node); this.buttons.push(b);
     });
+  }
+  _stopHold() {
+    const h = this._hold;
+    if (!h) return;
+    this._hold = null;
+    if (h.wait) clearTimeout(h.wait);
+    if (h.tick) clearInterval(h.tick);
+  }
+  _startHold(b, slot) {
+    if (this.app?.paused || this.app?.net?.paused) return;
+    if (!this._holdBound && typeof window !== 'undefined' && window.addEventListener) {
+      this._holdBound = true;
+      const stop = () => this._stopHold();
+      for (const ev of ['pointerup', 'mouseup', 'pointercancel', 'blur']) window.addEventListener(ev, stop);
+    }
+    this._stopHold();
+    const resKey = typeof b.spec?.repeat === 'string' ? b.spec.repeat : null;
+    const readRes = () => (resKey ? (this.game?.players?.[this._me()]?.res?.[resKey] ?? 0) : null);
+    const snap0 = readRes();
+    if (!this._press(b)) return;
+    const h = { slot, b, wait: 0, tick: 0, mp: !!(this.game?.mp || this.app?.net), resKey, snap: snap0 };
+    this._hold = h;
+    const step = () => {
+      if (this._hold !== h || this.mode !== 'hud' || this.app?.paused || this.app?.net?.paused || !b.node?.isConnected || this.buttons[slot] !== b || !b.spec?.repeat) {
+        this._stopHold(); return false;
+      }
+      // In MP, lockstep commands execute after input delay: wait until p.res[sell] reflects the previous issue
+      // so at most one step stays in flight and releasing the button cannot overshoot by multiple steps.
+      const cur = readRes();
+      if (h.mp && h.resKey && cur === h.snap) return true;
+      const c = b.spec.check ? safe(b.spec.check, { ok: true }) : { ok: true };
+      if (!c.ok) { this._stopHold(); return false; }
+      h.snap = cur;
+      if (!this._press(b)) { this._stopHold(); return false; }
+      return true;
+    };
+    h.wait = setTimeout(() => {
+      h.wait = 0;
+      if (!step()) return;
+      h.tick = setInterval(step, HOLD_STEP_MS);
+    }, HOLD_DELAY_MS);
   }
   // A selected unit died and the card would be built again with the same 15 buttons: they stay, and get the new
   // specs (which act on the units that are left). -> false when any button would look different
@@ -2049,13 +2123,16 @@ export class UI {
         if (miss.length) why = tr('Yetersiz kaynak — eksik: ') + miss.join(' · ');
       }
       if (why) this.hint('press:' + (c.reason || ''), '⛔ ' + why, 'warn', 2.5);
-      return;
+      return false;
     }
     const r = safe(() => b.spec.run(), false);
-    if (r === false || r == null) this._error(); else this._click();
-    this.cardSig = null; this.selSig = null;
+    const ok = !(r === false || r == null);
+    if (!ok) this._error(); else this._click();
+    if (!b.spec.repeat) this.cardSig = null;
+    this.selSig = null;
     this._hideTip();
     safe(() => { this._refreshSel(); this._refreshCard(); });
+    return ok;
   }
   // Called by input: triggers the visible command button bound to the key. Returns true if handled.
   hotkey(key) {
@@ -2071,6 +2148,7 @@ export class UI {
   // a build page is open: back to the main card (Geri, right click on the card, Esc). Returns true if it went back.
   cardBack() {
     if (this.page === 'root') return false;
+    this._stopHold();
     this.page = 'root'; this.cardSig = null;
     this._hideTip();
     safe(() => this._refreshCard());
@@ -3036,16 +3114,38 @@ export class UI {
     if (this._isInMultiplayer()) return;
     import('./friends-ui.js').then((x) => x.showInvite(this, m)).catch((e) => console.warn(e));
   }
+  _clearNetBanner() {
+    if (this._netTimer) { clearTimeout(this._netTimer); this._netTimer = 0; }
+    if (this.netEl) { this.netEl.remove(); this.netEl = null; }
+    this._netType = ''; this._netWait = null;
+  }
   netStatus(st) {
     st = st || {};
-    if (st.type === 'resume') { if (this.netEl) { this.netEl.remove(); this.netEl = null; } return; }
+    if (st.type === 'resume') { this._clearNetBanner(); return; }
     if (st.type === 'chat') return;   // chat is toasted by the lobby session's 'chat' handler
-    if (st.type === 'peerLeft' || st.type === 'desync') { this.toast((st.type === 'desync' ? '⚠ ' : '👋 ') + (st.text || ''), 'warn'); if (st.type === 'peerLeft') return; }
+    if (st.type === 'peerLeft' || st.type === 'desync') {
+      this.toast((st.type === 'desync' ? '⚠ ' : '👋 ') + (st.text || ''), 'warn');
+      if (st.type === 'peerLeft') {
+        // if we were only waiting on the player who just left, clear the stall banner right away
+        if (this.netEl && this._netType === 'stall' && Array.isArray(this._netWait) && this._netWait.length <= 1 && (!this._netWait.length || this._netWait[0] === st.name)) this._clearNetBanner();
+        return;
+      }
+    }
+    if (this._netTimer) { clearTimeout(this._netTimer); this._netTimer = 0; }
     if (!this.netEl) { this.netEl = el('div', 'netbanner panel'); this.root.append(this.netEl); }
-    this.netEl.className = 'netbanner panel ' + (st.type || '');
-    this.netEl.textContent = st.text || tr('Bekleniyor…');
+    this._netType = st.type || '';
+    this._netWait = Array.isArray(st.waitingFor) ? st.waitingFor.slice() : null;
+    this.netEl.className = 'netbanner panel ' + this._netType;
+    this.netEl.textContent = '';
+    this.netEl.append(el('span', 'netbanner-txt', esc(st.text || tr('Bekleniyor…'))));
+    if (st.type === 'desync' || st.type === 'closed') {
+      const x = el('button', 'netbanner-x', '×');
+      x.type = 'button'; x.title = tr('Kapat'); x.setAttribute('aria-label', tr('Kapat'));
+      x.onclick = () => this._clearNetBanner();
+      this.netEl.append(x);
+    }
     if (st.type === 'desync' && st.sticky) this.netEl.classList.add('sticky');
-    else if (st.type === 'desync') { const n = this.netEl; setTimeout(() => { if (this.netEl === n) { n.remove(); this.netEl = null; } }, 6000); }
+    else if (st.type === 'desync') { const n = this.netEl; this._netTimer = setTimeout(() => { if (this.netEl === n) this._clearNetBanner(); }, 6000); }
   }
   // ------------------------------------------------------------------ in-game chat (multiplayer; single player: @claude feedback only)
   _chatAllowed() { return this.mode === 'hud' && (!!this.app.net || (!!this.game && !this.app.demo)); }
@@ -3083,8 +3183,11 @@ export class UI {
         ev.stopPropagation();
         if (ev.key === 'Enter') {
           ev.preventDefault();
-          const t = clipChat(i.value.trim());
-          if (!t) { this.closeChat(); return; }
+          const raw = i.value.trim();
+          if (!raw) { this.closeChat(); return; }
+          const lim = chatMax(raw);
+          if (raw.length > lim) { this.toast(tr('{0} karakter sınırı aşıldı ({1} fazla)', lim, raw.length - lim), 'warn'); return; }
+          const t = clipChat(raw);
           if (this._chatSend(t)) { i.value = ''; this.closeChat(); }
         } else if (ev.key === 'Escape') { ev.preventDefault(); this.closeChat(); }
       };

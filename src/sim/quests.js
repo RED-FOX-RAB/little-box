@@ -110,7 +110,7 @@ export class QuestSystem {
     this.s = { soldiers: 0, techs: 0, foundEnemy: false, attacked: false, lastAttack: 0, razed: 0, tcKilled: 0 };
     const hasEnemy = ((game.cfg && game.cfg.enemies) || 0) > 0;
     let hasShore = false;
-    try { const p0 = game.players[0]; hasShore = typeof game._navShoals === 'function' && game._navShoals().some(f => dhypot(f.x - p0.startX, f.z - p0.startZ) < 32); } catch (e) { hasShore = false; }
+    try { const p0 = game.players[0]; hasShore = (typeof game.hasDockWater !== 'function' || game.hasDockWater(0)) && typeof game._navShoals === 'function' && game._navShoals().some(f => dhypot(f.x - p0.startX, f.z - p0.startZ) < 32); } catch (e) { hasShore = false; }
     this.defs = {};
     this.list = [];
     for (const d of DEFS) {

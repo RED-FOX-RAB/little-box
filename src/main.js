@@ -257,7 +257,7 @@ const app = {
     try { rec = await app.getSave(key); } catch (err) { app.lastLoadError = (err && err.message) || tr('Kayıt indirilemedi.'); return false; }
     try {
       if (!rec || !rec.data || rec.mp) { app.lastLoadError = tr('Kayıt okunamadı.'); return false; }   // multiplayer saves continue through "Kayıtlı Maça Devam Et"
-      attachGame(Game.deserialize(rec.data), false);
+      attachGame(Game.deserialize(rec.data, { me: 0, mp: false }), false);
       // the same match id as before the save: finishing a loaded game updates its one history record
       if (!app.game.cfg.sandbox && !app.game.cfg.tutorial) histCtx.set(app.game, { mode: 'sp', matchId: /^[0-9a-f]{16}$/.test(rec.matchId || '') ? rec.matchId : profile.newMatchId(), mt: tpStart('sp') });
       return true;

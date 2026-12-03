@@ -5,7 +5,7 @@
 // "Arkadaş Ekle" and "Davet Et". Every name and line goes in via textContent.
 import { avatarEl } from './cloud-ui.js';
 import { levelOf } from '../rank.js';
-import { logChat, clipChat, FB_MAX } from '../chatlog.js';
+import { logChat, clipChat, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention, hasClaude } from './mention.js';
 import { tr, pn } from '../i18n.js';
 import { withBusy } from './busy.js';
@@ -304,8 +304,11 @@ export function gchatPanel(ui, opts) {
   // (the box is emptied and the line shown at once, dimmed; the server's answer replaces it, an error puts the text back)
   const setInp = (v) => { inp.value = v; safe(() => inp.dispatchEvent(new Event('input'))); };
   const send = () => withBusy(go, async () => {
-    const text = clipChat(inp.value.replace(/\s+/g, ' ').trim());
-    if (!text) return;
+    const raw = inp.value.replace(/\s+/g, ' ').trim();
+    if (!raw) return;
+    const lim = chatMax(raw);
+    if (raw.length > lim) { say(tr('{0} karakter sınırı aşıldı ({1} fazla)', lim, raw.length - lim)); inp.focus(); return; }
+    const text = clipChat(raw);
     const fb = hasClaude(text);
     say('');
     const myName = safe(() => ui.app.getProfile()?.name, '') || '';
@@ -392,8 +395,11 @@ export function lobbyChatPanel(ui, room) {
   const setInp = (v) => { inp.value = v; safe(() => inp.dispatchEvent(new Event('input'))); };
   form.onsubmit = (ev) => {
     ev.preventDefault();
-    const text = clipChat(inp.value.replace(/\s+/g, ' ').trim());
-    if (!text) return;
+    const raw = inp.value.replace(/\s+/g, ' ').trim();
+    if (!raw) return;
+    const lim = chatMax(raw);
+    if (raw.length > lim) { say(tr('{0} karakter sınırı aşıldı ({1} fazla)', lim, raw.length - lim)); inp.focus(); return; }
+    const text = clipChat(raw);
     setInp('');
     safe(() => room && room.send && room.send(text));
     if (hasClaude(text)) say(tr('✔ Geri bildirimin geliştiriciye iletildi, teşekkürler!'), true);

@@ -431,9 +431,11 @@ table.st th { color: var(--gold); font-weight: 600; }
 .chatdock.open .cl.new { animation: chatFlash 1.3s ease-out; }
 .chatdock.open .cl .ct { display: inline; }
 .chatdock.open .chatin { display: flex; }
-.netbanner { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); padding: 12px 22px; font-size: 16px; z-index: 60; pointer-events: none; border-color: var(--gold); }
+.netbanner { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); padding: 12px 22px; font-size: 16px; z-index: 60; pointer-events: none; border-color: var(--gold); display: inline-flex; align-items: center; gap: 10px; }
 .netbanner.desync { border-color: var(--red); color: var(--red); }
 .netbanner.desync.sticky { top: 64px; max-width: min(720px, 92vw); font-size: 14px; padding: 8px 16px; text-align: center; }
+.netbanner-x { pointer-events: auto; flex: none; width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid rgba(255,255,255,.22); background: rgba(0,0,0,.35); color: inherit; font-size: 16px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.netbanner-x:hover { background: rgba(255,255,255,.14); }
 /* update notice (src/ui/notice-ui.js): countdown / loading / "Yeni sürüm hazır"; above menus and the HUD, never under the dialogs */
 .updbanner { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); z-index: 900; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 9px 16px; border-color: var(--gold); pointer-events: none; animation: toastIn .25s ease; }
 .updbanner .ub-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -794,6 +796,10 @@ button.gbtn, button.gbtn .gbtn-t { color: #1f1f1f !important; text-shadow: none 
 .mn-item b { color: #ffd98a; }
 .mn-item span { color: var(--dim); font-size: 12px; }
 .mn-item.on { background: rgba(232,194,106,.16); }
+.mn-count { position: absolute; right: 4px; bottom: calc(100% + 4px); padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; background: rgba(14,16,24,.94); border: 1px solid var(--line); color: var(--dim); pointer-events: none; z-index: 40; }
+.mn-count.hidden { display: none; }
+.mn-count.near { color: #ffd98a; border-color: rgba(232,194,106,.55); }
+.mn-count.over { color: #ff8e8e; border-color: rgba(224,90,90,.65); }
 /* ---- "Güncellemeler" (src/ui/updates-ui.js) ---- */
 .menu-box.updates { width: min(720px, 96vw); text-align: left; padding: 24px 26px; }
 .menu-box.updates > h2, .menu-box.updates > .mpnote { text-align: center; }

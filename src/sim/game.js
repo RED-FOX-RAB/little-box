@@ -159,8 +159,8 @@ export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cm
 const CMD_SET = new Set(CMD_METHODS);
 // buildings turn in quarter turns (b.rot 0..3, view only: footprints are square), except these
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'rail', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
-// buildings that cannot be moved after construction (line / segment pieces)
-export const NO_MOVE = new Set(['wall', 'gate', 'rail']);
+// buildings that cannot be moved after construction (line / segment pieces and fortifications)
+export const NO_MOVE = new Set(['wall', 'gate', 'rail', 'tower', 'castle']);
 const MOVE_ENEMY_GAP = 14, MOVE_UNIT_GAP = 10, MOVE_HIT_T = 10;
 // peace time choices in minutes (0 = none; owner approved 2026-11-29)
 export const PEACE_OPTS = [0, 10, 20, 30, 45];
@@ -258,7 +258,10 @@ function makeMap(size, heights, tiles, blocked) {
 export class Game {
   constructor(cfg = {}, saved = null) {
     this.cfg = Object.assign({ mapSize: 128, enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, sandbox: false, seed: 12345, mapType: 'river', peaceTime: 0 }, cfg);
-    if (![96, 128, 160, 192, 256, 320, 384, 448, 512].includes(this.cfg.mapSize)) this.cfg.mapSize = 128;
+    const savedSize = saved && saved.map && Number.isInteger(saved.map.size) && saved.map.size > 0 ? saved.map.size : 0;
+    this.cfg.mapSize = Number(this.cfg.mapSize);
+    if (savedSize) this.cfg.mapSize = savedSize;
+    else if (![96, 128, 160, 192, 256, 320, 384, 448, 512].includes(this.cfg.mapSize)) this.cfg.mapSize = 128;
     if (!MAP_TYPES.includes(this.cfg.mapType) && this.cfg.mapType !== 'random') this.cfg.mapType = 'river';
     const pt = Number(this.cfg.peaceTime);
     this.cfg.peaceTime = !this.cfg.tutorial && Number.isFinite(pt) && pt > 0 ? Math.min(180, pt) : 0;
@@ -1751,37 +1754,127 @@ export class Game {
     }
     this._pay(b.owner, d.cost); p.pending.push(techId); b.queue.push({ kind: 'tech', id: techId, t: 0, total: d.time }); return true;
   }
-  // true when the map has buildable coastal water where a dock can stand (cached once per map)
-  hasDockWater() {
-    if (this._hasDockWater !== undefined) return this._hasDockWater;
-    const m = this.map, N = m.size, T = m.tiles, sz = BUILDINGS.dock.size;
-    const minW = Math.max(2, sz - 1), minL = Math.max(3, sz);
-    const sail = this._navSailMask();
-    let found = false;
-    outer: for (let tz = 1; tz <= N - 1 - sz; tz += 2) {
-      for (let tx = 1; tx <= N - 1 - sz; tx += 2) {
-        let w = 0, l = 0, bad = false;
-        for (let j = 0; j < sz && !bad; j++) for (let i = 0; i < sz; i++) {
-          const t = T[(tz + j) * N + tx + i];
-          if (t === 5) { bad = true; break; }
-          if (t === 3 || t === 4) w++; else l++;
+  // permanent terrain reachability mask (0/1 per tile) from player `owner`'s start over land/shallows (tiles !== 4 && !== 5)
+  _landReach(owner) {
+    const m = this.map, N = m.size, T = m.tiles;
+    if (!this._landReachC || this._landReachC.map !== m) this._landReachC = { map: m, by: new Map() };
+    const cached = this._landReachC.by.get(owner);
+    if (cached) return cached;
+    const p = this.players[owner];
+    const reach = new Uint8Array(N * N);
+    let rx0 = N, rx1 = -1, rz0 = N, rz1 = -1;
+    if (!p || p.spectator) { const res = { reach, rx0, rx1, rz0, rz1 }; this._landReachC.by.set(owner, res); return res; }
+    let sx = Math.max(1, Math.min(N - 2, p.startX | 0));
+    let sz = Math.max(1, Math.min(N - 2, p.startZ | 0));
+    if (T[sz * N + sx] === 4 || T[sz * N + sx] === 5) {
+      const anchor = this.buildings.find(b => !b.dead && b.owner === owner) || this.units.find(u => !u.dead && !u.naval && u.owner === owner);
+      if (anchor) { sx = Math.max(1, Math.min(N - 2, anchor.x | 0)); sz = Math.max(1, Math.min(N - 2, anchor.z | 0)); }
+    }
+    const q = new Int32Array(N * N);
+    let qh = 0, qt = 0;
+    const startIdx = sz * N + sx;
+    if (T[startIdx] !== 4 && T[startIdx] !== 5) {
+      reach[startIdx] = 1; q[qt++] = startIdx;
+      rx0 = rx1 = sx; rz0 = rz1 = sz;
+    }
+    while (qh < qt) {
+      const c = q[qh++], cx = c % N, cz = (c / N) | 0;
+      if (cx < rx0) rx0 = cx; if (cx > rx1) rx1 = cx;
+      if (cz < rz0) rz0 = cz; if (cz > rz1) rz1 = cz;
+      if (cx > 1) { const k = c - 1; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+      if (cx < N - 2) { const k = c + 1; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+      if (cz > 1) { const k = c - N; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+      if (cz < N - 2) { const k = c + N; if (!reach[k] && T[k] !== 4 && T[k] !== 5) { reach[k] = 1; q[qt++] = k; } }
+    }
+    const res = { reach, rx0, rx1, rz0, rz1 };
+    this._landReachC.by.set(owner, res);
+    return res;
+  }
+  // true when `owner` (or any active player when omitted) can place a dock reachable on land from their start (or already owns one)
+  hasDockWater(owner = null) {
+    const m = this.map, N = m.size, T = m.tiles;
+    const blkV = this._blkV || 0, bLen = this.buildings.length, bVer = this._bFogVer || 0;
+    if (!this._hasDockWater) { this._landReachC = null; this._navSailM = null; this._dockWaterStatic = null; }
+    if (!this._hasDockWater || this._hasDockWater.map !== m || this._hasDockWater.blkV !== blkV || this._hasDockWater.bLen !== bLen || this._hasDockWater.bVer !== bVer) {
+      this._hasDockWater = { map: m, blkV, bLen, bVer, by: new Map() };
+    }
+    const cache = this._hasDockWater;
+    const key = owner == null ? -1 : owner;
+    if (cache.by.has(key)) return cache.by.get(key);
+    if (owner == null) {
+      const active = this.players.filter(p => p && !p.spectator && !p.defeated);
+      if (active.length) {
+        let any = false;
+        for (const p of active) if (this.hasDockWater(p.id)) { any = true; break; }
+        cache.by.set(key, any);
+        return any;
+      }
+    } else {
+      if (this.buildings.some(b => !b.dead && b.owner === owner && b.type === 'dock')) { cache.by.set(key, true); return true; }
+      const p = this.players[owner];
+      if (!p || p.spectator) { cache.by.set(key, false); return false; }
+    }
+    const sz = BUILDINGS.dock.size;
+    const minW = Math.max(2, sz - 1), minL = Math.max(3, sz), maxW = sz * sz - minL;
+    // tiles never change after map gen: cache the sail bounding box and water prefix sum once per map
+    let ps = this._dockWaterStatic;
+    if (!ps || ps.map !== m) {
+      const sail = this._navSailMask();
+      let sx0 = N, sx1 = -1, sz0 = N, sz1 = -1;
+      const W = N + 1;
+      const wSum = new Int32Array(W * W);
+      for (let z = 0; z < N; z++) {
+        const row = z * N, pRow = (z + 1) * W, prevRow = z * W;
+        let rw = 0;
+        for (let x = 0; x < N; x++) {
+          const i = row + x;
+          if (sail[i]) { if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (z < sz0) sz0 = z; if (z > sz1) sz1 = z; }
+          const t = T[i];
+          if (t === 3 || t === 4) rw++;
+          wSum[pRow + x + 1] = wSum[prevRow + x + 1] + rw;
         }
-        if (bad || w < minW || l < minL) continue;
-        for (let j = -2; j <= sz + 1; j++) for (let i = -2; i <= sz + 1; i++) {
-          if (i >= 0 && i < sz && j >= 0 && j < sz) continue;
-          const nx = tx + i, nz = tz + j;
-          if (nx >= 0 && nz >= 0 && nx < N && nz < N && sail[nz * N + nx]) { found = true; break outer; }
+      }
+      ps = this._dockWaterStatic = { map: m, sx0, sx1, sz0, sz1, wSum, W };
+    }
+    if (ps.sx0 > ps.sx1) { cache.by.set(key, false); return false; }
+    let txMin = Math.max(1, ps.sx0 - sz - 1), txMax = Math.min(N - 1 - sz, ps.sx1 + 2);
+    let tzMin = Math.max(1, ps.sz0 - sz - 1), tzMax = Math.min(N - 1 - sz, ps.sz1 + 2);
+    let reach = null;
+    if (owner != null) {
+      const lr = this._landReach(owner);
+      if (lr.rx0 > lr.rx1) { cache.by.set(key, false); return false; }
+      reach = lr.reach;
+      txMin = Math.max(txMin, lr.rx0 - sz); txMax = Math.min(txMax, lr.rx1 + 1);
+      tzMin = Math.max(tzMin, lr.rz0 - sz); tzMax = Math.min(tzMax, lr.rz1 + 1);
+    }
+    let found = false;
+    const { wSum, W } = ps;
+    outer: for (let tz = tzMin; tz <= tzMax; tz++) {
+      const r0 = tz * W, r1 = (tz + sz) * W;
+      for (let tx = txMin; tx <= txMax; tx++) {
+        const w = wSum[r1 + tx + sz] - wSum[r0 + tx + sz] - wSum[r1 + tx] + wSum[r0 + tx];
+        if (w < minW || w > maxW) continue;
+        if (!this.canPlace('dock', tx, tz, owner)) continue;
+        if (!reach) { found = true; break outer; }
+        for (let j = -1; j <= sz; j++) {
+          const z = tz + j; if (z < 1 || z >= N - 1) continue;
+          const zOff = z * N;
+          for (let i = -1; i <= sz; i++) {
+            const x = tx + i; if (x < 1 || x >= N - 1) continue;
+            const k = zOff + x;
+            if (reach[k] && T[k] !== 3 && T[k] !== 4) { found = true; break outer; }
+          }
         }
       }
     }
-    this._hasDockWater = found;
+    cache.by.set(key, found);
     return found;
   }
   // the named buildings the next age still needs (finished ones count)
   ageMissingTypes(owner) {
     const p = this.players[owner], a = p && AGES[p.age + 1]; if (!a || !a.reqTypes) return [];
     return a.reqTypes.filter(t => {
-      if (t === 'dock' && !this.hasDockWater()) return false;
+      if (t === 'dock' && !this.hasDockWater(owner)) return false;
       return !this.buildings.some(b => b.owner === owner && b.type === t && b.done && !b.dead);
     });
   }
@@ -1796,11 +1889,10 @@ export class Game {
     if (p.age >= 4) return { ok: false, reason: 'Zaten son çağdasın' };
     if (this.buildings.some(b => b.owner === owner && b.queue.some(q => q.kind === 'age'))) return { ok: false, reason: 'Çağ atlama sürüyor' };
     const a = AGES[p.age + 1];
-    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1 };
+    const excl = { house: 1, wall: 1, gate: 1, towncenter: 1, dock: 1 };
     let avail = 0;
     for (const [id, b] of Object.entries(BUILDINGS)) {
       if (excl[id] || b.legacy || (b.age | 0) > (p.age | 0)) continue;
-      if (id === 'dock' && !this.hasDockWater()) continue;
       avail++;
     }
     const reqB = Math.min(a.reqBuildings, avail);
@@ -2812,6 +2904,13 @@ export class Game {
       if (td < minD) {
         const push = Math.min(minD - td, Math.max(0, R - 1.0 - BACK));
         rx -= dx * push; rz -= dz * push;
+      }
+      // Only hold position instead of stepping back to the rear spot when already behind/even with the
+      // escort centroid, within heal range R of it, and at a safe distance (>= minD) from the target.
+      const toRear = (rx - u.x) * dx + (rz - u.z) * dz;
+      const ahead = (u.x - fx) * dx + (u.z - fz) * dz;
+      if (toRear < 0 && ahead <= 0 && dhypot(u.x - fx, u.z - fz) <= R && dhypot(u.x - tx, u.z - tz) >= minD) {
+        rx -= dx * toRear; rz -= dz * toRear;
       }
     }
     const N = this.map.size;
@@ -4270,10 +4369,12 @@ export class Game {
     try { if (!s.entities.some(e => e.type === 'fish')) this._navGenFish(); } catch (err) { console.error('fish gen', err); }
   }
   // opts.me: local player of THIS client (multiplayer continue: every client loads the same bytes with its own me)
+  // opts.mp === false: single-player load (clears any stale mp / demo flags from the saved cfg)
   static deserialize(obj, opts = null) {
     const o = typeof obj === 'string' ? JSON.parse(obj) : obj;
     const cfg = Object.assign({}, o.cfg);
     if (opts && opts.me != null) cfg.me = opts.me | 0;
+    if (opts && opts.mp === false) { cfg.mp = false; delete cfg.demo; }
     return new Game(cfg, o);
   }
 }

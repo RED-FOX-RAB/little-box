@@ -1260,6 +1260,11 @@ export class NetSession {
         this._noteStall(this.turn);
       }
       const miss = this._missing(this.turn);
+      if (!miss.length && up) {
+        if (this._stallEmitted) this.emit('resume', {});
+        this.stallSince = null; this._stallEmitted = false; this._stallNoted = false;
+        return;
+      }
       // late packets usually still arrive (latency); on reliable WS scale wait/repeat with RTT to avoid spurious resend storms
       let needWait = 200, needEvery = 300;
       if (this.t && this.t.reliable && up) {

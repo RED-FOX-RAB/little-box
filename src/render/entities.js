@@ -2194,7 +2194,7 @@ export class EntityView {
     v.glbv = glbVersion();
     // (era files load lazily since the perf work: a wall can be drawn with its segments in and its posts still
     // coming) drawn before its era finished loading: drawn again when more of that era arrives
-    v._glbPart = !eraSettled(v.age);
+    v._glbPart = e.type !== 'dock' && !eraSettled(v.age);
     if (glbPlanned(e.type, v.age)) loadEra(v.age);   // (no-op once that era's files are on their way)
     // the model is built at its design size and scaled to the footprint (data.js BUILDING_SIZES)
     const bs = (BUILDINGS[e.type] && BUILDINGS[e.type].baseSize) || e.size || 1;
@@ -2227,7 +2227,7 @@ export class EntityView {
     // (owner 2026-11-25: the dock was hard to select) the dock model is drawn ~3x its plot and pushed out over the water:
     // its click box is the model's own box, riding on the model
     if (U.dockM && U.dockM.geometry) { try { const gm = U.dockM.geometry; if (!gm.boundingBox) gm.computeBoundingBox(); const bb = gm.boundingBox, p = v.proxy; v.root.remove(p); U.dockM.add(p); p.scale.set(bb.max.x - bb.min.x, Math.max(.3, bb.max.y - bb.min.y), bb.max.z - bb.min.z); p.position.set((bb.max.x + bb.min.x) / 2, bb.min.y, (bb.max.z + bb.min.z) / 2); p.updateMatrix(); } catch (err) { /* keep the plot box */ } }   // (G.box stands on y = 0)   // (child of the k-scaled root; owner 2026-11-25: lower and narrower than the model, so a building standing behind another one can be clicked)
-    v.damaged = false; v.farmKey = -1; v._farmK = null; v.prog = -1;
+    v.damaged = false; v.farmKey = -1; v._farmK = null; v._granP = undefined; v.prog = -1;
     v.root.visible = v.vis !== false;
     this._attachBChunk(v);
   }
@@ -2435,7 +2435,13 @@ export class EntityView {
     // the building keeps its old model until that era's files are in (or failed)
     if (age !== v.age) { if (glbPlanned(e.type, age) && !hasGlb(glbKey(e.type), age) && !eraSettled(age)) loadEra(age); else this._buildBuildingMesh(v, e, age); }
     // a generated model finished loading after this building was drawn: swap it in (quietly, no finish bounce)
-    else if (v.glbv !== glbVersion() && (!v.root.userData.glb || v._glbPart) && (hasGlb(glbKey(e.type), age) || (e.type === 'dock' && hasSea(dockFile(age))))) { v.quiet = true; this._buildBuildingMesh(v, e, age); }
+    else if (v.glbv !== glbVersion()) {
+      if ((!v.root.userData.glb || v._glbPart) && (hasGlb(glbKey(e.type), age) || (e.type === 'dock' && hasSea(dockFile(age))))) {
+        v.quiet = true; this._buildBuildingMesh(v, e, age);
+      } else if ((!glbPlanned(e.type, age) && e.type !== 'dock') || (e.type !== 'dock' && eraSettled(age))) {
+        v.glbv = glbVersion(); v._glbPart = false;
+      }
+    }
     const root = v.root, U = root.userData;
     if (v.pop > 0) this._pop(v, dt);
     if (root.position.x !== e.x || root.position.y !== y || root.position.z !== e.z) {
@@ -2854,7 +2860,7 @@ export class EntityView {
       this._syncRoot(v);
       const freeze = !!((built || U.fishInst || (e.kind === 'building' && e.done && !v.cons && v.pop <= 0 && !batchOn)) && !(v.ring && v.ring.visible) && !(U.spin && U.spin.visible) && !U.live && !(v.repRig && v.repRig.visible));
       if (v.root.matrixWorldAutoUpdate === freeze) {
-        if (freeze && v.inScene) v.root.updateMatrixWorld(true);
+        if (freeze) v.root.updateMatrixWorld(true);
         v.root.matrixWorldAutoUpdate = !freeze;
       }
       if (e.kind === 'building') {
@@ -3014,11 +3020,13 @@ export class EntityView {
     }
     _hits.length = 0;
     raycaster.intersectObjects(this.proxies, false, _hits);
-    let bestId = null, bestD = 1e18;
+    // Walkable flat/pen plots (farm, pasture, rail) hold working villagers inside their proxy footprint: never let
+    // the plot's proxy box steal clicks from a unit hit along the same ray (unless a solid obstacle sits in front).
+    let unitId = null, unitD = 1e18, solidId = null, solidD = 1e18, flatId = null, flatD = 1e18;
     for (let i = 0; i < _hits.length; i++) {
       const h = _hits[i], v = h.object.userData.view;
       if (!v || !v.vis || v.culled || !v.e || v.e.dead) continue;
-      if (h.distance >= bestD) break;
+      if (h.distance >= solidD && h.distance >= unitD) break;
       // For a finished dock GLB, test the ray against the actual 3D dock mesh so empty corners/air inside its
       // bounding box never steal clicks from soldiers standing next to the dock.
       const dm = v.e.type === 'dock' && v.e.done && v.root && v.root.userData && v.root.userData.dockM;
@@ -3026,13 +3034,20 @@ export class EntityView {
         dm.updateWorldMatrix(true, false);
         const dh = raycaster.intersectObject(dm, false);
         if (!dh.length) continue;
-        if (dh[0].distance < bestD) { bestD = dh[0].distance; bestId = v.id; }
+        if (dh[0].distance < solidD) { solidD = dh[0].distance; solidId = v.id; }
         continue;
       }
-      bestD = h.distance; bestId = v.id;
+      if (v.kind === 'unit') {
+        if (h.distance < unitD) { unitD = h.distance; unitId = v.id; }
+      } else if (v.kind === 'building' && (v.e.type === 'farm' || v.e.type === 'pasture' || v.e.type === 'rail')) {
+        if (h.distance < flatD) { flatD = h.distance; flatId = v.id; }
+      } else if (h.distance < solidD) {
+        solidD = h.distance; solidId = v.id;
+      }
     }
     _hits.length = 0;
-    return bestId;
+    if (unitId != null && unitD <= solidD) return unitId;
+    return solidD <= flatD ? solidId : flatId;
   }
 
   setSelection(ids) {
