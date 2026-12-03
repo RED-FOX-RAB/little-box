@@ -307,7 +307,11 @@ export function createIdentity(opts = {}) {
   }
 
   // a match starts: {mode 'sp'|'mp', room?, team?} -> signed match ticket. ctx (multiplayer, from the relay):
-  // {room, humans: [fb]} = the relay room this account is in and the verified accounts in it
+  // {room, humans: [fb]} = the relay room this account is in and the verified accounts in it.
+  // With ctx.slots (a Map fb -> team, from the 'start' message the relay saw from the room's host, server.js) the
+  // match is 'strict': its players and their teams are those slots, the team in the body is ignored, and an account
+  // that is not in the slots is never a holder (it cannot report for, nor be rated in, this match). ctx.startKey
+  // (the relay's id of that start) binds one group to one started match; ctx.startedAt is when the relay saw it.
   function matchStart(ident, body = {}, ctx = null) {
     if (!body || typeof body !== 'object') body = {};
     const t = now();
@@ -316,17 +320,23 @@ export function createIdentity(opts = {}) {
     let gid = null;
     if (mode === 'mp' && ctx && typeof ctx.room === 'string') {
       sweepGroups(t);
-      // every player of one match asks within a few seconds: they share one group (a new one once results came in)
+      const strict = ctx.slots instanceof Map && ctx.startKey != null;
+      // every player of one match asks within a few seconds: they share one group (a new one once results came in).
+      // A strict group belongs to one started match: the same start always finds the same group.
       let g = groups.get(roomGroup.get(ctx.room));
-      if (!g || t - g.t0 > MP_JOIN_MS || g.reports.size) {
-        g = { id: crypto.randomBytes(9).toString('hex'), room: ctx.room, t0: t, humans: new Set(), holders: new Map(), holderInfo: new Map(), reports: new Map(), hasAi: false, conflict: false, ips: new Map(), vids: new Map(), rankPromise: null, rankResult: null };
+      const reuse = g && (strict ? g.strict && g.startKey === ctx.startKey : !g.strict && !(t - g.t0 > MP_JOIN_MS || g.reports.size));
+      if (!reuse) {
+        g = { id: crypto.randomBytes(9).toString('hex'), room: ctx.room, t0: t, humans: new Set(), holders: new Map(), holderInfo: new Map(), reports: new Map(), hasAi: false, conflict: false, ips: new Map(), vids: new Map(), rankPromise: null, rankResult: null, strict, startKey: strict ? ctx.startKey : null, startedAt: strict && Number.isFinite(ctx.startedAt) ? ctx.startedAt : null };
+        // strict: every human player of the start is a holder from the beginning, with the team of its slot
+        if (strict) for (const [fb, tm] of ctx.slots) if (typeof fb === 'string' && fb && g.holders.size < 16) g.holders.set(fb, okTeam(tm));
         groups.set(g.id, g); roomGroup.set(ctx.room, g.id);
       }
       if ((ctx && ctx.hasAi) || body.ai === true || body.hasAi === true) g.hasAi = true;
       for (const fb of ctx.humans || []) if (typeof fb === 'string' && g.humans.size < 16) g.humans.add(fb);
       g.humans.add(ident.fb);
-      // the first team an account names for this match is its team (asking again cannot change it)
-      if (!g.holders.has(ident.fb) && g.holders.size < 16) g.holders.set(ident.fb, okTeam(body.team));
+      // the first team an account names for this match is its team (asking again cannot change it); a strict group
+      // never takes a holder from a request
+      if (!g.strict && !g.holders.has(ident.fb) && g.holders.size < 16) g.holders.set(ident.fb, okTeam(body.team));
       if (g.holders.has(ident.fb)) {
         const cr = Number.isFinite(Number(ident.cr)) && Number(ident.cr) > 0 ? Math.trunc(Number(ident.cr)) : 0;
         g.holderInfo.set(ident.fb, { name: ident.name || '', av: ident.av || '', cr });
@@ -386,7 +396,9 @@ export function createIdentity(opts = {}) {
     // matches of one account do not overlap: one that started before the last counted match ended is not counted
     if (m.t0 < L.last - 60000) return keep('Aynı anda oynanan ikinci maç: TP verilmez.');
     if (m.mode === 'mp') {
-      const g = m.g ? groups.get(m.g) : null;
+      let g = m.g ? groups.get(m.g) : null;
+      // a strict match takes reports only from the players of its start: anyone else in the room is not in it
+      if (g && g.strict && !g.holders.has(ident.fb)) g = null;
       if (!g && result === 'won') return keep('Maçın sonucu sunucuda doğrulanamadı: galibiyet TP vermez.');
       if (g) {
         if (g.holders.has(ident.fb)) {

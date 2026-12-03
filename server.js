@@ -489,7 +489,8 @@
         if (o.ip && o.ip !== '?') peerIps.set(o.ident.fb, o.ip);
       }
     }
-    return { room: pick, humans, hasAi: !!r.hasAi, peerIps };
+    // slots / startKey / startedAt: the host's last 'start' (see noteLobby); without one the match is never rated
+    return { room: pick, humans, hasAi: !!r.hasAi, peerIps, slots: r.startSlots || null, startKey: r.startKey || null, startedAt: r.startedAt || null };
   }
   function roomFbs(room) {
     const out = new Set();
@@ -725,12 +726,31 @@
   // and keeps a small card of each room still in its lobby. A room is not listed once its host started the match, for a
   // continued match or an invite-only room, when its card is older than ROOM_CARD_MS, the host left, or it is full.
   const LOBBY_MAX = 8, ROOM_CARD_MS = 15000, ROOMS_LISTED = 50;   // (LOBBY_MAX = MAX_PLAYERS of src/net/session.js)
+  let startSeq = 0;   // the relay's id of each match start it saw (unique for this process, across rooms)
   function noteLobby(r, d, sender) {
     if (!d || typeof d !== 'object') return;
     if (d.k === 'start') {
       r.started = true; r.lobby = null;
       const sl = d.start && Array.isArray(d.start.slots) ? d.start.slots : null;
       if (sl) r.hasAi = sl.some((s) => s && !s.spectator && (s.kind === 'ai' || s.mode === 'ai'));
+      // ranks / TP (srv/identity.mjs matchStart): the players of this match and their teams come from here, never from
+      // a player's own request. The host sends the same start again while guests load: only a new one counts as a new
+      // match (and only then the start time moves).
+      if (sl) {
+        const key = JSON.stringify([d.start.seed, sl.map((s) => (s && typeof s === 'object' ? [s.kind, s.peer, s.team, !!s.spectator] : null))]);
+        if (key !== r.startSig) {
+          r.startSig = key; r.startKey = ++startSeq; r.startedAt = Date.now();
+          const slots = new Map();
+          for (const s of sl) {
+            if (!s || typeof s !== 'object' || s.spectator || s.kind !== 'human' || typeof s.peer !== 'string') continue;
+            // the slot's peer id -> its verified account (connected now, or the account that owns that peer id here)
+            const o = r.get(s.peer);
+            const fb = (o && o.ident && o.ident.fb) || (r.owners && r.owners.get(s.peer)) || null;
+            if (fb && !slots.has(fb) && slots.size < 16) slots.set(fb, Number.isInteger(s.team) ? s.team : null);
+          }
+          r.startSlots = slots;
+        }
+      }
       return;
     }
     if (d.k === 'close') { r.lobby = null; return; }
@@ -1351,7 +1371,8 @@
                         t: mp.t,
                         hasAi: !!g.hasAi,
                         conflict: !!g.conflict,
-                        holders: ID.groupTeams(g),
+                        // only a match whose players came from the host's start message can be rated
+                        holders: g.strict ? ID.groupTeams(g) : new Map(),
                         holderInfo: g.holderInfo,
                         reports: g.reports,
                         ips: g.ips,

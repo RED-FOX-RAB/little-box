@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createIdentity } from '../srv/identity.mjs';
 import { createRanks, computeDeltas, tierOf, kFactor, dayOf, START_RATING, K_NEW, K_ESTABLISHED, PLACEMENT_MATCHES, PLACEMENT_AGE_MS, RANK_MIN_MS } from '../srv/ranks.mjs';
 
 let fails = 0, passes = 0;
@@ -135,6 +136,32 @@ const DAY = 86400000;
   ok(PLACEMENT_AGE_MS === 3 * DAY, 'placement age is 3 days');
 }
 
+// ---------- match groups (srv/identity.mjs): a ranked match's players come from the host's start, not from requests ----------
+{
+  let clock = Date.UTC(2026, 11, 3, 9);
+  const ID = createIdentity({ keys: [Buffer.from('rank-test-key-0123456789')], noAuth: true, now: () => clock, tpMinMs: 0, mpWaitMs: 1000 });
+  const who = (fb) => ({ fb, name: 'N' + fb, av: 'crown', cr: clock - 10 * DAY });
+  const slots = new Map([['fA', 1], ['fB', 2]]);
+  const ctx = (extra) => Object.assign({ room: 'R1', humans: ['fA', 'fB', 'fX'], slots, startKey: 7, startedAt: clock }, extra || {});
+  ID.matchStart(who('fA'), { mode: 'mp', room: 'R1', team: 5 }, ctx());
+  const mtB = ID.matchStart(who('fB'), { mode: 'mp', room: 'R1', team: 1 }, ctx()).mt;
+  // an alt in the same room names A's team: it is not a player of this start
+  const mtX = ID.matchStart(who('fX'), { mode: 'mp', room: 'R1', team: 1 }, ctx()).mt;
+  const g = ID.groupByRoom('R1');
+  const teams = ID.groupTeams(g);
+  ok(g.strict && teams.size === 2 && teams.get('fA') === 't1' && teams.get('fB') === 't2' && !teams.has('fX'), 'strict group: holders and teams come from the start slots (' + JSON.stringify([...teams]) + ')');
+  clock += 60000;
+  const cx = ID.matchClaim(who('fX'), { mt: mtX, result: 'won', ledger: '' });
+  ok(!cx.gained && !g.reports.has('fX') && !g.conflict, 'strict group: an account outside the slots cannot report (no conflict, no TP)');
+  ID.matchClaim(who('fB'), { mt: mtB, result: 'won', ledger: '' });
+  ok(g.reports.get('fB').result === 'won' && !g.conflict, 'strict group: a player of the start reports');
+  // the same start always finds the same group; a new start makes a new one
+  ID.matchStart(who('fA'), { mode: 'mp', room: 'R1' }, ctx());
+  ok(ID.groupByRoom('R1') === g, 'strict group: the same start -> the same group (even after reports)');
+  ID.matchStart(who('fA'), { mode: 'mp', room: 'R1' }, ctx({ startKey: 8 }));
+  ok(ID.groupByRoom('R1') !== g && ID.groupByRoom('R1').strict, 'strict group: a new start -> a new group');
+}
+
 // ---------- the relay endpoints ----------
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 function startServer(port, env) {
@@ -170,10 +197,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     };
     const post = (p, tk, body, ip = '10.0.0.250') => fetch(base + p, { method: 'POST', headers: Object.assign({ 'X-Forwarded-For': ip }, tk ? { 'X-Aevum-Ticket': tk } : {}), body: JSON.stringify(body) });
     const tp = async (p, who, body) => (await post(p, who.t.ticket, body, who.ip)).json();
-    const P = (t, ip) => ({ t, ip });
-    const pa = P(A, '10.0.0.1'), pb = P(B, '10.0.0.2'), pc = P(C, '10.0.0.9'), pd = P(D, '10.0.0.9');
-    // one match: everyone starts (team), then the given results are claimed in order -> the claim replies by fb
+    const P = (t, ip, peer) => ({ t, ip, peer });
+    const pa = P(A, '10.0.0.1', 'pa'), pb = P(B, '10.0.0.2', 'pb'), pc = P(C, '10.0.0.9', 'pc'), pd = P(D, '10.0.0.9', 'pd');
+    const send = (room, peer, who, data) => fetch(base + '/mp/send?room=' + room + '&peer=' + peer, { method: 'POST', headers: { 'X-Aevum-Ticket': who.t.ticket, 'X-Forwarded-For': who.ip }, body: JSON.stringify({ topic: 'lobby', data }) });
+    // the host (the first player) starts a match: its slots name the players and their teams (the relay rates only those)
+    let seedN = 100;
+    const startMatch = (room, players, extraSlots = []) => send(room, players[0][0].peer, players[0][0], { k: 'start', start: { seed: ++seedN, settings: {}, slots: players.map(([w, team]) => ({ kind: 'human', peer: w.peer, team })).concat(extraSlots) } });
+    // one match: the host starts it, everyone asks for a ticket, then the given results are claimed in order -> the claim replies by fb
     const play = async (room, players, results, opts = {}) => {
+      if (!opts.noStart) await startMatch(room, players, opts.extraSlots);
       const mts = new Map();
       for (const [who, team] of players) mts.set(who, (await tp('/mp/tp/start', who, Object.assign({ mode: 'mp', room, team }, opts.ai ? { ai: true } : {}))).mt);
       const out = new Map();
@@ -181,7 +213,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return out;
     };
     const me = async (who) => (await fetch(base + '/mp/rank/me', { headers: { 'X-Aevum-Ticket': who.t.ticket } })).json();
-    let jA = join('RK1', 'pa', A.ticket, pa.ip), jB = join('RK1', 'pb', B.ticket, pb.ip);
+    let jA = join('RK1', 'pa', A.ticket, pa.ip); await wait(150);
+    let jB = join('RK1', 'pb', B.ticket, pb.ip);
     await wait(300);
     // placement: 10 human matches
     let r;
@@ -195,6 +228,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ok(mb.r === 984 && mb.l === 1 && mb.placed && mb.tier === 'bronz', '/mp/rank/me: the loser 984, bronz');
     ok((await fetch(base + '/mp/rank/me')).status === 401, '/mp/rank/me: needs a ticket');
     // the leaver: B starts, then leaves the room without a report; A's win is rated after the wait, B gets the loss
+    await startMatch('RK1', [[pa, 0], [pb, 1]]);
     const mtA = (await tp('/mp/tp/start', pa, { mode: 'mp', room: 'RK1', team: 0 })).mt;
     await tp('/mp/tp/start', pb, { mode: 'mp', room: 'RK1', team: 1 });
     jB.close(); await wait(400);
@@ -203,7 +237,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(500);
     c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
     ok(c1.rank && c1.rank.rated && c1.rank.r > 1016 && (await me(pb)).l === 2, 'relay leaver: after the wait the win is rated, the leaver loses (' + JSON.stringify(c1.rank) + ')');
-    jB = join('RK1', 'pb2', B.ticket, pb.ip); await wait(300);
+    jB = join('RK1', 'pb2', B.ticket, pb.ip); pb.peer = 'pb2'; await wait(300);
     // the daily pair cap: a 3rd rated match today is unranked
     const rBefore = (await me(pa)).r;
     r = await play('RK1', [[pa, 0], [pb, 1]], [[pb, 'lost'], [pa, 'won']]);
@@ -212,20 +246,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r = await play('RK1', [[pa, 0], [pb, 1]], [[pa, 'won'], [pb, 'won']]);
     ok(r.get('fbB').rank && !r.get('fbB').rank.rated && /çelişiyor/.test(r.get('fbB').rank.reason), 'relay: conflicting reports -> unranked (' + (r.get('fbB').rank && r.get('fbB').rank.reason) + ')');
     // AI: the host's lobby start with an AI slot, and the client's ai flag
-    const send = (room, peer, who, data) => fetch(base + '/mp/send?room=' + room + '&peer=' + peer, { method: 'POST', headers: { 'X-Aevum-Ticket': who.t.ticket, 'X-Forwarded-For': who.ip }, body: JSON.stringify({ topic: 'lobby', data }) });
-    await send('RK1', 'pa', pa, { k: 'start', start: { seed: 1, settings: {}, slots: [{ kind: 'human', peer: 'pa', team: 1 }, { kind: 'human', peer: 'pb2', team: 2 }, { kind: 'ai', team: 2, name: 'AI' }] } });
-    r = await play('RK1', [[pa, 0], [pb, 1]], [[pb, 'lost'], [pa, 'won']]);
+    r = await play('RK1', [[pa, 0], [pb, 1]], [[pb, 'lost'], [pa, 'won']], { extraSlots: [{ kind: 'ai', team: 1, name: 'AI' }] });
     ok(r.get('fbA').rank && !r.get('fbA').rank.rated && /Yapay zekâ/.test(r.get('fbA').rank.reason), 'relay: an AI slot in the started lobby -> unranked');
-    await send('RK1', 'pa', pa, { k: 'start', start: { seed: 2, settings: {}, slots: [{ kind: 'human', peer: 'pa', team: 1 }, { kind: 'human', peer: 'pb2', team: 2 }] } });
     r = await play('RK1', [[pa, 0], [pb, 1]], [[pb, 'lost'], [pa, 'won']], { ai: true });
     ok(r.get('fbA').rank && /Yapay zekâ/.test(r.get('fbA').rank.reason), 'relay: the client ai flag -> unranked');
     // same address: two opponents on one IP
-    join('RK2', 'pc', C.ticket, pc.ip); join('RK2', 'pd', D.ticket, pd.ip); await wait(300);
+    join('RK2', 'pc', C.ticket, pc.ip); await wait(150); join('RK2', 'pd', D.ticket, pd.ip); await wait(300);
     r = await play('RK2', [[pc, 0], [pd, 1]], [[pd, 'lost'], [pc, 'won']]);
     ok(r.get('fbC').rank && !r.get('fbC').rank.rated && !r.get('fbC').rank.placement && /Aynı ağ/.test(r.get('fbC').rank.reason) && (await me(pc)).mp === 0, 'relay: opponents on the same IP -> unranked, not even a placement match (' + (r.get('fbC').rank && r.get('fbC').rank.reason) + ')');
     // same browser id (the beat's aevum.vid) for two opponents
-    const C2 = P(C, '10.0.0.30'), D2 = P(D, '10.0.0.31');
-    join('RK3', 'pc3', C.ticket, C2.ip); join('RK3', 'pd3', D.ticket, D2.ip); await wait(300);
+    const C2 = P(C, '10.0.0.30', 'pc3'), D2 = P(D, '10.0.0.31', 'pd3');
+    join('RK3', 'pc3', C.ticket, C2.ip); await wait(150); join('RK3', 'pd3', D.ticket, D2.ip); await wait(300);
     await fetch(base + '/mp/beat?v=sharedVid01&s=game&tk=' + encodeURIComponent(C.ticket), { headers: { 'X-Forwarded-For': C2.ip } });
     await fetch(base + '/mp/beat?v=sharedVid01&s=game&tk=' + encodeURIComponent(D.ticket), { headers: { 'X-Forwarded-For': D2.ip } });
     r = await play('RK3', [[C2, 0], [D2, 1]], [[D2, 'lost'], [C2, 'won']]);
