@@ -331,9 +331,11 @@ export function createRanks({
   //   inRoom: Set(fb) (accounts still connected in the relay room),
   //   waited: bool (true if MP_WAIT_MS elapsed since first win report),
   // }
-  // -> Promise<{ rated, placement?, reason, changes: Map(fb -> per-player summary + delta) | null }>
+  // -> Promise<{ rated, placement?, reason, final?, changes: Map(fb -> per-player summary + delta) | null }>
+  //    final === false: no verdict yet (nothing changed); the caller must not keep it and may settle again later
   async function settleMatch(match) {
     const unranked = (reason) => ({ rated: false, placement: false, reason, changes: null });
+    const notYet = (reason) => ({ rated: false, placement: false, reason, changes: null, final: false });
     if (!match || !match.holders || !(match.holders instanceof Map) || match.holders.size < 2) {
       return unranked('Yeterli insan oyuncu yok.');
     }
@@ -386,13 +388,16 @@ export function createRanks({
       if (!reports.has(fb)) missing.push(fb);
     }
     if (missing.length) {
-      if (!match.waited) return unranked('Diğer oyuncuların sonucu bekleniyor.');
+      // not final: a later report, or the missing player leaving the room, settles the match again
+      if (!match.waited) return notYet('Diğer oyuncuların sonucu bekleniyor.');
       const inRoom = match.inRoom || new Set();
       // If nobody on any losing side reported a loss, every missing opponent must have left the room
-      // (a non-reporting opponent still sitting in the room means missing report, not a leaver).
+      // (a non-reporting opponent still sitting in the room means missing report, not a leaver). Such an opponent is
+      // not counted as a loss while he is there: the server cannot tell a loser who holds back his report from a
+      // player whose game still runs (a false early win claim), so the match waits until he reports or leaves.
       if (!aLoss) {
         const oppStillInRoom = missing.some((fb) => match.holders.get(fb) !== winnerKey && inRoom.has(fb));
-        if (oppStillInRoom) return unranked('Eksik maç bildirimi: dereceli sayılmaz.');
+        if (oppStillInRoom) return notYet('Eksik maç bildirimi: dereceli sayılmaz.');
       }
     }
 

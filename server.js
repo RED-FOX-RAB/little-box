@@ -199,6 +199,10 @@
     if (peer === r.host) r.lobby = null;
     for (const o of r.values()) tell(o, { type: 'left', peer });
     if (!r.size) { rooms.delete(room); emptySince.set(room, Date.now()); }
+    if (obj && obj.ident && obj.ident.fb) {
+      let still = false; for (const o of r.values()) if (o.ident && o.ident.fb === obj.ident.fb) { still = true; break; }
+      if (!still) rankRoomLeft(room);
+    }
   }
   // the public part of a verified identity, as the relay stamps it on messages
   const pub = (id) => (id ? { fb: id.fb, uid: id.uid, name: id.name, av: id.av, tp: id.tp } : null);
@@ -518,6 +522,58 @@
   function attachRecentVid(g, fb) {
     const e = recentVids.get(fb);
     if (e && Date.now() - e.t <= VID_TTL) noteMatchNet(g, fb, null, e.vid);
+  }
+  // settles the rank of a match group once (srv/ranks.mjs settleMatch). Only a final verdict is kept: a match that
+  // still waits for a report or for a missing player ('final: false', or a failed settle) is settled again by the
+  // next claim of any of its players, or by the relay when a missing player leaves the room (rankRoomLeft).
+  function settleGroup(g, t, waited) {
+    if (g.rankPromise) return g.rankPromise;
+    const p = RANKS.settleMatch({
+      t0: g.t0,
+      t,
+      hasAi: !!g.hasAi,
+      conflict: !!g.conflict,
+      // only a match whose players came from the host's start message can be rated
+      holders: g.strict ? ID.groupTeams(g) : new Map(),
+      holderInfo: g.holderInfo,
+      reports: g.reports,
+      ips: g.ips,
+      vids: g.vids,
+      inRoom: roomFbs(g.room),
+      waited,
+    }).then((resRank) => {
+      if (resRank && resRank.final === false) {
+        g.rankPending = true;
+        if (g.rankPromise === p) g.rankPromise = null;
+        return resRank;
+      }
+      g.rankPending = false;
+      g.rankResult = resRank;
+      g.ips = null;
+      g.vids = null;
+      return resRank;
+    }).catch((e) => {
+      logErr('rank settle', e);
+      g.rankPending = true;
+      if (g.rankPromise === p) g.rankPromise = null;
+      return null;
+    });
+    g.rankPromise = p;
+    return p;
+  }
+  // an account left a room: a match of that room whose rank waits on a missing player is settled again
+  const rankRetry = new Set();   // groups with a re-settle timer
+  function rankRoomLeft(room, delay = 0) {
+    const g = ID.groupByRoom(room);
+    if (!g || !g.rankPending || g.rankPromise || rankRetry.has(g)) return;
+    rankRetry.add(g);
+    setTimeout(() => {
+      rankRetry.delete(g);
+      if (!g.rankPending || g.rankPromise) return;
+      const t = Date.now();
+      const st = ID.groupReady(g, t);
+      if (st.ready) settleGroup(g, t, st.waited);
+    }, Math.max(0, delay)).unref();
   }
   setInterval(() => {
     const t = Date.now();
@@ -1364,34 +1420,7 @@
                 if (!mp.pending) {
                   const st = ID.groupReady(g, mp.t);
                   if (st.ready || g.rankPromise) {
-                    if (!g.rankPromise) {
-                      const inRoom = roomFbs(g.room);
-                      g.rankPromise = RANKS.settleMatch({
-                        t0: g.t0,
-                        t: mp.t,
-                        hasAi: !!g.hasAi,
-                        conflict: !!g.conflict,
-                        // only a match whose players came from the host's start message can be rated
-                        holders: g.strict ? ID.groupTeams(g) : new Map(),
-                        holderInfo: g.holderInfo,
-                        reports: g.reports,
-                        ips: g.ips,
-                        vids: g.vids,
-                        inRoom,
-                        waited: st.waited,
-                      }).then((resRank) => {
-                        g.rankResult = resRank;
-                        g.ips = null;
-                        g.vids = null;
-                        return resRank;
-                      }).catch((e) => {
-                        logErr('rank settle', e);
-                        g.ips = null;
-                        g.vids = null;
-                        return null;
-                      });
-                    }
-                    const rankRes = await g.rankPromise;
+                    const rankRes = await settleGroup(g, mp.t, st.waited);
                     if (rankRes) {
                       const mine = rankRes.changes && rankRes.changes.get(me.fb);
                       r.rank = mine ? Object.assign({}, mine) : Object.assign(RANKS.summary(me.fb, me.cr), { delta: 0, rated: false, placement: false, reason: rankRes.reason || '' });

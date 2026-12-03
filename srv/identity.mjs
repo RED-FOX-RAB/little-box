@@ -389,7 +389,8 @@ export function createIdentity(opts = {}) {
     const L = openLedger(body.ledger, ident.fb);
     if (!L) return { ok: false, reason: 'TP kaydı doğrulanamadı.' };
     const keep = (reason, extra) => Object.assign({ ok: true, ledger: body.ledger || sign(keys, L), tp: L.tp, gained: 0, reason }, extra || null);
-    if (L.mids.includes(m.mid) || midCredited(m.mid, t)) return keep('Bu maç zaten sayıldı.');
+    // (a multiplayer claim again: no TP, but its match's rank may be settled now, see server.js settleGroup)
+    if (L.mids.includes(m.mid) || midCredited(m.mid, t)) return keep('Bu maç zaten sayıldı.', m.mode === 'mp' && m.g && groups.has(m.g) ? { _mp: { gid: m.g, t } } : null);
     const result = body.result;
     if (result !== 'won' && result !== 'lost') return { ok: false, reason: 'Sonuç geçersiz.' };
     if (t - m.t0 < tpMinMs) return keep('Maç ' + Math.round(tpMinMs / 60000) + ' dakikadan kısa sürdü: TP verilmez.');

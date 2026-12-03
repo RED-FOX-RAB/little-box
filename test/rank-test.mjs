@@ -107,6 +107,8 @@ const DAY = 86400000;
   // missing reports and leavers
   await unranked(match({ E: 0, F: 1 }, 0, { missing: ['F'] }), /bekleniyor/, 'missing: not waited yet -> unranked');
   await unranked(match({ E: 0, F: 1 }, 0, { missing: ['F'], extra: { waited: true } }), /Eksik/, 'missing: the silent opponent is still in the room -> unranked');
+  ok((await R.settleMatch(match({ E: 0, F: 1 }, 0, { missing: ['F'], extra: { waited: true } }))).final === false && (await R.settleMatch(match({ E: 0, F: 1 }, 0, { missing: ['F'] }))).final === false, 'missing: a missing report is no final verdict (it may be settled again)');
+  ok((await R.settleMatch(match({ E: 0, F: 1 }, 0, { extra: { hasAi: true } }))).final !== false, 'final: a real unranked verdict is final');
   const fR = R.summary('F').r;
   res = await R.settleMatch(match({ E: 0, F: 1 }, 0, { missing: ['F'], extra: { waited: true, inRoom: new Set(['E']) } }));
   ok(res.rated && R.summary('F').r < fR && R.summary('F').l >= 1, 'leaver: an opponent who left a lost match counts as a loss');
@@ -174,6 +176,7 @@ function startServer(port, env) {
   });
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const LEAVE_WAIT = 300;   // how long the test waits for the relay to settle a match after a player left
 {
   const port = 6200 + Math.floor(Math.random() * 300);
   const base = 'http://127.0.0.1:' + port;
@@ -227,16 +230,23 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const mb = await me(pb);
     ok(mb.r === 984 && mb.l === 1 && mb.placed && mb.tier === 'bronz', '/mp/rank/me: the loser 984, bronz');
     ok((await fetch(base + '/mp/rank/me')).status === 401, '/mp/rank/me: needs a ticket');
-    // the leaver: B starts, then leaves the room without a report; A's win is rated after the wait, B gets the loss
+    // the silent loser: B starts, stays in the room and never reports. A's win waits; the 'missing report' verdict is
+    // not final, so once B leaves the room the relay settles the match itself: A's win is rated, B gets the loss
     await startMatch('RK1', [[pa, 0], [pb, 1]]);
     const mtA = (await tp('/mp/tp/start', pa, { mode: 'mp', room: 'RK1', team: 0 })).mt;
     await tp('/mp/tp/start', pb, { mode: 'mp', room: 'RK1', team: 1 });
-    jB.close(); await wait(400);
     let c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
-    ok(c1.pending === true, 'relay leaver: the win waits for the missing report');
+    ok(c1.pending === true, 'relay silent loser: the win waits for the missing report');
     await wait(500);
     c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
-    ok(c1.rank && c1.rank.rated && c1.rank.r > 1016 && (await me(pb)).l === 2, 'relay leaver: after the wait the win is rated, the leaver loses (' + JSON.stringify(c1.rank) + ')');
+    ok(c1.rank && !c1.rank.rated && /Eksik/.test(c1.rank.reason) && (await me(pb)).l === 1, 'relay silent loser: still in the room -> no verdict yet (' + JSON.stringify(c1.rank) + ')');
+    c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
+    ok(c1.reason && /Eksik/.test(c1.rank && c1.rank.reason), 'relay silent loser: a claim again asks again (the verdict was not kept)');
+    jB.close(); await wait(LEAVE_WAIT);
+    const mbl = await me(pb), mal = await me(pa);
+    ok(mbl.l === 2 && mal.r > 1016 && mal.w === 2, 'relay silent loser: once he left, the relay rates the match, the leaver loses (' + JSON.stringify([mal, mbl]) + ')');
+    c1 = await tp('/mp/tp/claim', pa, { mt: mtA, result: 'won', ledger: '' });
+    ok(c1.rank && c1.rank.rated && c1.rank.r === mal.r, 'relay silent loser: a claim again gets the kept verdict (' + JSON.stringify(c1.rank) + ')');
     jB = join('RK1', 'pb2', B.ticket, pb.ip); pb.peer = 'pb2'; await wait(300);
     // the daily pair cap: a 3rd rated match today is unranked
     const rBefore = (await me(pa)).r;
