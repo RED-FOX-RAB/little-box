@@ -92,7 +92,16 @@ export function menu3Main(ui, note) {
   const bellBtn = roundBtn(SVG_BELL, tr('Bildirimler'), () => openNews(ui, syncBellDot));
   bellBtn.append(bellDot);
   syncBellDot();
-  topActs.append(bellBtn, roundBtn(SVG_GEAR, tr('Ayarlar'), () => ui._menuSettings()));
+  // (owner 2026-12-03: "toparla, çok karışık") the support link lives in the top bar, a gold pill before the bell
+  const sup = h('a', 'm3-support');
+  sup.href = SUPPORT_URL;
+  sup.target = '_blank';
+  sup.rel = 'noopener noreferrer';
+  sup.title = tr('Sunucu ve geliştirme masraflarına katkı') + ' · ' + tr('Bağışlar ödeme sayfasında işlenir; oyunda bir avantaj vermez.');
+  sup.innerHTML = `<span class="m3-support-ico" aria-hidden="true">${SVG_CUP}</span><b></b>`;
+  sup.querySelector('b').textContent = tr("Aevum'a Destek Ol");
+  sup.onclick = () => { safe(() => ui._click()); };
+  topActs.append(sup, bellBtn, roundBtn(SVG_GEAR, tr('Ayarlar'), () => ui._menuSettings()));
 
   topbar.append(brand, tabs, topActs);
 
@@ -211,17 +220,7 @@ export function menu3Main(ui, note) {
   leftInner.append(listEl);
   if (newsEl) leftInner.append(newsEl);
   leftCol.append(leftInner);
-  // (owner 2026-12-03) the bottom-left corner, tidied: a visible "Aevum'a Destek Ol" (Buy Me a Coffee) chip on top,
-  // the GitHub and privacy links as one small line under it
-  const sup = h('a', 'm3-support');
-  sup.href = SUPPORT_URL;
-  sup.target = '_blank';
-  sup.rel = 'noopener noreferrer';
-  sup.title = tr('Bağışlar ödeme sayfasında işlenir; oyunda bir avantaj vermez.');
-  sup.innerHTML = `<span class="m3-support-ico" aria-hidden="true">${SVG_CUP}</span><span class="m3-support-txt"><b></b><small></small></span>`;
-  sup.querySelector('b').textContent = tr("Aevum'a Destek Ol");
-  sup.querySelector('small').textContent = tr('Sunucu ve geliştirme masraflarına katkı');
-  sup.onclick = () => { safe(() => ui._click()); };
+  // (owner 2026-12-03) the bottom-left corner: one small line, GitHub and privacy (the support link is in the top bar)
   const gh = h('a', 'm3-flink');
   gh.href = 'https://github.com/flickrz/aevum-rts';
   gh.target = '_blank';
@@ -232,7 +231,7 @@ export function menu3Main(ui, note) {
   const links = h('div', 'm3-flinks');
   links.append(gh, h('span', 'm3-fdot', '·'), privacyLink(ui, 'm3-flink m3-priv'));
   const foot = h('div', 'm3-foot');
-  foot.append(sup, links);
+  foot.append(links);
   leftCol.append(foot);
 
   // the middle: the live village and the tip bar at the bottom
