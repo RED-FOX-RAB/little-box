@@ -4,6 +4,18 @@
 // "Katkıda bulunanlar" with a link to their GitHub profile.
 export const CHANGELOG = [
   {
+    v: '0.9.21', date: '2026-12-03', title: 'Rank Puanı ve Sıralama',
+    items: [
+      'Rank puanı geldi: rakiplerinin hepsi insan olan çok oyunculu maçlarda kazanınca puan alıyor, kaybedince kaybediyorsun. Herkes 1000 puanla başlar; güçlü bir rakibi yenmek daha çok, zayıf bir rakibi yenmek daha az puan getirir. Takım maçlarında takımların ortalama puanına bakılır. TP eskisi gibi devam ediyor.',
+      'Rank puanına göre rütbeler: Bronz, Gümüş (1100), Altın (1250), Elmas (1400) ve Efsane (1600). Rütben profilde ve Genel Sohbette adının yanında küçük bir rozet olarak görünür.',
+      'Haftanın Oyuncuları kartında iki sekme var: Haftalık (son 7 günün TP listesi) ve Sıralama (en yüksek rank puanlı ilk 50 oyuncu).',
+      'Yeni bir hesap ilk 10 çok oyunculu maçını tamamlayana ve hesap 3 günlük olana kadar yerleştirmededir: puan vermez, puan almaz. Profilde Yerleştirme: 4/10 maç gibi ilerleme görünür.',
+      'Hileye karşı: yapay zekâ olan maçlar, 5 dakikadan kısa maçlar ve aynı bilgisayardan ya da aynı internetten oynayan rakipler arasındaki maçlar rank puanını değiştirmez. Aynı iki oyuncu arasında günde en fazla 2 maç puan verir. Sonuçları oyun sunucusu doğrular.',
+      'Maç bitince rank puanının ne kadar değiştiği ya da maçın neden puan getirmediği bildirimle yazıyor.',
+      'Ana menüdeki öneri kutusunda önerilerin ve hata bildirimlerinin her gece toplanıp değerlendirildiği yazıyor; kutu ve Destek Ol bağlantısı daha sade görünüyor.',
+    ],
+  },
+  {
     v: '0.9.20', date: '2026-12-03', title: 'Profil Fotoğrafı ve Düzeltmeler',
     items: [
       'Profil ekranında Avatarı Değiştir altına Fotoğraf Yükle düğmesi geldi: kendi fotoğrafını profil resmi yapabilirsin, fotoğraf kare olarak kırpılıp küçültülür. Fotoğrafı Kaldır ile eski avatarına dönebilirsin. Uygunsuz fotoğraf yükleyen hesaplar uyarısız kapatılır.',
