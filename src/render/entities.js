@@ -2194,7 +2194,7 @@ export class EntityView {
     v.glbv = glbVersion();
     // (era files load lazily since the perf work: a wall can be drawn with its segments in and its posts still
     // coming) drawn before its era finished loading: drawn again when more of that era arrives
-    v._glbPart = !eraSettled(v.age);
+    v._glbPart = e.type !== 'dock' && !eraSettled(v.age);
     if (glbPlanned(e.type, v.age)) loadEra(v.age);   // (no-op once that era's files are on their way)
     // the model is built at its design size and scaled to the footprint (data.js BUILDING_SIZES)
     const bs = (BUILDINGS[e.type] && BUILDINGS[e.type].baseSize) || e.size || 1;
@@ -2227,7 +2227,7 @@ export class EntityView {
     // (owner 2026-11-25: the dock was hard to select) the dock model is drawn ~3x its plot and pushed out over the water:
     // its click box is the model's own box, riding on the model
     if (U.dockM && U.dockM.geometry) { try { const gm = U.dockM.geometry; if (!gm.boundingBox) gm.computeBoundingBox(); const bb = gm.boundingBox, p = v.proxy; v.root.remove(p); U.dockM.add(p); p.scale.set(bb.max.x - bb.min.x, Math.max(.3, bb.max.y - bb.min.y), bb.max.z - bb.min.z); p.position.set((bb.max.x + bb.min.x) / 2, bb.min.y, (bb.max.z + bb.min.z) / 2); p.updateMatrix(); } catch (err) { /* keep the plot box */ } }   // (G.box stands on y = 0)   // (child of the k-scaled root; owner 2026-11-25: lower and narrower than the model, so a building standing behind another one can be clicked)
-    v.damaged = false; v.farmKey = -1; v._farmK = null; v.prog = -1;
+    v.damaged = false; v.farmKey = -1; v._farmK = null; v._granP = undefined; v.prog = -1;
     v.root.visible = v.vis !== false;
     this._attachBChunk(v);
   }
@@ -2435,7 +2435,13 @@ export class EntityView {
     // the building keeps its old model until that era's files are in (or failed)
     if (age !== v.age) { if (glbPlanned(e.type, age) && !hasGlb(glbKey(e.type), age) && !eraSettled(age)) loadEra(age); else this._buildBuildingMesh(v, e, age); }
     // a generated model finished loading after this building was drawn: swap it in (quietly, no finish bounce)
-    else if (v.glbv !== glbVersion() && (!v.root.userData.glb || v._glbPart) && (hasGlb(glbKey(e.type), age) || (e.type === 'dock' && hasSea(dockFile(age))))) { v.quiet = true; this._buildBuildingMesh(v, e, age); }
+    else if (v.glbv !== glbVersion()) {
+      if ((!v.root.userData.glb || v._glbPart) && (hasGlb(glbKey(e.type), age) || (e.type === 'dock' && hasSea(dockFile(age))))) {
+        v.quiet = true; this._buildBuildingMesh(v, e, age);
+      } else if ((!glbPlanned(e.type, age) && e.type !== 'dock') || (e.type !== 'dock' && eraSettled(age))) {
+        v.glbv = glbVersion(); v._glbPart = false;
+      }
+    }
     const root = v.root, U = root.userData;
     if (v.pop > 0) this._pop(v, dt);
     if (root.position.x !== e.x || root.position.y !== y || root.position.z !== e.z) {

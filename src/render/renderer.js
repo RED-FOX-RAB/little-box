@@ -372,6 +372,7 @@ export class Renderer {
     this._disposeWorld();
     this.game = game;
     this._ghostSpec = null;
+    this._warnedEV = false; this._warnedOL = false;
     if (this.orderLines) this.orderLines.clear();
     this._atmoAge = -1; this._sunBoost = 0; this._celebrate = [];
     if (!game) return;
@@ -415,16 +416,27 @@ export class Renderer {
     this._subs = [];
     if (this.entityView) { try { this.entityView.dispose(); } catch (e) { console.warn(e); } this.entityView = null; }
     if (this.world) {
+      const keepGeo = new Set(), keepMap = new Set();
+      if (this._emptyGeo) keepGeo.add(this._emptyGeo);
+      for (const k of [0, 1]) {
+        const gg = treeGeo(k);
+        if (!gg) continue;
+        if (gg.whole) keepGeo.add(gg.whole);
+        if (gg.trunk) keepGeo.add(gg.trunk);
+        if (gg.leaf) keepGeo.add(gg.leaf);
+        if (gg.map) keepMap.add(gg.map);
+      }
       this.world.traverse((o) => {
-        if (o.geometry) o.geometry.dispose();
+        if (o.geometry && !keepGeo.has(o.geometry)) o.geometry.dispose();
         if (o.material) {
           const ms = Array.isArray(o.material) ? o.material : [o.material];
-          for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); }
+          for (const m of ms) { if (m.map && !keepMap.has(m.map)) m.map.dispose(); m.dispose(); }
         }
       });
       this.scene.remove(this.world);
       this.world = null;
     }
+    this._treeTexMat = null;
     for (const m of this._markers) { this.scene.remove(m.mesh); m.mesh.material.dispose(); }
     this._markers = [];
     for (const f of this._flashes) { this.scene.remove(f.mesh); f.mesh.material.dispose(); }

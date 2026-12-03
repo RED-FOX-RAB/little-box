@@ -258,7 +258,10 @@ function makeMap(size, heights, tiles, blocked) {
 export class Game {
   constructor(cfg = {}, saved = null) {
     this.cfg = Object.assign({ mapSize: 128, enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, sandbox: false, seed: 12345, mapType: 'river', peaceTime: 0 }, cfg);
-    if (![96, 128, 160, 192, 256, 320, 384, 448, 512].includes(this.cfg.mapSize)) this.cfg.mapSize = 128;
+    const savedSize = saved && saved.map && Number.isInteger(saved.map.size) && saved.map.size > 0 ? saved.map.size : 0;
+    this.cfg.mapSize = Number(this.cfg.mapSize);
+    if (savedSize) this.cfg.mapSize = savedSize;
+    else if (![96, 128, 160, 192, 256, 320, 384, 448, 512].includes(this.cfg.mapSize)) this.cfg.mapSize = 128;
     if (!MAP_TYPES.includes(this.cfg.mapType) && this.cfg.mapType !== 'random') this.cfg.mapType = 'river';
     const pt = Number(this.cfg.peaceTime);
     this.cfg.peaceTime = !this.cfg.tutorial && Number.isFinite(pt) && pt > 0 ? Math.min(180, pt) : 0;
@@ -4260,10 +4263,12 @@ export class Game {
     try { if (!s.entities.some(e => e.type === 'fish')) this._navGenFish(); } catch (err) { console.error('fish gen', err); }
   }
   // opts.me: local player of THIS client (multiplayer continue: every client loads the same bytes with its own me)
+  // opts.mp === false: single-player load (clears any stale mp / demo flags from the saved cfg)
   static deserialize(obj, opts = null) {
     const o = typeof obj === 'string' ? JSON.parse(obj) : obj;
     const cfg = Object.assign({}, o.cfg);
     if (opts && opts.me != null) cfg.me = opts.me | 0;
+    if (opts && opts.mp === false) { cfg.mp = false; delete cfg.demo; }
     return new Game(cfg, o);
   }
 }
