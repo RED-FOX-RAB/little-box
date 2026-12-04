@@ -9,6 +9,7 @@ const OK = /^[a-z0-9-]+$/;
 // units / techs added after the sprite was built: reuse a matching existing silhouette from icons.svg
 export const ICON_ALIAS = {
   'u-longbow': 'u-archer',
+  'u-sharpshooter': 'u-rifleman',
   'u-bayonet': 'u-spearman',
   'u-guardsman': 'u-heavyinf',
   't-bayonetdrill': 't-drill',
