@@ -753,6 +753,7 @@ export default {
   'Yerleştirme: {0}/{1} maç': 'Placement: {0}/{1} matches',
   'en az 3 günlük hesap gerekli': 'account must be at least 3 days old',
   'Haftalık': 'Weekly',
+  'Rank Sıralaması': 'Rank Ladder',
   'Sıralama': 'Rankings',
   'İnsan rakiplere karşı Rank puanı': 'Skill rating against human opponents',
   'Henüz sıralamaya giren oyuncu yok.': 'No ranked players yet.',

@@ -44,6 +44,8 @@ export const FULL_PULL_TRIES = 2;                     // full history re-pulls (
 export const QUOTA_KEY = 'aevum.cloud.quotaUntil';  // a quota error: no Firestore call from any tab before this time
 export const QUOTA_WAIT = 30 * 60 * 1000, QUOTA_JITTER = 10 * 60 * 1000;
 export const TICKET_PREFIX = 'aevum.cloud.tkt.';     // + firebase uid: the relay ticket (12 h), reused across reloads
+// the card fields a player list needs (profiles/{fb} also holds .pub, the public match summary: read only for one profile)
+const CARD_FIELDS = ['name', 'games', 'wins', 'avatar', 'updated'];
 export const PLAYERS_KEY = 'aevum.cloud.players';    // the registered players list (Arkadaşlar), cached
 export const PLAYERS_TTL = 6 * 3600 * 1000, PLAYERS_LIMIT = 50;
 const TKT_SLOW_MS = 5 * 60 * 1000;                   // a relay auth refused (409 / 403 / 503...): asked again after this
@@ -772,7 +774,7 @@ export class CloudSync {
     const me = this.auth.user.uid;
     const c = jget(this.ls, PLAYERS_KEY, null);
     if (c && Array.isArray(c.list) && c.limit >= limit && this.now() - (Number(c.at) || 0) < PLAYERS_TTL && this.now() >= (Number(c.at) || 0)) return c.list.filter((x) => x && x.fb !== me).slice(0, limit);
-    const docs = await this.fs.query('', { collection: 'profiles', structured: { orderBy: [{ field: { fieldPath: 'updated' }, direction: 'DESCENDING' }], limit } });
+    const docs = await this.fs.query('', { collection: 'profiles', structured: { select: { fields: CARD_FIELDS.map((f) => ({ fieldPath: f })) }, orderBy: [{ field: { fieldPath: 'updated' }, direction: 'DESCENDING' }], limit } });
     const list = docs.map((d) => this._cardOf(d));
     lsSet(this.ls, PLAYERS_KEY, JSON.stringify({ at: this.now(), limit, list }));
     return list.filter((x) => x.fb !== me);
@@ -803,7 +805,7 @@ export class CloudSync {
           const paths = docs.map((d) => 'profiles/' + d.id);
           for (let i = 0; i < paths.length; i += 100) {
             try {
-              const got = await this.fs.batchGet(paths.slice(i, i + 100));
+              const got = await this.fs.batchGet(paths.slice(i, i + 100), CARD_FIELDS);
               for (const [k, v] of got) if (v) profs.set(k, v);
             } catch (e) { break; }
           }
@@ -917,6 +919,36 @@ export class CloudSync {
     const r = await this._withTicket((t) => this._relay('/mp/gchat', { text }, t.ticket));
     return r.m || null;
   }
+  // ---- private messages (owner 2026-12-04; server.js /mp/dm*, srv/dm.mjs). Every call throws a CloudError whose message
+  // is ready to show (the server's Turkish sentence through srvTr) ----
+  _dmCall(pathname, body, method) {
+    if (!this.loggedIn) return Promise.reject(new CloudError('auth', 'NO_SESSION', tr('Giriş yapılmadı.')));
+    return this._withTicket((t) => this._relay(pathname, body, t.ticket, method));
+  }
+  // my conversations -> { threads: [{ fb, name, av, uid, last: { t, text, me }, unread }], unread, blocked: [fb] }
+  async dmList() {
+    const r = await this._dmCall('/mp/dm', null, 'GET');
+    return { threads: Array.isArray(r.threads) ? r.threads : [], unread: r.unread | 0, blocked: Array.isArray(r.blocked) ? r.blocked : [] };
+  }
+  // one conversation (reading it marks it read) -> { peer: { fb, name, av, uid }, msgs: [{ t, text, me }], blocked }
+  async dmThread(fb) {
+    const r = await this._dmCall('/mp/dm/thread?with=' + encodeURIComponent(String(fb || '')), null, 'GET');
+    return { peer: r.peer || { fb, name: '', av: null }, msgs: Array.isArray(r.msgs) ? r.msgs : [], blocked: !!r.blocked };
+  }
+  // send one line; peer = { name, av } only names the receiver in my own list -> { t, text, me: true }
+  async dmSend(fb, text, peer) {
+    const p = peer || {};
+    const r = await this._dmCall('/mp/dm', { to: String(fb || ''), text: String(text || ''), name: p.name || '', av: p.av || '' });
+    return r.m || null;
+  }
+  async dmBlock(fb, on) {
+    const r = await this._dmCall('/mp/dm/block', { fb: String(fb || ''), on: !!on });
+    return { blocked: !!r.blocked };
+  }
+  // a player's public card from the game server -> { fb, online, s, name, av, uid, tp, rt, rr, own } (fields when known)
+  async playerInfo(fb) {
+    return this._dmCall('/mp/player?fb=' + encodeURIComponent(String(fb || '')), null, 'GET');
+  }
   // weekly top players (server.js GET /mp/weekly, rolling 7 days, cached 1 min) -> {updated, players: [{name, avatar, tp}]}
   async weeklyTop() {
     const now = this.now();
@@ -946,6 +978,13 @@ export class CloudSync {
     if (!/^[A-Za-z0-9]{1,128}$/.test(String(fb))) return null;
     const c = await this.fs.get('profiles/' + fb);
     return c ? this._cardOf(c) : null;
+  }
+  // a player's public profile: the card plus pub = { s: totals, r: last matches } (null when they have not published one yet)
+  async playerProfile(fb) {
+    if (!/^[A-Za-z0-9]{1,128}$/.test(String(fb))) return null;
+    const c = await this.fs.get('profiles/' + fb);
+    if (!c) return null;
+    return Object.assign(this._cardOf(c), { pub: P.readPublic(c.data && c.data.pub, this.now()) });
   }
   // my inbox on the game server (long-poll while signed in): it also marks me online. onMsg({type:'invite', code, from})
   startInbox(onMsg) {
@@ -1170,8 +1209,9 @@ export class CloudSync {
     this._alive(sid);
     const t = P.summarize(mine);
     // the account's name as the cloud has it (a stale local copy never puts an old name back on the card)
-    const card = { name: st.name || p.name, games: t.games, wins: t.wins, avatar: avatarOf(p.avatar, p.uid) };
-    if (st.card && st.card.name === card.name && st.card.games === card.games && st.card.wins === card.wins && st.card.avatar === card.avatar) return;
+    // (2026-12-04) + pub: totals and the last matches for the public profile page
+    const card = { name: st.name || p.name, games: t.games, wins: t.wins, avatar: avatarOf(p.avatar, p.uid), pub: P.publicSummary(mine) };
+    if (st.card && st.card.name === card.name && st.card.games === card.games && st.card.wins === card.wins && st.card.avatar === card.avatar && st.card.pub === card.pub) return;
     await this.fs.commit([{ set: 'profiles/' + this.auth.user.uid, data: card, serverTime: ['updated'] }]);
     st.card = card; this._save();
   }

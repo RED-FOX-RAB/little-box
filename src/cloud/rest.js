@@ -142,10 +142,13 @@ export function firestoreApi({ fetch: fetchFn, projectId, token, timeoutMs = 300
       return (Array.isArray(res) ? res : []).filter((r) => r && r.document).map((r) => toDoc(r.document));
     },
     // -> Map(path -> doc|null)
-    async batchGet(paths) {
+    // fields: only these top-level fields come back (a field mask: less to download)
+    async batchGet(paths, fields) {
       const out = new Map();
       if (!paths.length) return out;
-      const res = await req('POST', url('') + ':batchGet', { documents: paths.map(name) }, Math.max(timeoutMs, 60000));
+      const body = { documents: paths.map(name) };
+      if (Array.isArray(fields) && fields.length) body.mask = { fieldPaths: fields };
+      const res = await req('POST', url('') + ':batchGet', body, Math.max(timeoutMs, 60000));
       const byName = new Map();
       for (const r of Array.isArray(res) ? res : []) { if (r.found) byName.set(r.found.name, toDoc(r.found)); }
       for (const p of paths) out.set(p, byName.get(name(p)) || null);

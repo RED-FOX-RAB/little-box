@@ -85,6 +85,32 @@
     return ACC_N;
   };
   setInterval(() => { STATS.flush().catch(() => {}); WEEKLY.flush().catch(() => {}); }, 3 * 60 * 1000).unref();
+  // private messages between players (srv/dm.mjs; owner 2026-12-04): Firestore dms/{fb} via SA_STORE, a JSON file with
+  // AEVUM_DM_FAKE in the NO_AUTH tests, memory only otherwise
+  const DMM = await import(pathToFileURL(path.join(ROOT, 'srv', 'dm.mjs')).href);
+  let dmStore = SA_STORE;
+  if (!dmStore && NO_AUTH && process.env.AEVUM_DM_FAKE) {
+    const df = process.env.AEVUM_DM_FAKE;
+    const all = () => { try { return JSON.parse(fs.readFileSync(df, 'utf8')); } catch { return {}; } };
+    dmStore = {
+      async doc(p) { const o = all(); return o[p] ? { fields: o[p] } : null; },
+      async patch(p, fields) { const o = all(); o[p] = Object.assign(o[p] || {}, fields); fs.writeFileSync(df, JSON.stringify(o), 'utf8'); },
+    };
+  }
+  // an account can only be written to when it exists: it has the game open now, or a public profile (profiles/{fb})
+  const dmKnown = new Set();
+  const DM = DMM.createDm({
+    store: dmStore,
+    log: (t, e) => logErr(t, e),
+    known: async (fb) => {
+      if (dmKnown.has(fb) || inboxes.has(fb)) return true;
+      if (!SA_STORE) return NO_AUTH;
+      const d = await SA_STORE.doc('profiles/' + fb).catch(() => null);
+      if (d) { dmKnown.add(fb); if (dmKnown.size > 20000) dmKnown.clear(); }
+      return !!d;
+    },
+  });
+  setInterval(() => { DM.flush().catch(() => {}); DM.sweepRate(); }, 60 * 1000).unref();
   // ---- update notices (owner 2026-11-20: players are told before an update and continue where they left off) ----
   // How a release goes:
   //   1. The owner clicks "Güncelleme Duyur" in the main menu (owner only) -> POST /mp/announce {inSec: 60}.
@@ -139,10 +165,10 @@
     if (stopping) { process.exit(0); return; }   // (a second Ctrl+C: right away)
     stopping = true;
     notice = { id: 'r' + Date.now().toString(36), kind: 'restart', at: Date.now() + DRAIN_MS, msg: (notice && notice.msg) || '' };
-    const firstFlush = Promise.all([STATS.flush(), WEEKLY.flush(), gchatSave()]).catch(() => {});
+    const firstFlush = Promise.all([STATS.flush(), WEEKLY.flush(), gchatSave(), DM.flush()]).catch(() => {});
     setTimeout(() => {
       setTimeout(() => process.exit(0), 4000).unref();
-      firstFlush.then(() => WEEKLY.flush()).catch(() => {}).finally(() => process.exit(0));
+      firstFlush.then(() => Promise.all([WEEKLY.flush(), DM.flush()])).catch(() => {}).finally(() => process.exit(0));
     }, DRAIN_MS).unref();
   }
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, onStopSignal);
@@ -1256,6 +1282,7 @@
       const box = inboxOf(me.fb);
       box.seen = Date.now();
       box.card = { fb: me.fb, uid: me.uid, name: me.name, av: me.av, tp: me.tp | 0 };
+      DM.seenCard(box.card).catch(() => {});   // (a new name or avatar shows in the others' message lists)
       if (box.waiter) { const w = box.waiter; box.waiter = null; clearTimeout(w.to); reply(w.res, 200, J, '[]'); }
       if (box.q.length) { reply(res, 200, J, JSON.stringify(box.q.splice(0))); return; }
       const w = { res, to: setTimeout(() => { if (box.waiter === w) { box.waiter = null; box.seen = Date.now(); reply(res, 200, J, '[]'); } }, 25000) };
@@ -1289,6 +1316,63 @@
         if (online) deliver(to, { type: 'invite', code, from: { fb: me.fb, uid: me.uid, name: me.name, av: me.av, tp: me.tp }, t: now });
         reply(res, 200, J, JSON.stringify({ online }));
       });
+      return;
+    }
+    // ---- private messages (owner 2026-12-04: "adamın üzerine tıkladığımda profil olsa, oradan özel mesaj gönderebilsem"):
+    // stored per account (srv/dm.mjs), pushed live through the inbox to a receiver who has the game open
+    if (url.pathname === '/mp/dm' && req.method === 'GET') {
+      const me = identOf(req, url);
+      if (!me) { reply(res, 401, J, '{"error":"ticket"}'); return; }
+      DM.list(me).then((r) => reply(res, 200, J, JSON.stringify(r)), (e) => { logErr('dm list', e); reply(res, 500, J, '{"error":"Mesajlar alınamadı."}'); });
+      return;
+    }
+    if (url.pathname === '/mp/dm/thread' && req.method === 'GET') {
+      const me = identOf(req, url);
+      if (!me) { reply(res, 401, J, '{"error":"ticket"}'); return; }
+      DM.thread(me, url.searchParams.get('with') || '').then((r) => {
+        if (r.error) { reply(res, r.error, J, '{"error":"Geçersiz oyuncu."}'); return; }
+        reply(res, 200, J, JSON.stringify(r));
+      }, (e) => { logErr('dm thread', e); reply(res, 500, J, '{"error":"Mesajlar alınamadı."}'); });
+      return;
+    }
+    if ((url.pathname === '/mp/dm' || url.pathname === '/mp/dm/block') && req.method === 'POST') {
+      readBody(req, 4096, (err, buf) => {
+        if (err) { reply(res, 400, J, '{"error":"bad body"}'); return; }
+        const me = identOf(req, url);
+        if (!me) { reply(res, 401, J, '{"error":"ticket"}'); return; }
+        let b; try { b = JSON.parse(buf.toString('utf8')); } catch { reply(res, 400, J, '{"error":"bad json"}'); return; }
+        if (!b || typeof b !== 'object') { reply(res, 400, J, '{"error":"bad json"}'); return; }
+        const fail = (e) => { logErr('dm', e); reply(res, 500, J, '{"error":"Mesaj gönderilemedi."}'); };
+        if (url.pathname === '/mp/dm/block') {
+          DM.block(me, String(b.fb || ''), !!b.on).then((r) => {
+            if (r.error) { reply(res, r.error, J, JSON.stringify({ error: r.msg || 'Geçersiz oyuncu.' })); return; }
+            reply(res, 200, J, JSON.stringify(r));
+          }, fail);
+          return;
+        }
+        DM.send(me, b.to, b.text, { name: b.name, av: b.av }).then((r) => {
+          if (r.error) { reply(res, r.error, J, JSON.stringify({ error: r.msg || 'Mesaj gönderilemedi.' })); return; }
+          if (isOnline(String(b.to))) deliver(String(b.to), r.push);   // (offline: it waits in their stored list)
+          reply(res, 200, J, JSON.stringify({ m: r.m }));
+        }, fail);
+      });
+      return;
+    }
+    // a player's public card for the profile pop-up: online and what they do, rank tier and rating, TP while online
+    if (url.pathname === '/mp/player' && req.method === 'GET') {
+      const me = identOf(req, url);
+      if (!me) { reply(res, 401, J, '{"error":"ticket"}'); return; }
+      const fb = url.searchParams.get('fb') || '';
+      if (!FB_OK.test(fb) || BANNED.has(fb)) { reply(res, 404, J, '{"error":"Oyuncu bulunamadı."}'); return; }
+      const box = inboxes.get(fb), on = isOnline(fb);
+      const out = { fb, online: on };
+      if (on) out.s = STATS.fbStates().get(fb) || 'menu';
+      if (box && box.card) Object.assign(out, { name: box.card.name, av: box.card.av || null, uid: box.card.uid, tp: box.card.tp | 0 });
+      const rt = RANKS.tierFor(fb); if (rt) { out.rt = rt; const rr = RANKS.ratingFor(fb); if (rr != null) out.rr = rr; }
+      // (2026-12-04, public profile page) multiplayer record from the in-memory rank table: no Firestore read
+      { const sm = RANKS.summary(fb); out.mp = sm.mp | 0; out.mpNeed = sm.mpNeed | 0; if (sm.ageOk === false) out.daysLeft = sm.daysLeft | 0; if (rt) { out.rw = sm.w | 0; out.rl = sm.l | 0; } }
+      if (OWNERS.has(fb)) out.own = 1;
+      reply(res, 200, J, JSON.stringify(out));
       return;
     }
     // ---- the general chat of the menus (owner 2026-11-26): one room for everyone signed in, kept in memory only

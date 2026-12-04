@@ -45,6 +45,8 @@ const BELL_ICO = '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d
 
 const RES_LIST = ['food', 'wood', 'stone', 'gold'];
 const RES_ICON = RES_ICONS;
+// the market's buy / sell / barter buttons show painted resource pictures (the top bar and costs keep RES_ICON)
+const CARD_RES = { food: ico('c-food'), wood: ico('c-wood'), stone: ico('c-stone') };
 const RES_NAME = { food: tr('Yiyecek'), wood: tr('Odun'), stone: tr('Taş'), gold: tr('Altın') };
 const BARTER_RES = ['food', 'wood', 'stone'];   // (gold has the Sat / Al buttons)
 const STATE_TR = { idle: tr('Boşta'), move: tr('Yürüyor'), gather: tr('Topluyor'), return: tr('Taşıyor'), build: tr('İnşa ediyor'), attack: tr('Saldırıyor'), dead: tr('Öldü') };
@@ -67,8 +69,6 @@ const BUILD_CATS = {
 const BUILD_DESC = {
   wall: tr(BUILDINGS.wall.desc) + tr(' Kapı için: bitmiş bir sur parçasını seç → Kapı Aç (Q).'),
 };
-// Döndür on the building card (no sprite icon for it: Material Design rotate, Apache 2.0)
-const ROT_ICON = '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35A7.96 7.96 0 0 0 12 4z"/></svg>';
 const CAT_TR = { eco: tr('Ekonomi'), mil: tr('Askeri'), def: tr('Savunma') };
 const CAT_ICON = CAT_ICONS;
 const TILE_COL = [[79, 125, 58], [91, 74, 46], [201, 183, 122], [74, 163, 199], [31, 95, 150], [119, 115, 108], [47, 90, 44]];
@@ -187,7 +187,7 @@ export class UI {
       this._tip(b, () => ({ name, desc }));
       top.append(b); return b;
     };
-    this.homeBtn = tb(ico('b-towncenter'), tr('Şehir Merkezine Git'), tr('Kamerayı Şehir Merkezine götür; tekrar basınca diğer Şehir Merkezleri arasında geçiş yapar. Kısayol: H / Home'), () => this.app.input?.goHome());
+    this.homeBtn = tb(ico('m-home'), tr('Şehir Merkezine Git'), tr('Kamerayı Şehir Merkezine götür; tekrar basınca diğer Şehir Merkezleri arasında geçiş yapar. Kısayol: H / Home'), () => this.app.input?.goHome());
     this.techBtn = tb(ico('x-tech'), tr('Teknoloji'), tr('Teknoloji ağacı: tüm çağların araştırmaları. Uygun olanı tıklayıp araştır.'), () => this.showTech());
     tb(ico('x-stats'), tr('İstatistik'), tr('Oyun istatistikleri ve skor.'), () => this.showStats());
     this.logBtn = tb('<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a2 2 0 0 0-2 2v.4A6 6 0 0 0 6 10.5v4.1l-1.6 2.1A1 1 0 0 0 5.2 18h13.6a1 1 0 0 0 .8-1.3L18 14.6v-4.1a6 6 0 0 0-4-5.6v-.4a2 2 0 0 0-2-2zm-2 17a2 2 0 0 0 4 0z"/></svg>', tr('Bildirim Geçmişi'), tr('Son bildirimleri gör; konumu olanlara tıklayıp kamerayı oraya götür.'), () => this._toggleToastLog());
@@ -467,9 +467,18 @@ export class UI {
   // cls: a "t3-" hook for the theme stylesheets (src/ui/theme3); no rule uses it without the flag
   _menuBox(html, cls, opts) {
     if (!opts?.keepLobby) this._closeLobby();
-    this.menuEl.innerHTML = ''; this.menuEl.classList.remove('with-hud', 'm-left');
+    this.menuEl.innerHTML = ''; this.menuEl.classList.remove('with-hud', 'm-left', 'm3-sub');
     const box = el('div', 'menu-box panel' + (cls ? ' ' + cls : ''), html);
     this.menuEl.append(box);
+    // (owner 2026-12-04: "çok oyunculuya ya da yeni oyuna girince üst bar kaybolmasın") the new menu's top bar - profile,
+    //  logo, the icons - stays over every menu screen: the same element, so its buttons keep working (src/ui/menu3.js)
+    // (review 2026-12-04) not over a multiplayer lobby (keepLobby): the bar's buttons open other menu screens, and those
+    //  close the room without asking - the lobby keeps its own settings button (openSettingsModal) as before
+    if (draftMain && this._m3Top && this._signedIn() && !opts?.keepLobby) {
+      const bar = el('div', 'm3-root m3-barroot'); bar.append(this._m3Top);
+      this.menuEl.prepend(bar); this.menuEl.classList.add('m3-sub');
+      safe(() => this._m3Redraw?.());   // (a new avatar / name chosen on the screen before shows at once)
+    }
     return box;
   }
   _mbtn(parent, text, fn, cls = '') {
@@ -503,7 +512,7 @@ export class UI {
     safe(() => interruptedEntry(this, box, multi));
     item('u-villager', tr('Arkadaşlar'), null, () => import('./friends-ui.js').then((m) => m.menuFriends(this)));
     item('x-build', tr('Sandbox'), tr('serbest kur'), () => this._menuSetup(true));
-    const cont = item('x-explore', tr('Devam Et'), '', () => withBusy(cont, () => Promise.resolve(safe(() => this.app.continueLast(), false)).then((ok) => { if (!ok && this.app.lastLoadError && this.mode === 'menu') this._menuSaves(this.app.lastLoadError); }).catch(() => {}), { paint: true }));
+    const cont = item('m-continue', tr('Devam Et'), '', () => withBusy(cont, () => Promise.resolve(safe(() => this.app.continueLast(), false)).then((ok) => { if (!ok && this.app.lastLoadError && this.mode === 'menu') this._menuSaves(this.app.lastLoadError); }).catch(() => {}), { paint: true }));
     const saves = item('x-save', tr('Kayıtlı Oyunlar'), '', () => this._menuSaves());
     cont.disabled = true;
     // (this PC's saves at once, the cloud's when they arrive: last = the list is complete)
@@ -519,7 +528,7 @@ export class UI {
     const small = (icon, text, fn, badge) => this._mbtn(row, `${badge ? '<span class="up-badge">' + badge + '</span>' : ''}${ico(icon)}<span>${text}</span>`, fn, 'small msq');
     small('x-quests', tr('Nasıl Oynanır'), () => this._menuHowto());
     small('x-tech', tr('Güncellemeler'), () => menuUpdates(this), hasUnseen() ? tr('Yeni') : '');
-    small('x-stance-def', tr('Ayarlar'), () => this._menuSettings());
+    small('m-settings', tr('Ayarlar'), () => this._menuSettings());
     // the game's owner: player statistics (the server says who that is)
     Promise.resolve(safe(() => this.app.cloud.isOwner(), false)).then((own) => {
       if (!own || !box.isConnected) return;
@@ -1662,7 +1671,7 @@ export class UI {
           else runs.push({ kind: it.kind, id: it.id, firstIdx: i, lastIdx: i, count: 1 });
         }
         runs.slice(0, 8).forEach((run) => {
-          const qd = run.kind === 'unit' ? UNITS[run.id] : run.kind === 'tech' ? TECHS[run.id] : { icon: ico('x-ageup'), name: tr('Çağ Atlama') };
+          const qd = run.kind === 'unit' ? UNITS[run.id] : run.kind === 'tech' ? TECHS[run.id] : { icon: ico('c-ageup'), name: tr('Çağ Atlama') };
           const b = el('div', 'qi', `${qd?.icon || ico('x-unknown')}${run.count > 1 ? `<b class="qcnt">${run.count}</b>` : ''}<i></i>`);
           const label = (run.count > 1 ? `${run.count} × ` : '') + (tr(qd?.name) || run.id);
           this._tip(b, () => ({ name: label, desc: tr('İptal etmek için tıkla (iade edilir). Shift: 5 tanesini iptal et.') }));
@@ -1696,7 +1705,7 @@ export class UI {
         const same = ents.every((x) => x.type === ents[0].type), d0 = this._def(ents[0]);
         const cnt = {}; let tot = 0;
         for (const x of ents) for (const q of x.queue || []) { const k = q.kind === 'unit' ? q.id : q.kind === 'tech' ? 't:' + q.id : 'age'; cnt[k] = (cnt[k] || 0) + 1; tot++; }
-        const parts = Object.keys(cnt).map((k) => { const qd = k === 'age' ? { icon: ico('x-ageup') } : k.startsWith('t:') ? TECHS[k.slice(2)] : UNITS[k]; return `<span>${qd?.icon || '❔'} <b>${cnt[k]}</b></span>`; });
+        const parts = Object.keys(cnt).map((k) => { const qd = k === 'age' ? { icon: ico('c-ageup') } : k.startsWith('t:') ? TECHS[k.slice(2)] : UNITS[k]; return `<span>${qd?.icon || '❔'} <b>${cnt[k]}</b></span>`; });
         host = el('div', 'selinfo', `<div class="selname">${same ? `${ents.length} × ${esc(tr(d0.name))}` : tr('{0} bina seçili', ents.length)}</div>` +
           (same && tot ? `<div class="stats">${tr('Kuyruk:')} ${parts.join(' ')} <span class="mbq">· ${tr('sıradaki:')} <b>%0</b></span></div><div class="hpbar mbqbar"><i></i></div>` : ''));
         p.append(host);
@@ -1856,7 +1865,7 @@ export class UI {
         // formation of the group on a move (players 2026-11-19): one button cycling line -> box -> V
         const FM = { line: [tr('Hat'), tr('Geniş ve sığ saf: yakın dövüşçüler önde, okçular arkada (varsayılan).')], box: [tr('Kare'), tr('Sıkı bir kare blok: her yöne karşı toplu durur.')], wedge: ['V', tr('Ok ucu gibi V dizilişi: öndeki birim yolu açar, diğerleri iki kanatta ilerler.')] };
         const fNow = () => { const n = { line: 0, box: 0, wedge: 0 }; for (const e of fighters) n[e.form || 'line']++; return Object.keys(n).sort((p, q) => n[q] - n[p])[0]; };
-        const fIcon = (f) => '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">' + (f === 'box' ? [5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => `<circle cx="${x}" cy="${y}" r="2.6"/>`)).join('') : f === 'wedge' ? [[12, 5], [8, 10], [16, 10], [4, 15], [20, 15], [1.8, 20], [22.2, 20]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.4"/>`).join('') : [3, 9, 15, 21].flatMap((x) => [9, 15].map((y) => `<circle cx="${x}" cy="${y}" r="2.5"/>`)).join('')) + '</svg>';
+        const fIcon = (f) => ico('f-' + f);   // painted pictures of the three formations (assets/icons/img/f-*.webp)
         const f0 = fNow(), fNext = FORMATIONS[(FORMATIONS.indexOf(f0) + 1) % FORMATIONS.length];
         put({ icon: fIcon(f0), name: tr('Diziliş: ') + FM[f0][0], desc: FM[f0][1] + tr(' Tıklayınca sıradakine geçer (') + FM[fNext][0] + tr('). Bir sonraki hareket emrinde bu dizilişe girerler.'), run: () => safe(() => g.cmdFormation(fighters.map((e) => e.id), fNext), false) !== false }, slots[8] == null ? 8 : 9);
         // attack-move (K) and patrol (V): the order is given by the next left click on the ground
@@ -1885,7 +1894,7 @@ export class UI {
     // (players 2026-11-22: "let us turn buildings") Döndür on slot 12 of one own building
     const turnBtn = () => {
       if (ents.length !== 1 || e.owner !== this._me()) return;
-      if (!NO_ROTATE.has(e.type) && slots[12] == null) put({ icon: ROT_ICON, name: tr('Döndür'), desc: tr('Binayı çeyrek tur çevirir. Sadece görünüşü değişir. Yerleştirirken R tuşu da çevirir.'), run: () => safe(() => g.cmdRotateBuilding(this._me(), e.id), false) !== false }, 12);
+      if (!NO_ROTATE.has(e.type) && slots[12] == null) put({ icon: ico('c-rotate'), name: tr('Döndür'), desc: tr('Binayı çeyrek tur çevirir. Sadece görünüşü değişir. Yerleştirirken R tuşu da çevirir.'), run: () => safe(() => g.cmdRotateBuilding(this._me(), e.id), false) !== false }, 12);
     };
     if (!e.done) { turnBtn(); put({ ...del, name: tr('İnşaatı İptal Et'), desc: tr('Temeli kaldır.') }, 14); return slots; }
     if (e.type === 'market' && this.page === 'barter') {
@@ -1894,7 +1903,7 @@ export class UI {
         for (const b of BARTER_RES) {
           if (a === b) continue;
           put({
-            icon: `<span class="bart"><span class="b1">${RES_ICON[a]}</span><em>➜</em><span class="b2">${RES_ICON[b]}</span></span>`, lbl: tr('{0} al', RES_NAME[b]),
+            icon: `<span class="bart"><span class="b1">${CARD_RES[a]}</span><em>➜</em><span class="b2">${CARD_RES[b]}</span></span>`, lbl: tr('{0} al', RES_NAME[b]),
             name: `${RES_NAME[a]} ver, ${RES_NAME[b]} al`,
             get desc() { return tr('100 {0} karşılığında {1} {2} al. Shift: 5 kez (500).', RES_NAME[a], Math.floor(safe(() => g.tradeRate(a, b, p.id ?? 0), 0)), RES_NAME[b]); },
             check: () => ((p.res[a] || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz ') + RES_NAME[a].toLowerCase() }),
@@ -1962,7 +1971,7 @@ export class UI {
       if (p.age < AGES.length - 1 && !pool.some((b) => (b.queue || []).some((q) => q.kind === 'age'))) {
         const na = AGES[p.age + 1];
         put({
-          icon: ico('x-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
+          icon: ico('c-ageup'), name: tr('Çağ Atla: ') + tr(na.name), cost: na.cost, time: na.time * QUEUE_TIME_MUL / sb / (g.cfg?.tutorial ? 4 : 1),
           desc: (na.unlockText || []).map((x) => tr(x)).join(' · ') || tr('Sonraki çağa geç.'),
           extraHtml: this._ageBldHtml(p, na),
           check: () => { const r = safe(() => g.canAgeUp(this._me()), { ok: false, reason: '' }) || { ok: false }; return { ok: !!r.ok, reason: r.reason }; },
@@ -1970,7 +1979,7 @@ export class UI {
         }, 9);
       }
       put({
-        icon: BELL_ICO, lbl: p.bell ? tr('İşe Dön') : tr('Zil'),
+        icon: ico('c-bell'), lbl: p.bell ? tr('İşe Dön') : tr('Zil'),
         name: p.bell ? tr('İşçileri Gönder') : tr('Şehir Zili'),
         desc: p.bell ? tr('Tekrar bas: tüm köylüler son kaldıkları işe geri döner.') : tr('Tüm köylüleri en yakın Şehir Merkezi\'ne çağırır. Tekrar basınca herkes son kaldığı işe geri döner.'),
         run: () => safe(() => g.cmdTownBell?.(this._me()), false),
@@ -1979,7 +1988,7 @@ export class UI {
     if (e.type === 'market') {
       for (const r of ['food', 'wood', 'stone']) {
         put({
-          icon: RES_ICON[r], lbl: tr('Sat'), name: `${RES_NAME[r]} Sat`,
+          icon: CARD_RES[r], lbl: tr('Sat'), name: `${RES_NAME[r]} Sat`,
           get desc() { return tr('100 {0} karşılığında {1} Altın al. Shift: 5 kez (500).', RES_NAME[r], Math.floor(safe(() => g.tradeRate(r, 'gold', p.id ?? 0), 0))); },
           check: () => ((p.res[r] || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz ') + RES_NAME[r].toLowerCase() }),
           repeat: r,
@@ -1988,7 +1997,7 @@ export class UI {
       }
       for (const r of ['food', 'wood', 'stone']) {
         put({
-          icon: RES_ICON[r], lbl: tr('Al'), name: `${RES_NAME[r]} Al`,
+          icon: CARD_RES[r], lbl: tr('Al'), name: `${RES_NAME[r]} Al`,
           get desc() { return tr('100 Altın karşılığında {0} {1} al. Shift: 5 kez (500 Altın).', Math.floor(safe(() => g.tradeRate('gold', r, p.id ?? 0), 0)), RES_NAME[r]); },
           check: () => ((p.res.gold || 0) >= 100 ? { ok: true } : { ok: false, reason: tr('Yetersiz altın') }),
           repeat: 'gold',
@@ -2005,7 +2014,7 @@ export class UI {
     turnBtn();
     if (ents.length === 1 && e.owner === this._me() && e.done && !NO_MOVE.has(e.type) && slots[13] == null) {
       put({
-        icon: ico('x-fullscreen'), lbl: tr('Taşı'), name: tr('Taşı'),
+        icon: ico('c-move'), lbl: tr('Taşı'), name: tr('Taşı'),
         desc: tr('Binayı ücretsiz ve anında başka bir yere taşır. Canı, üretim sırası, sığınanları ve toplanma noktası korunur.'),
         run: () => !!safe(() => this.app.startMoveBuilding?.(e.id), false),
       }, 13);
@@ -2994,6 +3003,8 @@ export class UI {
         row.lastChild.style.background = s.spectator ? '#9ab0c8' : hex(PLAYER_COLORS[i] ?? 0xffffff);
         if (s.kind === 'human') row.append(avatarEl(s.av, s.uid, 'av-sm'));
         row.append(el('span', 'lb-name', esc(pn(s.name) || (s.kind === 'ai' ? tr('Yapay Zekâ') : tr('Oyuncu'))) + (s.peer && s.peer === st.hostPeer ? ' <small>' + ico('x-crown') + '</small>' : '') + (mine ? ' <small>' + tr('(sen)') + '</small>' : '')));
+        // (owner 2026-12-04) another player's name opens their card: profile and 'Mesaj Gönder'
+        if (s.kind === 'human' && !mine && s.fb && /^[A-Za-z0-9]{1,128}$/.test(s.fb)) import('./friends-ui.js').then((f) => f.openable(this, [row.querySelector('.lb-name')], { fb: s.fb, name: s.name, av: s.av, uid: s.uid, tp: s.tp })).catch(() => {});
         if (s.kind === 'human' && s.tp != null) row.append(el('span', 'lb-tp', tr('Sv ') + levelOf(s.tp).level + ' · ' + esc(tpText(s.tp))));
         row.append(el('span', 'lb-kind ' + s.kind, s.kind === 'ai' ? tr('Yapay Zekâ') : tr('İnsan')));
         const canTeam = mine || (host && s.kind === 'ai');

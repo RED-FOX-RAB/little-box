@@ -267,6 +267,42 @@ function cleanRecord(r) {
     players: r.players.map(p => ({ name: p.name, uid: p.uid || null, team: p.team, ai: p.ai, difficulty: p.difficulty || null, won: p.won == null ? null : p.won })),
   };
 }
+// ---------- the public part of a profile (profiles/{fb}.pub, readable by every signed-in player) ----------
+// (owner 2026-12-04: "adamın maç geçmişi, kaç maç yaptığı, böyle güzel bir profil sayfası olsa") the totals over all of
+// the account's matches and its last PUB_RECENT matches, as one JSON string the owner's client writes with the card.
+// Self-reported like games / wins already were; rank and rated wins come from the game server instead.
+export const PUB_RECENT = 10;
+export const PUB_MAX = 16000;   // characters; a longer string is not read
+export function publicSummary(records) {
+  const list = (records || []).filter((r) => !recordError(r)).sort(byNewest);
+  const t = summarize(list);
+  const s = { games: t.games, wins: t.wins, losses: t.losses, abandoned: t.abandoned, totalTime: Math.round(t.totalTime), sp: t.sp, mp: t.mp,
+    maxAge: t.maxAge, topMap: t.topMap, topN: t.topMap ? t.mapCounts[t.topMap] : 0, stats: t.stats };
+  // a match without ids and player uids (other players' identities stay out of a public document)
+  const r = list.slice(0, PUB_RECENT).map((x) => ({ endedAt: x.endedAt, mode: x.mode, mapType: x.mapType, mapSize: x.mapSize, difficulty: x.difficulty || null,
+    gameTime: Math.round(x.gameTime * 10) / 10, result: x.result, myAge: x.myAge, me: x.me | 0, stats: copyStats(x.stats),
+    players: x.players.map((p) => ({ name: String(p.name).slice(0, NAME_MAX + 4), team: p.team, ai: p.ai, difficulty: p.difficulty || null, won: p.won == null ? null : p.won })) }));
+  return JSON.stringify({ v: 1, s, r });
+}
+// -> { s: totals, r: [records, newest first] } or null; anything malformed is dropped (it is another player's document)
+export function readPublic(str, now) {
+  if (typeof str !== 'string' || !str || str.length > PUB_MAX) return null;
+  let o; try { o = JSON.parse(str); } catch { return null; }
+  if (!o || typeof o !== 'object' || o.v !== 1 || !o.s || typeof o.s !== 'object') return null;
+  const x = o.s, n = (v) => (isNum(v, 0, 1e9) ? Math.floor(v) : 0);
+  const st = copyStats(validStats(x.stats) ? x.stats : null);
+  const s = { games: n(x.games), wins: n(x.wins), losses: n(x.losses), abandoned: n(x.abandoned), totalTime: isNum(x.totalTime, 0, 1e10) ? x.totalTime : 0, sp: n(x.sp), mp: n(x.mp),
+    maxAge: isInt(x.maxAge, 0, 10) ? x.maxAge : 0, topMap: MAP_TYPES.includes(x.topMap) ? x.topMap : null, topN: n(x.topN), stats: st };
+  const r = [];
+  for (const y of Array.isArray(o.r) ? o.r.slice(0, PUB_RECENT) : []) {
+    if (!y || typeof y !== 'object') continue;
+    const rec = Object.assign({}, y, { id: 'pub' });
+    if (recordError(rec, now)) continue;
+    r.push(Object.assign(cleanRecord(rec), { id: undefined, uid: null }));
+  }
+  r.sort(byNewest);
+  return { s, r };
+}
 // strict: any invalid part rejects the whole file. -> {ok, error, profile, history}
 export function validateImport(obj, now) {
   const bad = (error) => ({ ok: false, error, profile: null, history: [] });

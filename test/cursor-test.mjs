@@ -26,6 +26,6 @@ eq(pickCursor(M, { kind: 'unit', type: 'spear', owner: 2 }, 0, en), '', 'ally un
 eq(pickCursor(M, { kind: 'unit', type: 'spear', owner: 1, dead: true }, 0, en), '', 'dead = normal');
 eq(pickCursor(N, { kind: 'unit', type: 'spear', owner: 1 }, 0, en), '', 'no own units = normal');
 eq(pickCursor(M, null, 0, en), '', 'nothing hovered = normal');
-for (const n of ['axe', 'pickaxe', 'food', 'hammer', 'sword']) eq(/^url\("data:image\/svg\+xml,.*"\) \d+ \d+, auto$/.test(cursorCss(n)), true, 'css ' + n);
+for (const n of ['axe', 'pickaxe', 'food', 'hammer', 'sword']) eq(/^(url\("[^"]*cursors\/\w+\.png"\) \d+ \d+, )+url\("data:image\/svg\+xml,.*"\) \d+ \d+, auto$/.test(cursorCss(n)), true, 'css ' + n);   // painted picture(s), then the flat SVG fallback
 eq(cursorCss(''), '', 'css normal empty');
 if (fails.length) { console.log(fails.length + ' FAIL'); process.exit(1); } console.log('cursor-test OK');

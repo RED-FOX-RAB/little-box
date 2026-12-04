@@ -3,7 +3,7 @@
 // opens, then each new line through the inbox long-poll the game already keeps (main.js -> gchatIn), so it costs no
 // extra connection. Community rules are shown once before the first line. A name opens a small profile card with
 // "Arkadaş Ekle" and "Davet Et". Every name and line goes in via textContent.
-import { avatarEl, rankBadge } from './cloud-ui.js';
+import { avatarEl, rankBadge, placementBadge } from './cloud-ui.js';
 import { levelOf } from '../rank.js';
 import { logChat, clipChat, FB_MAX, chatMax } from '../chatlog.js';
 import { withMention, hasClaude } from './mention.js';
@@ -51,17 +51,29 @@ const RULES = [
 ];
 
 // a small overlay with a panel on the menu
+// where a window goes: the menu layer, or #ui while a game hides the menu (a profile opened from the messages window in a game)
+export function layerOf(ui) {
+  const m = ui && ui.menuEl;
+  if (m && m.getClientRects().length) return m;
+  return document.getElementById('ui') || m || document.body;
+}
+let ovClose = null;   // the open overlay's close (a new one replaces it)
 function overlay(ui, cls) {
-  ui.menuEl.querySelector('.gc-ov')?.remove();
+  if (ovClose) safe(() => ovClose());
+  document.querySelectorAll('.gc-ov').forEach((o) => o.remove());
   const ov = h('div', 'gc-ov');
   const p = h('div', 'gc-modal panel ' + (cls || ''));
   const x = h('button', 'news-x', '✕'); x.type = 'button'; x.title = tr('Kapat');
-  const close = () => { ov.remove(); removeEventListener('keydown', key, true); };
+  const close = () => { ov.remove(); removeEventListener('keydown', key, true); removeEventListener('pointerdown', barDown, true); if (ovClose === close) ovClose = null; };
   const key = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+  // (review 2026-12-04) the menu's top bar stays usable over a window; pressing it closes the window first
+  const barDown = (ev) => { if (ev.target && ev.target.closest && ev.target.closest('.m3-topbar')) close(); };
+  addEventListener('pointerdown', barDown, true);
+  ovClose = close;
   x.onclick = close;
   ov.onclick = (ev) => { if (ev.target === ov) close(); };
   addEventListener('keydown', key, true);
-  p.append(x); ov.append(p); ui.menuEl.append(ov);
+  p.append(x); ov.append(p); layerOf(ui).append(ov);
   return { p, close };
 }
 
@@ -78,37 +90,161 @@ export function showRules(ui, onOk) {
   }
 }
 
-// a player's card: avatar, name, level, games; "Arkadaş Ekle" and "Davet Et"
+// a player's card: avatar, name, level, online state, games; "Mesaj Gönder", "Arkadaş Ekle" and "Davet Et"
+// (owner 2026-12-04: "adamın üzerine tıkladığımda profil olsa, oradan özel mesaj gönderebilsem")
+const PSTATE = { menu: 'Menüde', sp: 'Tek oyunculu maçta', mp: 'Çok oyunculu maçta' };
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const RING_R = 46;
+const RING_C = Math.round(2 * Math.PI * RING_R * 100) / 100;
+function levelRingEl() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'pf-ring');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('aria-hidden', 'true');
+  const bg = document.createElementNS(SVG_NS, 'circle');
+  bg.setAttribute('class', 'pf-ring-bg');
+  bg.setAttribute('cx', '50'); bg.setAttribute('cy', '50'); bg.setAttribute('r', String(RING_R));
+  const fg = document.createElementNS(SVG_NS, 'circle');
+  fg.setAttribute('class', 'pf-ring-fg');
+  fg.setAttribute('cx', '50'); fg.setAttribute('cy', '50'); fg.setAttribute('r', String(RING_R));
+  fg.setAttribute('stroke-dasharray', String(RING_C));
+  fg.setAttribute('stroke-dashoffset', String(RING_C));
+  svg.append(bg, fg);
+  return { svg, fg };
+}
 export async function showPlayer(ui, m) {
+  m = Object.assign({}, m);
   safe(() => ui._click());
   const cloud = ui.app.cloud;
-  const { p, close } = overlay(ui, 'gc-prof');
+  // (2026-12-04) full profile window: hero header (avatar with level ring, name, rank, level, actions) + public body
+  const { p, close } = overlay(ui, 'gc-prof gc-pfull');
   const top = h('div', 'gc-ptop');
-  top.append(avatarEl(m.av, m.uid, 'av-md'));
+  const avBox = h('span', 'gc-pav pf-avring');
+  const ring = levelRingEl();
+  const avInner = h('span', 'pf-avinner');
+  const lvPill = h('span', 'pf-lvpill');
+  const drawAv = () => { avInner.textContent = ''; avInner.append(avatarEl(m.av, m.uid, 'av-lg')); };
+  drawAv();
+  avBox.append(ring.svg, avInner, lvPill);
+  top.append(avBox);
+
   const nm = h('div', 'gc-pname');
   const nmTop = h('div', 'gc-pnamerow');
-  nmTop.append(h('b', '', pn(m.name) || tr('Oyuncu')));
-  if (m.rt) { const tb = rankBadge(m.rt, 'gc-tier'); if (tb) nmTop.append(tb); }
-  if (m.own) nmTop.append(h('span', 'gc-own', tr('Geliştirici')));
-  nm.append(nmTop);
-  const lv = levelOf(m.tp | 0);
-  const lvLine = tr('Seviye {0}', lv.level) + ' · ' + lv.rank + (m.rt && Number.isFinite(Number(m.rr)) ? ' · ' + tr('Rank {0}', m.rr | 0) : '');
-  nm.append(h('small', 'prof-dim', lvLine));
-  top.append(nm); p.append(top);
-  const stats = h('div', 'gc-pstats prof-dim', tr('Yükleniyor...')); p.append(stats);
+  const nmB = h('b', '', pn(m.name) || tr('Oyuncu'));
+  const lvRow = h('div', 'pf-lvrow');
+  const lvEl = h('span', 'pf-lvtitle');
+  const lvNext = h('span', 'pf-lvnext');
+  lvRow.append(lvEl, lvNext);
+  const live = h('div', 'gc-plive hidden');
+  const drawHead = () => {
+    nmTop.textContent = '';
+    nmB.textContent = pn(m.name) || tr('Oyuncu');
+    nmTop.append(nmB);
+    if (m.rt) { const tb = rankBadge(m.rt, 'gc-tier'); if (tb) nmTop.append(tb); }
+    else if (m.mpNeed) nmTop.append(placementBadge(m.mp, m.mpNeed, 'gc-tier'));   // (no tier yet: the placement progress)
+    if (m.own) nmTop.append(h('span', 'gc-own', tr('Geliştirici')));
+    const lv = levelOf(m.tp | 0);
+    // (review 2026-12-04) no TP known yet (an offline player opened from a list): no "Seviye 1", the ring stays empty
+    const known = (m.tp | 0) > 0;
+    lvRow.classList.toggle('hidden', !known); lvPill.classList.toggle('hidden', !known);
+    lvPill.textContent = String(lv.level);
+    lvEl.textContent = tr('Seviye {0} · {1}', lv.level, lv.rank);
+    const rem = Math.max(0, lv.next - lv.tp);
+    lvNext.textContent = tr('sonraki seviyeye {0} TP', rem);
+    lvNext.title = tr('{0} TP', lv.tp);
+  };
+  const drawLv = () => {
+    const lv = levelOf(m.tp | 0);
+    const frac = Math.max(0, Math.min(1, lv.frac || 0));
+    ring.fg.setAttribute('stroke-dashoffset', String(Math.round(RING_C * (1 - frac) * 100) / 100));
+  };
+  drawHead();
+  drawLv();
+  nm.append(nmTop, lvRow, live);
+  top.append(nm);
+  const acts = h('div', 'gc-pacts');
+  top.append(acts);
+  p.append(top);
+
   const msg = h('div', 'mperr hidden'); p.append(msg);
   const say = (t, good) => { msg.textContent = t; msg.className = 'mperr' + (good ? ' prof-ok' : ''); };
-  const acts = h('div', 'gc-pacts'); p.append(acts);
+  const body = h('div', 'prof-body gc-pbody'); p.append(body);
+  const wait = h('div', 'gc-wait'); wait.append(h('i'), h('i'), h('i')); body.append(wait);
+
   const me = cloud && cloud.user && cloud.user.uid;
-  if (m.fb === me) { stats.textContent = tr('Bu sensin.'); return; }
-  const card = { fb: m.fb, name: m.name, avatar: m.av || null };
-  safe(() => cloud.playerCard(m.fb).then((c) => {
-    if (!c) { stats.textContent = ''; return; }
-    card.avatar = c.avatar; stats.textContent = tr('{0} maç · {1} zafer', c.games, c.wins);
-  }).catch(() => { stats.textContent = ''; }));
+  const isMe = !!(me && m.fb === me);
+  let profDone = false, pubData = null, infoData = null, puMod = null;
+  const drawBody = () => {
+    if (!p.isConnected || !profDone) return;
+    const render = (pu) => { if (p.isConnected) pu.renderPublic(body, pubData, { info: infoData, own: isMe }); };
+    if (puMod) { render(puMod); return; }
+    import('./profile-ui.js').then((pu) => { puMod = pu; render(pu); }).catch((e) => {
+      if (p.isConnected) { body.textContent = ''; body.append(h('div', 'prof-empty', errText(e))); }
+    });
+  };
+
+  if (cloud && cloud.loggedIn && typeof cloud.playerProfile === 'function') {
+    safe(() => cloud.playerProfile(m.fb).then((c) => {
+      if (!p.isConnected) return;
+      if (c && c.avatar && !m.av) { m.av = c.avatar; drawAv(); }
+      if (c && c.name && !m.name) { m.name = c.name; drawHead(); }
+      const finish = (lp) => { if (!p.isConnected) return; pubData = lp || (c ? c.pub : null); profDone = true; drawBody(); };
+      // own page: this browser's full history (fresher than the published copy)
+      if (isMe) import('./profile-ui.js').then((pu) => { puMod = pu; return pu.ownPublic(ui.app); }).then(finish, () => finish(null));
+      else finish(null);
+    }).catch((e) => {
+      if (!p.isConnected) return;
+      // (review 2026-12-04) one's own page needs no cloud read: offline it still shows this browser's history
+      const showErr = () => { if (p.isConnected) { body.textContent = ''; body.append(h('div', 'prof-empty', errText(e))); } };
+      if (!isMe) { showErr(); return; }
+      import('./profile-ui.js').then((pu) => { puMod = pu; return pu.ownPublic(ui.app); })
+        .then((lp) => { if (!p.isConnected) return; pubData = lp || null; profDone = true; drawBody(); }, showErr);
+    }));
+  } else { body.textContent = ''; body.append(h('div', 'prof-empty', tr('Profilleri görmek için giriş yap.'))); }
+
+  // online state, rank and TP from the game server (used for both own profile and other players)
+  if (cloud && cloud.loggedIn && typeof cloud.playerInfo === 'function') {
+    safe(() => cloud.playerInfo(m.fb).then((r) => {
+      if (!r || !p.isConnected) return;
+      infoData = r;
+      if (!isMe) {
+        live.textContent = '';
+        live.append(h('i', 'gc-pdot' + (r.online ? ' on' : '') + (r.online && r.s && r.s !== 'menu' ? ' busy' : '')), h('span', '', r.online ? tr(PSTATE[r.s] || PSTATE.menu) : tr('Çevrimdışı')));
+        live.classList.remove('hidden');
+      }
+      let redo = false, avRedo = false;
+      if (r.rt && (r.rt !== m.rt || (r.rr != null && r.rr !== m.rr))) { m.rt = r.rt; m.rr = r.rr; redo = true; }   // (the server's current tier wins over the one a chat line carried)
+      if (!r.rt && !m.rt && (r.mpNeed | 0) > 0 && m.mpNeed == null) { m.mp = r.mp | 0; m.mpNeed = r.mpNeed | 0; redo = true; }
+      if (Number.isFinite(Number(r.rr)) && m.rr == null) { m.rr = r.rr; redo = true; }
+      if ((r.tp | 0) > (m.tp | 0)) { m.tp = r.tp; redo = true; }
+      if (r.own && !m.own) { m.own = 1; redo = true; }
+      if (!m.uid && r.uid) { m.uid = r.uid; avRedo = true; }
+      if (!m.av && r.av) { m.av = r.av; avRedo = true; }
+      if (redo) { drawHead(); drawLv(); }
+      if (avRedo) drawAv();
+      if (profDone) drawBody();
+    }).catch(() => {}));
+  }
+
+  if (isMe) {
+    const edit = h('button', 'mbtn small', tr('Profili Düzenle')); edit.type = 'button';
+    edit.onclick = () => { safe(() => ui._click()); close(); import('./profile-ui.js').then((pu) => pu.menuProfile(ui)).catch((e) => console.warn('[profile]', e)); };
+    acts.append(edit, h('div', 'prof-dim pf-ownnote', tr('Diğer oyuncular seni böyle görür.')));
+    return;
+  }
+  const card = { fb: m.fb, name: m.name, get avatar() { return m.av || null; } };   // (the avatar may arrive with the profile)
+
+  const dm = h('button', 'mbtn small gc-pdm', tr('Mesaj Gönder')); dm.type = 'button';
+  dm.onclick = () => {
+    safe(() => ui._click());
+    close();
+    import('./dm-ui.js').then((d) => d.openMessages(ui, { fb: m.fb, name: m.name, av: card.avatar || m.av || null, uid: m.uid || '' })).catch((e) => console.warn('[dm]', e));
+  };
   const add = h('button', 'mbtn small', tr('+ Arkadaş Ekle')); add.type = 'button';
   const inv = h('button', 'mbtn small primary', tr('Davet Et')); inv.type = 'button';
-  acts.append(add, inv);
+  // (review 2026-12-04) not during a single-player game: a lobby would open over the running match
+  acts.append(dm, add);
+  if (!(ui._isInSinglePlayer && safe(() => ui._isInSinglePlayer()))) acts.append(inv);
   safe(() => cloud.friends().then((l) => { if (l.some((f) => f.fb === m.fb)) { add.disabled = true; add.textContent = tr('✔ Arkadaşın'); } }).catch(() => {}));
   add.onclick = () => {
     safe(() => ui._click());
@@ -164,9 +300,10 @@ export function gchatPanel(ui, opts) {
   const onBadge = h('span', 'gc-online hidden');
   const onDot = h('i', 'gc-ondot');
   const onNum = h('b', '', '');
-  onBadge.append(onDot, onNum);
+  const onTot = h('span', 'gc-ontot', '');   // (owner 2026-12-04) "/ all" quieter than the online count
+  onBadge.append(onDot, onNum, onTot);
   head.append(title, onBadge);
-  let weeklyBox = null, weeklySec = null, wTitleTxt = null, wSub = null, tabWeekly = null, tabRanks = null;
+  let weeklyBox = null, weeklySec = null, wSub = null, tabWeekly = null, tabRanks = null;
   const rb = h('button', 'gc-rbtn', tr('Kurallar')); rb.type = 'button'; rb.onclick = () => { safe(() => ui._click()); showRules(ui); };
   head.append(rb);
   const list = h('div', 'gc-list');
@@ -177,17 +314,18 @@ export function gchatPanel(ui, opts) {
     wrap.classList.add('gc-split');
     weeklySec = h('section', 'gc-wsec');
     const wh = h('div', 'gc-whead');
+    // (owner 2026-12-04: "haftalık ve sıralama aynı kategori değil": the weekly TP list and the rank ladder are two lists of
+    // their own, so the card's title is the switch: two peer headings, the shown one bright and underlined in gold)
     const wt = h('span', 'gc-wtitle');
-    wTitleTxt = h('span', 'gc-wtitle-txt', tr('Haftanın Oyuncuları'));
-    wt.append(wTitleTxt);
     const wTabs = h('div', 'gc-wtabs');
     wTabs.setAttribute('role', 'tablist');
-    tabWeekly = h('button', 'gc-wtab on', tr('Haftalık'));
+    tabWeekly = h('button', 'gc-wtab on', tr('Haftanın Oyuncuları'));
     tabWeekly.type = 'button'; tabWeekly.setAttribute('role', 'tab'); tabWeekly.setAttribute('aria-selected', 'true');
-    tabRanks = h('button', 'gc-wtab', tr('Sıralama'));
+    tabRanks = h('button', 'gc-wtab', tr('Rank Sıralaması'));
     tabRanks.type = 'button'; tabRanks.setAttribute('role', 'tab'); tabRanks.setAttribute('aria-selected', 'false');
     wTabs.append(tabWeekly, tabRanks);
-    wh.append(wt, wTabs);
+    wt.append(wTabs);
+    wh.append(wt);
     wSub = h('div', 'gc-wsub', tr('Son 7 günde kazanılan TP'));
     weeklyBox = h('div', 'gc-weekly');
     weeklyBox.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
@@ -277,7 +415,6 @@ export function gchatPanel(ui, opts) {
       const isW = wTab === 'weekly';
       if (tabWeekly) { tabWeekly.classList.toggle('on', isW); tabWeekly.setAttribute('aria-selected', String(isW)); }
       if (tabRanks) { tabRanks.classList.toggle('on', !isW); tabRanks.setAttribute('aria-selected', String(!isW)); }
-      if (wTitleTxt) wTitleTxt.textContent = isW ? tr('Haftanın Oyuncuları') : tr('Sıralama');
       if (wSub) wSub.textContent = isW ? tr('Son 7 günde kazanılan TP') : tr('İnsan rakiplere karşı Rank puanı');
       if (isW) { wDone = false; loadWeekly(); } else { rDone = false; loadRanks(); }
     };
@@ -330,7 +467,25 @@ export function gchatPanel(ui, opts) {
       n.title = tr('Profili gör');
       n.onclick = () => showPlayer(ui, m);
       r.append(n);
-      if (m.rt) { const tb = rankBadge(m.rt, 'gc-tier'); if (tb) r.append(tb); }
+      // (owner 2026-12-04: "ranklar levellar genel sohbette gözükmesi lazım, motive etmesi için… sadece isminin sağında ayrı
+      // olarak taş ve seviyesi… 2 nokta üst üsteden önce olması lazım") "Name ◆13: text": a small gem in the rank league's colour (grey before placement) and the
+      // level, quieter than the name so the two never read as one; the league name is in the tooltip
+      const lvN = (m.tp | 0) > 0 ? levelOf(m.tp | 0).level : 0;
+      const rkB = m.rt ? rankBadge(m.rt, '') : null;
+      if (lvN || rkB) {
+        const lb = h('span', 'gc-lv');
+        if (rkB) lb.dataset.rk = m.rt;
+        lb.append(h('i', 'gc-gem'));
+        const tip = [];
+        if (lvN) { lb.append(h('b', '', String(lvN))); tip.push(tr('Seviye {0}', lvN)); }
+        if (rkB) tip.push(rkB.textContent);
+        lb.title = tip.join(' · ');
+        // the name's colon moves behind the badge, so the badge belongs to the name and not to the message
+        r.classList.add('lv-after');
+        const col = h('span', 'gc-colon', ':');
+        if (n.style.color) col.style.color = n.style.color;
+        r.append(lb, col);
+      }
       if (m.own) r.append(h('span', 'gc-own', tr('Geliştirici')));
       r.append(renderText(m.text));
       list.append(r);
@@ -353,7 +508,8 @@ export function gchatPanel(ui, opts) {
       const n = ((r && (r.total ?? (r.players && r.players.length))) | 0) + 1;
       // (owner 2026-12-02) online / every account that ever signed in
       const all = r && r.accounts > 0 ? Math.max(r.accounts | 0, n) : 0;
-      onNum.textContent = all ? n + ' / ' + all : String(n);
+      onNum.textContent = String(n);
+      onTot.textContent = all ? '/ ' + all : '';
       onBadge.title = all ? tr('{0} oyuncu çevrimiçi, toplam {1} oyuncu', n, all) : tr('{0} oyuncu çevrimiçi', n);
       onBadge.classList.remove('hidden');
     }).catch(() => {});

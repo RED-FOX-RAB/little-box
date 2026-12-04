@@ -148,7 +148,8 @@ ok(eq(ff.data('names/kerem'), { uid: aFb }), 'names/kerem claimed');
 ok(ff.data(`users/${aFb}/meta/profile`).uid === aUid && ff.data(`users/${aFb}/meta/profile`).name === 'Kerem', 'cloud profile = the local profile uid (multiplayer identity unchanged)');
 ok(A.profile.get().uid === aUid, 'local uid unchanged');
 ok(eq(cloudIds(ff, aFb).sort(), aRecs.map((x) => x.id).sort()), 'local history uploaded (3 records)');
-ok(eq(ff.data('profiles/' + aFb), Object.assign({ name: 'Kerem', games: 3, wins: 2, avatar: ff.data('users/' + aFb + '/meta/profile').avatar }, { updated: ff.data('profiles/' + aFb).updated })) && !!ff.data('profiles/' + aFb).updated && !!ff.data('profiles/' + aFb).avatar, 'public card {name, games, wins, avatar, updated}');
+ok(eq(ff.data('profiles/' + aFb), Object.assign({ name: 'Kerem', games: 3, wins: 2, avatar: ff.data('users/' + aFb + '/meta/profile').avatar }, { pub: ff.data('profiles/' + aFb).pub, updated: ff.data('profiles/' + aFb).updated })) && !!ff.data('profiles/' + aFb).updated && !!ff.data('profiles/' + aFb).avatar, 'public card {name, games, wins, avatar, updated, pub}');
+{ const pb = JSON.parse(ff.data('profiles/' + aFb).pub || 'null'); ok(pb && pb.v === 1 && pb.s.games === 3 && pb.s.wins === 2 && pb.r.length === 3 && pb.r.every((r) => !('id' in r) && r.players.every((p) => !('uid' in p))), 'public card pub: totals + last matches, no record ids or player uids'); }
 ok(A.cloud.status === 'synced' && A.cloud.statusText === 'Senkronize', 'status Senkronize');
 const sess = JSON.parse(A.ls.getItem(AUTH_KEY));
 ok(sess.uid === aFb && sess.email === 'a@example.com' && sess.refreshToken && sess.exp > T && !('idToken' in sess), "session persisted in 'aevum.auth' (our REST session, no id token)");

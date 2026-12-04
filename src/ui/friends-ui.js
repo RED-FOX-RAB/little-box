@@ -13,13 +13,27 @@ const safe = (fn, fb) => { try { return fn(); } catch (e) { console.warn(e); ret
 const btn = (cls, text, fn) => { const b = h('button', cls, text); b.type = 'button'; b.onclick = (ev) => busyOn(b, fn(ev)); return b; };
 const errText = (e) => (e && e.message) || String(e || tr('Hata'));
 
+// a name that opens the player's card (gchat-ui showPlayer: profile, "Mesaj Gönder"); ui = the game UI
+export function openable(ui, elts, card) {
+  if (!ui || !card || !/^[A-Za-z0-9]{1,128}$/.test(String(card.fb || ''))) return;
+  const go = (ev) => { if (ev) ev.stopPropagation(); import('./gchat-ui.js').then((g) => g.showPlayer(ui, { fb: card.fb, name: card.name, av: card.avatar || card.av || null, uid: card.uid || '', tp: card.tp | 0 })).catch((e) => console.warn('[profile]', e)); };
+  for (const e of elts) {
+    if (!e) continue;
+    e.classList.add('pl-open'); e.title = tr('Profil'); e.setAttribute('role', 'button'); e.tabIndex = 0;
+    e.onclick = go;
+    e.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(ev); } };
+  }
+}
+
 // one player row: avatar, name (+ stats), online dot, actions
-function row(card, { online, actions = [], sub }) {
+function row(card, { online, actions = [], sub, ui }) {
   const r = h('div', 'fr-row');
   const av = h('span', 'fr-av'); av.append(avatarEl(card.avatar, card.fb, 'av-md'));
   if (online != null) av.append(h('i', 'fr-dot' + (online ? ' on' : ''), ''));
   const t = h('span', 'fr-txt');
-  t.append(h('b', 'fr-name', card.name));
+  const nm = h('b', 'fr-name', card.name);
+  t.append(nm);
+  openable(ui, [av, nm], card);
   t.append(h('small', 'fr-sub', sub != null ? sub : (online == null ? '' : online ? tr('Çevrimiçi') : tr('Çevrimdışı')) + (card.games ? (online == null ? '' : ' · ') + tr('{0} maç · {1} zafer', card.games, card.wins) : '')));
   r.append(av, t);
   const a = h('span', 'fr-acts'); for (const x of actions) a.append(x); r.append(a);
@@ -73,7 +87,7 @@ export function menuFriends(ui, note) {
         });
       });
       rm.title = tr('Listeden çıkar');
-      mine.append(row(f, { online: onl.has(f.fb), actions: [inv, rm] }));
+      mine.append(row(f, { online: onl.has(f.fb), actions: [inv, rm], ui }));
     }
   };
   const addBtn = (c) => {
@@ -91,9 +105,9 @@ export function menuFriends(ui, note) {
   const drawAll = () => {
     all.textContent = '';
     if (!players.length) { all.append(h('div', 'prof-empty', tr('Başka kayıtlı oyuncu yok.'))); return; }
-    for (const c of players) all.append(row(c, { online: onl.has(c.fb), actions: [addBtn(c)] }));
+    for (const c of players) all.append(row(c, { online: onl.has(c.fb), actions: [addBtn(c)], ui }));
   };
-  const drawFound = () => { found.textContent = ''; if (foundCard) found.append(row(foundCard, { online: onl.has(foundCard.fb), actions: [addBtn(foundCard)] })); };
+  const drawFound = () => { found.textContent = ''; if (foundCard) found.append(row(foundCard, { online: onl.has(foundCard.fb), actions: [addBtn(foundCard)], ui })); };
   form.onsubmit = (ev) => {
     ev.preventDefault(); safe(() => ui._click());
     const q = inp.value.trim(); if (!q) return;
@@ -207,7 +221,9 @@ export function showInvite(ui, m) {
   const top = h('div', 'invite-top');
   top.append(avatarEl(m.from.av, m.from.uid, 'av-md'));
   const t = h('div', 'invite-txt');
-  t.append(h('b', '', m.from.name || tr('Bir oyuncu')), h('span', '', tr(' seni oyununa davet ediyor')));
+  const fromNm = h('b', '', m.from.name || tr('Bir oyuncu'));
+  t.append(fromNm, h('span', '', tr(' seni oyununa davet ediyor')));
+  openable(ui, [fromNm], { fb: m.from.fb, name: m.from.name, av: m.from.av, uid: m.from.uid, tp: m.from.tp });
   const L = levelOf(m.from.tp | 0);
   t.append(h('small', '', tr('Seviye {0}', L.level) + ' · ' + tpText(m.from.tp | 0)));
   top.append(t);

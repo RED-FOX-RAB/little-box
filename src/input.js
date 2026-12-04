@@ -38,9 +38,13 @@ export class Input {
     document.body.appendChild(this.box);
     // right-drag formation facing (BFME-style): a ghost arrow from the press point along the drag
     this.fline = document.createElement('div');
-    this.fline.style.cssText = 'position:fixed;display:none;z-index:50;pointer-events:none;height:3px;transform-origin:0 50%;' +
-      'background:rgba(120,255,110,0.85);box-shadow:0 0 0 1px rgba(0,0,0,.5)';
-    this.fline.innerHTML = '<span style="position:absolute;right:-9px;top:-8px;color:#9dff8a;font-size:16px;line-height:18px;text-shadow:0 0 2px #000">▶</span>';
+    // (owner 2026-12-04: the green line with a "▶" - an emoji square on Windows - did not fit the game; now a gold
+    //  tapered arrow in the UI's palette, drawn as an SVG polygon that _fArrow() stretches to the drag length)
+    this.fline.style.cssText = 'position:fixed;display:none;z-index:50;pointer-events:none;height:26px;transform-origin:0 50%;' +
+      'filter:drop-shadow(0 1px 3px rgba(0,0,0,.35))';   // (matte, no outline, the gold of the chosen command button: owner 2026-12-04)
+    this.fline.innerHTML = '<svg width="0" height="26" style="display:block;overflow:visible;opacity:.95" aria-hidden="true">' +
+      '<circle cx="0" cy="13" r="4.5" fill="#efbd52"/>' +
+      '<polygon fill="#efbd52"/></svg>';
     document.body.appendChild(this.fline);
 
     const c = this.canvas;
@@ -434,7 +438,7 @@ export class Input {
       } else {
         const f = this.fdrag, dx = e.clientX - f.x0, dy = e.clientY - f.y0, len = Math.hypot(dx, dy);
         if (len > 12) f.active = true;
-        if (f.active) { const s = this.fline.style; s.display = 'block'; s.left = f.x0 + 'px'; s.top = (f.y0 - 1) + 'px'; s.width = len + 'px'; s.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'; }
+        if (f.active) { const s = this.fline.style; s.display = 'block'; s.left = f.x0 + 'px'; s.top = (f.y0 - 13) + 'px'; s.width = len + 'px'; s.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'; this._fArrow(len); }
       }
     }
     if (this.drag) {
@@ -471,6 +475,15 @@ export class Input {
       }
     } catch (err) { name = ''; }
     if (name !== this._cur) { this._cur = name; try { this.canvas.style.cursor = cursorCss(name); } catch (err) { /* ignore */ } }
+  }
+
+  // the formation arrow for a drag of `len` px: a shaft widening from 2 to 4.5 px, then a 22 px head 22 px wide
+  _fArrow(len) {
+    const L = Math.round(len); if (L === this._fLen) return; this._fLen = L;
+    if (!this._fPoly) { this._fSvg = this.fline.firstChild; this._fPoly = this._fSvg?.querySelector?.('polygon'); if (!this._fPoly) return; }
+    const hs = Math.max(L - 22, Math.round(L * 0.4)), hw = Math.min(11, 4 + L * 0.12), c = 13;
+    this._fSvg.setAttribute('width', L);
+    this._fPoly.setAttribute('points', `0,${c - 2} ${hs},${c - 4.5} ${hs},${c - hw} ${L},${c} ${hs},${c + hw} ${hs},${c + 4.5} 0,${c + 2}`);
   }
 
   endDrag() { this.drag = null; this.box.style.display = 'none'; this.fdrag = null; this.fline.style.display = 'none'; }

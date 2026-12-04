@@ -4,7 +4,7 @@
 // is constant SVG from src/avatars.js.
 import { avatarById, avatarOf, defaultAvatar, isPhotoAvatar, AVATARS } from '../avatars.js';
 import { TP_RULES } from '../cloud/sync.js';
-import { levelOf, tierById } from '../rank.js';
+import { levelOf, tierById, PLACEMENT_MATCHES } from '../rank.js';
 import { ask } from './ask.js';
 import { tr, loc } from '../i18n.js';
 
@@ -68,6 +68,17 @@ export function rankBadge(tierId, cls = '') {
   if (!t) return null;
   const s = h('span', 'rk-tier rk-' + t.id + (cls ? ' ' + cls : ''), t.label);
   s.title = t.label;
+  return s;
+}
+
+// (owner 2026-12-04: "rank yoksa boş duruyor… ne uygun olur sen düşün") no tier yet: the placement progress as a goal, "Yerleştirme 3/10"
+export function placementBadge(mp, need, cls = '') {
+  need = (need | 0) || PLACEMENT_MATCHES;
+  const cur = Math.max(0, Math.min(need, mp | 0));
+  // ("yerleştirme de anlaşılmıyor") plain words: how many matches are left to get a rank
+  const left = need - cur;
+  const s = h('span', 'rk-tier rk-unplaced' + (cls ? ' ' + cls : ''), left > 0 ? tr('Rank için {0} maç', left) : tr('Rank yakında'));
+  s.title = tr('{0} çok oyunculu maç oynayınca rank ligin (Bronz, Gümüş, Altın, Elmas, Efsane) belirlenir', need);
   return s;
 }
 
@@ -215,7 +226,7 @@ export function menuHud(ui) {
     nums.textContent = tpText(L.tp) + ' · ' + tr('sonraki seviye {0} TP', L.next);
   };
   draw();
-  plate.onclick = () => { safe(() => ui._click()); import('./profile-ui.js').then((m) => m.menuProfile(ui)); };
+  plate.onclick = () => { safe(() => ui._click()); import('./profile-ui.js').then((m) => m.openProfile(ui)); };
   const right = h('div', 'mh-right');
   right.append(statusPill(cloud));
   const pb = h('button', 'mh-chip', tr('Profil')); pb.type = 'button';
@@ -255,7 +266,7 @@ export function accountLine(ui, box) {
   sub.append(tp, statusPill(cloud));
   txt.append(top, sub);
   d.append(txt, h('span', 'acc-card-go', tr('Profil ›')));
-  d.onclick = () => { safe(() => ui._click()); import('./profile-ui.js').then((m) => m.menuProfile(ui)); };
+  d.onclick = () => { safe(() => ui._click()); import('./profile-ui.js').then((m) => m.openProfile(ui)); };
   const off = cloud.onChange(() => { if (!d.isConnected) { off(); return; } tp.textContent = tpText(cloud.tp.tp); });
   if (cloud.status === 'expired') {
     const wrap = h('div', 'acc-expired');

@@ -804,12 +804,27 @@ function frame(now) {
 }
 
 // the loading sign of index.html (#boot-splash) goes when the first menu is up (or an error has to be read)
+// (owner 2026-12-04: "her açtığımda yazı fontları değişiyor, değiştiğini görebiliyorum") the web fonts arrive after the
+// menu is drawn, so the menu showed the fallback fonts first and then swapped. The sign now stays until the faces the
+// menu uses are loaded (at most FONT_WAIT_MS: a slow or blocked font server never holds the game back).
+const FONT_WAIT_MS = 2500;
+const MENU_FACES = ['600 16px Alegreya', '700 16px Alegreya', '600 16px Cinzel', '600 16px Nunito', '700 16px Nunito', '800 16px Nunito'];
+function fontsReady() {
+  const fs = typeof document !== 'undefined' && document.fonts;
+  if (!fs || typeof fs.load !== 'function' || !document.documentElement.classList.contains('theme3')) return Promise.resolve();
+  const all = Promise.all(MENU_FACES.map((f) => fs.load(f).catch(() => null))).then(() => fs.ready).catch(() => null);
+  return Promise.race([all, new Promise((r) => setTimeout(r, FONT_WAIT_MS))]);
+}
+let splashGoing = false;
 function hideSplash() {
   if (typeof window !== 'undefined') window.__aevumBooted = true;
   const el = document.getElementById('boot-splash');
-  if (!el || el.classList.contains('out')) return;
-  el.classList.add('out');   // (a short fade, then gone)
-  setTimeout(() => el.remove(), 300);
+  if (!el || el.classList.contains('out') || splashGoing) return;
+  splashGoing = true;
+  fontsReady().then(() => {
+    el.classList.add('out');   // (a short fade, then gone)
+    setTimeout(() => el.remove(), 300);
+  });
 }
 
 function boot() {
@@ -838,7 +853,7 @@ function boot() {
   try { mountNoticeBanner(app.ui, notice); } catch (err) { console.warn('[notice]', err); }
   if (cloud) {
     // invites from friends (and being shown online to them) while signed in
-    cloud.startInbox(m => { if (m && m.type === 'invite') app.ui.showInvite(m); else if (m && m.type === 'gchat') import('./ui/gchat-ui.js').then(g => g.gchatIn(m.m)).catch(() => {}); else if (m && m.type === 'gchat-mask') import('./ui/gchat-ui.js').then(g => g.gchatMask(m.fb)).catch(() => {}); });
+    cloud.startInbox(m => { if (m && m.type === 'invite') app.ui.showInvite(m); else if (m && m.type === 'gchat') import('./ui/gchat-ui.js').then(g => g.gchatIn(m.m)).catch(() => {}); else if (m && m.type === 'gchat-mask') import('./ui/gchat-ui.js').then(g => g.gchatMask(m.fb)).catch(() => {}); else if (m && m.type === 'dm') import('./ui/dm-ui.js').then(d => d.dmIn(app.ui, m)).catch(() => {}); });
     // sync runs by itself: every 4 minutes too (new matches from other PCs, renames, TP), never by a button
     // (2026-11-23) 'lazy': a pull (3+ reads) at most every 20 minutes per browser; the kicks still send what is queued
     setInterval(() => { if (!document.hidden) cloudSafe(c => c.kick({ pull: 'lazy' })); }, 4 * 60 * 1000);

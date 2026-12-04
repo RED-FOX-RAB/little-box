@@ -1,7 +1,7 @@
 // Data integrity + new building/tech effects. Run from ROOT: node test/data-check.mjs
 import fs from 'node:fs';
 import { UNITS, BUILDINGS, TECHS } from '../src/data.js';
-import { applyIcons } from '../src/icons.js';
+import { applyIcons, IMG_ICONS } from '../src/icons.js';
 import { Game } from '../src/sim/game.js';
 
 let bad = 0; const fail = m => { bad++; console.error('FAIL', m); };
@@ -26,9 +26,22 @@ applyIcons();
 const spriteIds = new Set([...fs.readFileSync(new URL('../assets/icons/icons.svg', import.meta.url), 'utf8').matchAll(/id="gi-([^"]+)"/g)].map(m => m[1]));
 for (const [kind, tbl] of [['unit', UNITS], ['building', BUILDINGS], ['tech', TECHS]]) {
   for (const [k, d] of Object.entries(tbl)) {
+    // units, buildings and techs are pictures (assets/icons/img/<key>.webp); only legacy techs keep a sprite symbol
+    const img = /<img class="gi[^"]*" src="[^"]*icons\/img\/([a-z0-9-]+)\.webp"/.exec(d.icon || '');
+    if (img) {
+      if (!fs.existsSync(new URL(`../assets/icons/img/${img[1]}.webp`, import.meta.url))) fail(`${kind} ${k} picture missing: assets/icons/img/${img[1]}.webp`);
+      continue;
+    }
+    if (!(kind === 'tech' && d.legacy)) fail(`${kind} ${k} has no picture icon (${d.icon})`);
     const m = /href="#gi-([^"]+)"/.exec(d.icon || '');
     if (!m || !spriteIds.has(m[1])) fail(`${kind} ${k} icon missing from icons.svg (${m ? m[1] : d.icon})`);
   }
+}
+// every key drawn as a picture has its file, and no picture file is left unused
+{
+  const dir = new URL('../assets/icons/img/', import.meta.url);
+  for (const key of IMG_ICONS) if (!fs.existsSync(new URL(key + '.webp', dir))) fail(`picture missing: assets/icons/img/${key}.webp`);
+  for (const f of fs.readdirSync(dir)) if (!IMG_ICONS.has(f.replace(/\.webp$/, ''))) fail(`unused picture: assets/icons/img/${f}`);
 }
 
 // every fx key must be a known mod of the right shape

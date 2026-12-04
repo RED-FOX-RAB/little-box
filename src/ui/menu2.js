@@ -136,7 +136,7 @@ export function menu2Main(ui, note) {
   const plate = h('button', 'm2-player');
   plate.type = 'button';
   plate.title = tr('Profil');
-  plate.onclick = click(() => import('./profile-ui.js').then((m) => m.menuProfile(ui)));
+  plate.onclick = click(() => import('./profile-ui.js').then((m) => m.openProfile(ui)));
 
   const avWrap = h('span', 'm2-avwrap');
   avWrap.append(avatarEl(prof ? prof.avatar : null, prof ? prof.uid : '', 'm2-av'));
@@ -196,7 +196,7 @@ export function menu2Main(ui, note) {
     b.onclick = click(fn);
     return b;
   };
-  const tabProf = makeTab(SVG_USER, tr('Profil'), () => import('./profile-ui.js').then((m) => m.menuProfile(ui)));
+  const tabProf = makeTab(SVG_USER, tr('Profil'), () => import('./profile-ui.js').then((m) => m.openProfile(ui)));
   const tabSet = makeTab(SVG_GEAR, tr('Ayarlar'), () => ui._menuSettings());
   const tabOut = makeTab(SVG_LOGOUT, tr('Çıkış'), () => confirmLogout(ui), 'm2-tab-out');
   if (!cloud || !cloud.loggedIn) tabOut.disabled = true;

@@ -1347,6 +1347,8 @@ export class Renderer {
   setQuality(q) {
     this.quality = q === 'low' ? 'low' : 'high';
     const low = this.quality === 'low';
+    // (low quality also drops the HUD's frosted-glass blur: it costs GPU time every frame over the map; theme3.css .gfx-low)
+    if (typeof document !== 'undefined') document.documentElement.classList.toggle('gfx-low', low);
     this.renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !low;
     this.sun.castShadow = !low;

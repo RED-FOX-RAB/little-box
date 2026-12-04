@@ -1,4 +1,5 @@
 // Context-sensitive mouse cursor (view only, never read by src/sim).
+import { assetUrls } from './cdn.js';
 // pickCursor(sel, target, me, isEnemy) -> 'axe' | 'pickaxe' | 'food' | 'hammer' | 'sword' | ''
 //   sel: { villagers: bool, military: bool }  (own selection kinds)
 //   target: the hovered entity (or null), isEnemy(owner) -> bool
@@ -29,11 +30,17 @@ const ICONS = {
   hammer: [`<path d="M9 28 L19 14" ${O} stroke-width="5"/><path d="M9 28 L19 14" stroke="#a8743c" stroke-width="2.5" stroke-linecap="round"/><path d="M13 9 L22 3 L29 12 L20 18 Z" fill="#9aa4ad" ${O} stroke-width="2"/>`, 4, 4],
   sword: [`<path d="M4 4 L20 20" ${O} stroke-width="6"/><path d="M4 4 L20 20" stroke="#e4e9ee" stroke-width="3" stroke-linecap="round"/><path d="M16 24 L24 16" ${O} stroke-width="5"/><path d="M16 24 L24 16" stroke="#e0b040" stroke-width="2.5" stroke-linecap="round"/><path d="M21 21 L28 28" ${O} stroke-width="5"/><path d="M21 21 L28 28" stroke="#8a5a2b" stroke-width="2.5" stroke-linecap="round"/>`, 3, 3],
 };
+// (owner 2026-12-04: "bizim ikonlar tarzında üret") painted 3D pictures in the game's icon style, 32 px (Chrome hides bigger cursor images near its own UI), at
+// assets/cursors/<name>.png (cut from a Nano Banana sheet, mirrored so the working end is top-left); the flat SVGs above
+// stay as the fallback. [hotspot x, y] = the tip of the blade / head
+const PICS = { axe: [2, 7], pickaxe: [8, 3], food: [5, 3], hammer: [8, 3], sword: [3, 2] };
 const cache = {};
 export function cursorCss(name) {
   if (!name || !ICONS[name]) return '';
   if (cache[name]) return cache[name];
   const [body, hx, hy] = ICONS[name];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${body}</svg>`;
-  return (cache[name] = `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${hx} ${hy}, auto`);
+  const p = PICS[name];
+  const pic = p ? assetUrls('cursors/' + name + '.png').map((u) => `url("${u}") ${p[0]} ${p[1]}, `).join('') : '';
+  return (cache[name] = `${pic}url("data:image/svg+xml,${encodeURIComponent(svg)}") ${hx} ${hy}, auto`);
 }
