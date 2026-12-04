@@ -4,6 +4,14 @@
 // "Katkıda bulunanlar" with a link to their GitHub profile.
 export const CHANGELOG = [
   {
+    v: '0.9.22', date: '2026-12-04', title: 'Saldırı ve Seçim Düzeltmeleri',
+    items: [
+      'Bir binaya saldırmaya gönderdiğin askerler o binayı yıkınca artık olduğu yerde durmuyor: görüş alanındaki en yakın düşman binaya ya da birliğe geçiyor. Görüş alanında düşman kalmayınca duruyorlar. Pozisyonu Koru modundaki birlikler yerinden ayrılmaz.',
+      'Hiçbir şey seçili değilken E tuşu haritadaki bütün köylülerini seçer (çalışanlar dahil). Q tuşu da aynı şekilde bütün askerî birlikleri seçiyor.',
+      'Köylüleri çalıya, geyiğe ya da balığa gönderince artık Tarlaya gidiyorum demiyorlar; Yiyecek toplarım diyorlar. Tarlaya gidiyorum sesi yalnızca tarlalarda çıkıyor.',
+    ],
+  },
+  {
     v: '0.9.21', date: '2026-12-03', title: 'Rank Puanı ve Sıralama',
     items: [
       'Rank puanı geldi: rakiplerinin hepsi insan olan çok oyunculu maçlarda kazanınca puan alıyor, kaybedince kaybediyorsun. Herkes 1000 puanla başlar; güçlü bir rakibi yenmek daha çok, zayıf bir rakibi yenmek daha az puan getirir. Takım maçlarında takımların ortalama puanına bakılır. TP eskisi gibi devam ediyor.',
