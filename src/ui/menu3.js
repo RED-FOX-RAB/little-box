@@ -39,6 +39,7 @@ const TIP_KEY = 'aevum.m3TipClosed';
 const tipClosed = () => { try { return sessionStorage.getItem(TIP_KEY) === '1'; } catch { return false; } };
 const closeTip = () => { try { sessionStorage.setItem(TIP_KEY, '1'); } catch { /* ignore */ } };
 let mailDotNow = null, mailListening = false;   // the envelope's unread dot of the menu on screen (menu3Main)
+let rankAskAt = 0;   // the last time the player card asked the server for the rank
 let bannerDrawNow = null, bannerListening = false;   // the same for the player card's banner (one listener per session)
 
 export function menu3Main(ui, note) {
@@ -216,6 +217,12 @@ export function menu3Main(ui, note) {
     const rk = cloud && cloud.loggedIn ? cloud.rank : null;
     if (rk && rk.placed) { const tb = rankBadge(rk.tier, 'm3-ptier'); if (tb) pTop.append(tb); }
     else if (rk) pTop.append(placementBadge(rk.mp, rk.mpNeed, 'm3-ptier'));   // (no tier yet: "Yerleştirme 3/10", a goal instead of a blank)
+    // (owner 2026-12-04: "buradaki rank yazısı nerede") the rank only rides on a fresh ticket; a game opened again reuses the
+    // stored ticket, so ask the server once (at most every 60 s after a failure). myRank() emits, which redraws this card.
+    else if (cloud && cloud.loggedIn && typeof cloud.myRank === 'function' && Date.now() - rankAskAt > 60000) {
+      rankAskAt = Date.now();
+      safe(() => cloud.myRank().catch((e) => console.warn('[rank]', e && e.message)));
+    }
     tpFill.style.width = Math.round(L.frac * 100) + '%';
     // (owner 2026-12-04: "şu alt kısmı toparla, bir karışıklık var") one reading: what you have / what the next level needs
     tpNums.textContent = '';

@@ -15,6 +15,7 @@ export const CHANGELOG = [
       'Başarım kademeleri istatistiklerinden yeniden hesaplandığı için bazı oyuncuların kademesi düşecek (örneğin Efsane olan bir başarım Altın ya da Gümüş olabilir). Sandbox ve öğretici maçları önceden olduğu gibi hiçbir istatistiğe ve başarıma sayılmaz.',
       'Ayarlardaki ses bölümünde Arayüz adlı ses düzeyinin adı Arayüz Sesi oldu; Arayüz Boyutu ile karışmıyor.',
       'Oyunu henüz yeni sürümle açmamış bir oyuncunun profili artık boş görünmüyor: kaç maç oynadığı ve kaç galibiyeti olduğu yazar. Ayrıntılı istatistikleri ve başarımları, oyunu güncel sürümle açtığında görünür.',
+      'Ana menüdeki oyuncu kartında isminin yanındaki rank rozeti (ligin ya da Rank için kaç maç kaldığı) oyunu yeniden açınca kayboluyordu; artık her açılışta görünür.',
     ],
   },
   {
