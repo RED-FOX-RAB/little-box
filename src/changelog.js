@@ -4,6 +4,14 @@
 // "Katkıda bulunanlar" with a link to their GitHub profile.
 export const CHANGELOG = [
   {
+    v: '0.9.24', date: '2026-12-05', title: 'Eski Simgeler Yeni Tarzda',
+    items: [
+      'Birim, bina, teknoloji ve komut kartı simgelerinin hepsi yenilendi: eski sade simgelerin şekilleri geri geldi, ama artık açık renkli, üç boyutlu low-poly resimler olarak. Her simge eskisi gibi tek ve kolay tanınan bir nesne (örneğin Üniversite bir mezuniyet kepi, Kereste Kampı kütüğe saplı bir balta, Ahır bir at nalı).',
+      'Komut kartındaki düğmeler (dur, keşfet, sil, diziliş, duruş, saldırarak yürü, devriye, çağ atla, zil, döndür, taşı) ve pazarın yiyecek, odun ve taş düğmeleri de aynı yeni tarzda.',
+      'Kule ve Duvar simgeleri değişmedi.',
+    ],
+  },
+  {
     v: '0.9.23', date: '2026-12-04', title: 'Büyük Ekranlar ve Zor Başarımlar',
     items: [
       'Arayüz artık ekranın boyutuna göre ölçekleniyor: oyun içi arayüz, menüler, sohbet, profil, mesajlar ve tüm pencereler ana menü gibi ekranına göre büyüyüp küçülür. 24 inç ve daha büyük (1440p, 4K) ekranlarda her şey dev görünmez, ekrana orantılı durur.',
