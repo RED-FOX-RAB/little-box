@@ -54,6 +54,7 @@ export class Floaters {
   update(dt, vec) {
     if (!this.live.length) return;
     const w = window.innerWidth, h = window.innerHeight;
+    const uz = parseFloat(document.documentElement.style.getPropertyValue('--uiz')) || 1;   // (the interface size, UI._applyUiZoom)
     for (let i = this.live.length - 1; i >= 0; i--) {
       const f = this.live[i];
       f.t += dt;
@@ -64,7 +65,7 @@ export class Floaters {
       const a = k < 0.12 ? k / 0.12 : k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
       const s = k < 0.12 ? 0.85 + 0.15 * (k / 0.12) : 1;
       if (!f.shown) { f.shown = true; f.node.style.display = 'flex'; }
-      f.node.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%) scale(${s.toFixed(3)})`;
+      f.node.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%) scale(${(s * uz).toFixed(3)})`;
       f.node.style.opacity = a.toFixed(3);
     }
   }

@@ -14,8 +14,13 @@
    the border's own). Everything else is a plain variable: var(--t3-card), var(--t3-inset-bg), var(--t3-gold-bg) ... */
 
 html.theme3 {
-  /* 1 design px of a 1920x1080 screen (menu v3 is laid out in it); the rest of the UI stays in real px */
-  --p: calc(min(1vh, 0.5625vw) / 10.8);
+  /* 1 design px of a 1920x1080 screen (menu v3 is laid out in it); the rest of the UI stays in real px.
+     (owner 2026-12-04, 24" screen: "her şey aynı oranda büyüyor ve bu da kötü duruyor") up to 1080p the menu follows
+     the window as before; above it, it grows only a third as fast (1440p: x1.11 instead of x1.33, 4K: x1.35 instead of
+     x2), so a big screen shows more room instead of bigger boxes. --ui-k is the player's Menü Boyutu (UI._applyUiScale) */
+  --vs: calc(min(calc(1vh / var(--zv, 1)), calc(0.5625vw / var(--zv, 1))) / 10.8);
+  --ui-k: 1;
+  --p: calc(min(var(--vs), 1px + (var(--vs) - 1px) * .35) * var(--ui-k));
   --frame-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='78' height='78'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23202123'/%3E%3Cstop offset='1' stop-color='%23131415'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M13 1.5H65V4a9 9 0 0 0 9 9H76.5V65H74a9 9 0 0 0-9 9V76.5H13V74a9 9 0 0 0-9-9H1.5V13H4a9 9 0 0 0 9-9Z' fill='url(%23g)' stroke='%237d6130' stroke-width='1.2'/%3E%3Cpath d='M17 5.5H61a13 13 0 0 0 11.5 11.5V61a13 13 0 0 0-11.5 11.5H17a13 13 0 0 0-11.5-11.5V17a13 13 0 0 0 11.5-11.5Z' fill='none' stroke='%23c7a05a' stroke-width='1.2' opacity='.85'/%3E%3C/svg%3E");
   --frame-sm-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23202123'/%3E%3Cstop offset='1' stop-color='%23131415'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M8 1H40V2.5a5.5 5.5 0 0 0 5.5 5.5H47V40H45.5a5.5 5.5 0 0 0-5.5 5.5V47H8V45.5a5.5 5.5 0 0 0-5.5-5.5H1V8H2.5a5.5 5.5 0 0 0 5.5-5.5Z' fill='url(%23g)' stroke='%237d6130'/%3E%3Cpath d='M11 4H37a8 8 0 0 0 7 7V37a8 8 0 0 0-7 7H11a8 8 0 0 0-7-7V11a8 8 0 0 0 7-7Z' fill='none' stroke='%23c7a05a' opacity='.8'/%3E%3C/svg%3E");
   /* the same frame with a see-through fill: HUD panels are frosted glass over the map (owner 2026-12-04: "bu çok iyi olmuş") */
@@ -193,8 +198,8 @@ html.theme3 {
 }
 
 /* ---------- Yeni Oyun ---------- */
-.theme3 .menu-box.setup { width: min(1180px, 96vw); box-sizing: border-box; padding: 18px 30px; background: none; }
-html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
+.theme3 .menu-box.setup { width: min(1180px, calc(96vw / var(--zv, 1))); box-sizing: border-box; padding: 18px 30px; background: none; }
+html:not(.touch).theme3 .menu-box.setup { max-height: calc(94vh / var(--zv, 1)); }
 .theme3 .menu-box.setup > h2 { margin-bottom: 12px; }
 /* the map panel is as tall as the settings column and the picture fills it (container units: the panel sizes the picture) */
 .theme3 .su-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 26px; align-items: stretch; }
@@ -229,7 +234,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 @media (max-width: 900px) { .theme3 .su-grid { grid-template-columns: 1fr; } }
 @media (max-height: 760px) {
   .theme3 .menu-box.setup { padding: 12px 24px; }
-  html:not(.touch).theme3 .menu-box.setup { max-height: 96vh; }
+  html:not(.touch).theme3 .menu-box.setup { max-height: calc(96vh / var(--zv, 1)); }
   .theme3 .menu-box.setup > h2 { font-size: 22px; margin-bottom: 8px; }
   .theme3 .menu-box.setup > h2::after { margin-top: 6px; }
   .theme3 .su-big { min-height: 170px; padding: 10px; gap: 14px; }
@@ -247,8 +252,8 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 }
 
 /* ---------- Kayıtlı Oyunlar ---------- */
-.theme3 .menu-box.t3-saves { width: min(660px, 92vw); padding: 30px 34px 28px; }
-.theme3 .menu-box > .savelist { max-height: min(430px, 52vh); padding: 6px 8px; font-size: 15px; }
+.theme3 .menu-box.t3-saves { width: min(660px, calc(92vw / var(--zv, 1))); padding: 30px 34px 28px; }
+.theme3 .menu-box > .savelist { max-height: min(430px, calc(52vh / var(--zv, 1))); padding: 6px 8px; font-size: 15px; }
 .theme3 .saveitem { align-items: center; gap: 12px; margin: 4px 0; padding: 11px 10px 11px 16px; border-color: rgba(255, 255, 255, .05); background: rgba(255, 255, 255, .025); }
 .theme3 .saveitem > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .theme3 .saveitem small { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -267,7 +272,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 /* ---------- Nasıl Oynanır: the text scrolls in its own box, the two buttons stay under it ---------- */
 .theme3 .menu-box.t3-howto {
   display: grid; grid-template-columns: 1fr 2fr; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0 12px;
-  width: min(900px, 94vw); padding: 28px 32px 26px; overflow: hidden;
+  width: min(900px, calc(94vw / var(--zv, 1))); padding: 28px 32px 26px; overflow: hidden;
 }
 .theme3 .menu-box.t3-howto > h2, .theme3 .menu-box > .howto { grid-column: 1 / -1; }
 .theme3 .menu-box > .howto { overflow: auto; padding: 14px 20px; font-size: 14.5px; line-height: 1.65; color: #d9d2c0; }
@@ -278,14 +283,14 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .menu-box.t3-howto > .mbtn.primary { grid-column: 2; }
 
 /* ---------- Ayarlar ---------- */
-.theme3 .menu-box.t3-settings { width: min(620px, 92vw); padding: 30px 38px 28px; }
+.theme3 .menu-box.t3-settings { width: min(620px, calc(92vw / var(--zv, 1))); padding: 30px 38px 28px; }
 .theme3 .menu-box > .frow { min-height: 46px; margin: 0; padding: 5px 0; box-sizing: border-box; border-bottom: 1px solid rgba(201, 160, 86, .13); }
 .theme3 .menu-box > .frow > label { flex-basis: 170px; font-size: 14.5px; color: var(--ink); }
 .theme3 .menu-box > .frow .val { font-size: 15px; }
 .theme3 .menu-box > .frow .seg button { padding: 8px 4px; font-size: 14px; }
 
 /* ---------- Güncellemeler: the list scrolls, "Geri" stays at the top (the second one below is not needed) ---------- */
-.theme3 .menu-box.updates { display: flex; flex-direction: column; width: min(880px, 96vw); padding: 26px 30px; overflow: hidden; }
+.theme3 .menu-box.updates { display: flex; flex-direction: column; width: min(880px, calc(96vw / var(--zv, 1))); padding: 26px 30px; overflow: hidden; }
 .theme3 .up-top { position: static; flex: none; margin: 0; padding: 0; border: 0; background: none; }
 .theme3 .up-top .up-back { border-color: var(--t3-card-edge); }
 .theme3 .menu-box.updates > .mpnote { flex: none; margin: 10px 0 14px; font-size: 13.5px; }
@@ -304,7 +309,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .up-thanks a { color: var(--gold2); }
 
 /* ---------- İstatistikler (the box also gets the HUD rule ".stats { display: flex; flex-wrap: wrap }") ---------- */
-.theme3 .menu-box.stats { display: flex; flex-flow: column nowrap; gap: 0; width: min(860px, 96vw); padding: 26px 30px 28px; overflow: hidden; }
+.theme3 .menu-box.stats { display: flex; flex-flow: column nowrap; gap: 0; width: min(860px, calc(96vw / var(--zv, 1))); padding: 26px 30px 28px; overflow: hidden; }
 .theme3 .menu-box.stats > h2 { flex: none; margin-bottom: 6px; text-align: center; }
 .theme3 .st-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding-right: 4px; }
 .theme3 .menu-box.stats .prof-h { margin: 14px 0 8px; font-size: 12.5px; }
@@ -322,7 +327,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .st-body .lb-hint { margin: 10px 2px 0; color: var(--muted); }
 
 /* ---------- giriş ---------- */
-.theme3 .menu-box.acc-gate { width: min(540px, 94vw); padding: 34px 36px 32px; }
+.theme3 .menu-box.acc-gate { width: min(540px, calc(94vw / var(--zv, 1))); padding: 34px 36px 32px; }
 .theme3 .gate-card { margin-top: 10px; padding: 22px 24px 18px; border-radius: 14px; }
 .theme3 .gate-text { font-size: 14.5px; color: #d9d2c0; }
 .theme3 .gate-small { color: var(--muted); }
@@ -439,7 +444,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 /* ---------- lobby (also the resume lobby) ---------- */
 /* (these three boxes scroll as a whole: a thicker clear border keeps the scrolled content inside the double line) */
 .theme3 .menu-box.lobby, .theme3 .menu-box.friends, .theme3 .menu-box.profile { border-width: 8px 6px; padding: 19px 25px 17px; }
-.theme3 .menu-box.lobby { width: min(800px, 96vw); }
+.theme3 .menu-box.lobby { width: min(800px, calc(96vw / var(--zv, 1))); }
 .theme3 .lb-hint { font-size: 14px; margin: 8px 0 12px; }
 .theme3 #ui .lb-setbtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--t3-card-edge); background: var(--t3-card); color: var(--gold); transition: border-color .12s, background-color .12s; }
 .theme3 #ui .lb-setbtn:hover { border-color: var(--edge-hi); background: var(--t3-on); color: var(--gold-hi); }
@@ -480,7 +485,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .lb-why { font-size: 13px; color: var(--dim); font-weight: 600; }
 
 /* ---------- friends ---------- */
-.theme3 .menu-box.friends { width: min(700px, 96vw); }
+.theme3 .menu-box.friends { width: min(700px, calc(96vw / var(--zv, 1))); }
 .theme3 .fr-list { gap: 7px; }
 .theme3 .fr-scroll { max-height: 330px; padding-right: 6px; }
 .theme3 .fr-row { padding: 9px 12px; border-radius: 12px; }
@@ -489,8 +494,8 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .prof-empty { font-size: 14px; }
 
 /* ---------- invite cards (top of the screen, any time) ---------- */
-.theme3 .invites { top: 18px; width: min(450px, calc(100vw - 24px)); }
-.theme3 .invites.in-game { top: 14px; right: 14px; left: auto; transform: none; width: min(330px, calc(100vw - 24px)); }
+.theme3 .invites { top: 18px; width: min(450px, calc(calc(100vw / var(--zv, 1)) - 24px)); }
+.theme3 .invites.in-game { top: 14px; right: 14px; left: auto; transform: none; width: min(330px, calc(calc(100vw / var(--zv, 1)) - 24px)); }
 .theme3 .invites.in-game .invite-card { padding: 11px 13px 10px; border-image-width: 14px; }
 .theme3 .invites.in-game .invite-top { gap: 10px; }
 .theme3 .invites.in-game .invite-txt { font-size: 13px; }
@@ -503,7 +508,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .invite-txt small { font-size: 12.5px; color: var(--muted); }
 
 /* ---------- profile ---------- */
-.theme3 .menu-box.profile { width: min(820px, 96vw); }
+.theme3 .menu-box.profile { width: min(820px, calc(96vw / var(--zv, 1))); }
 .theme3 .prof-head { gap: 22px; padding: 18px 20px; border-radius: 14px; }
 .theme3 .prof-avcol { gap: 14px; padding: 6px 4px 0; }
 .theme3 .prof-avcol .mbtn.small { padding: 7px 13px; font-size: 13px; }
@@ -555,8 +560,8 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .gc-modal, .theme3 .news-modal {
   padding: 26px 30px 24px; border-radius: 9px; border-image: var(--frame-img) 26 fill / 24px stretch; box-shadow: var(--t3-shadow);
 }
-.theme3 .gc-modal { width: min(480px, 92vw); }
-.theme3 .news-modal { width: min(640px, 92vw); }
+.theme3 .gc-modal { width: min(480px, calc(92vw / var(--zv, 1))); }
+.theme3 .news-modal { width: min(640px, calc(92vw / var(--zv, 1))); }
 .theme3 .gc-modal h2, .theme3 .news-modal h2 { margin-bottom: 16px; padding-right: 36px; }
 .theme3 .gc-rlist, .theme3 .news-items { font-size: 15px; line-height: 1.5; padding-left: 22px; }
 .theme3 .gc-rlist li, .theme3 .news-items li { margin-bottom: 7px; }
@@ -956,7 +961,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
 .theme3 .techlegend .lg.prog { color: #a9c6e6; }
 
 /* ---------- tribute ---------- */
-.theme3 .overlay > .modal.tribute { width: min(664px, 94vw); }
+.theme3 .overlay > .modal.tribute { width: min(664px, calc(94vw / var(--zv, 1))); }
 .theme3 .tribute .tsub { margin: -4px 0 14px; font-size: 13.5px; }
 .theme3 .tribute .trow { gap: 7px; margin: 12px 0; }
 .theme3 .tribute .tlbl { width: 70px; font-family: var(--caps); font-weight: 600; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
@@ -991,7 +996,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: 94vh; }
   background-image: linear-gradient(180deg, #fff0bf 0%, #f0c765 48%, #b98836 100%);
   filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .7));
 }
-.theme3 .ageup .big::after { content: ""; display: block; height: 1px; margin: 4px auto 0; width: min(520px, 70vw); background: var(--t3-rule); }
+.theme3 .ageup .big::after { content: ""; display: block; height: 1px; margin: 4px auto 0; width: min(520px, calc(70vw / var(--zv, 1))); background: var(--t3-rule); }
 .theme3 .ageup li { font-size: 15.5px; color: var(--ink); }
 .theme3 .aul { font-family: var(--caps); font-weight: 600; font-size: 12px; letter-spacing: .3em; }
 .theme3 .auit { width: 84px; padding: 7px 4px 6px; border: 1px solid var(--t3-card-edge); border-radius: 10px; background: #1b1c1e; }
@@ -1097,7 +1102,7 @@ b.pl-open:hover, b.pl-open:focus-visible { color: var(--gold-hi, #f6d98a); outli
 span.pl-open:focus-visible { outline: 2px solid rgba(242, 197, 82, .6); outline-offset: 2px; border-radius: 50%; }
 
 /* full player profile window (gchat-ui showPlayer + profile-ui renderPublic; owner 2026-12-04) */
-.theme3 .gc-modal.gc-pfull { width: min(860px, 95vw); max-height: 88vh; padding: 26px 28px 24px; }
+.theme3 .gc-modal.gc-pfull { width: min(860px, calc(95vw / var(--zv, 1))); max-height: calc(88vh / var(--zv, 1)); padding: 26px 28px 24px; }
 .theme3 .gc-pfull .gc-ptop { gap: 20px; align-items: center; margin-bottom: 14px; }
 .theme3 .gc-pfull .gc-pav .av { width: 92px; height: 92px; }
 .theme3 .gc-pfull .gc-pnamerow b { font-family: var(--serif); font-size: 30px; color: var(--gold-hi, #f6d98a); }
@@ -1150,7 +1155,7 @@ span.pl-open:focus-visible { outline: 2px solid rgba(242, 197, 82, .6); outline-
    Wide HUD-themed frosted glass modal with circular level ring, at-a-glance row,
    rank / next-goal strip, achievement medal grid, 4-column totals and 2-column recent matches. */
 .theme3 .gc-modal.gc-pfull {
-  width: min(1180px, 96vw); max-height: 90vh; padding: 24px 28px 26px;
+  width: min(1180px, calc(96vw / var(--zv, 1))); max-height: calc(90vh / var(--zv, 1)); padding: 24px 28px 26px;
   border: 1px solid rgba(255, 255, 255, .07); border-image: none; border-radius: 12px;
   background: linear-gradient(180deg, rgba(32, 33, 35, .86), rgba(19, 20, 21, .9));
   -webkit-backdrop-filter: blur(12px) saturate(1.15); backdrop-filter: blur(12px) saturate(1.15);
@@ -1487,6 +1492,6 @@ span.pl-open:focus-visible { outline: 2px solid rgba(242, 197, 82, .6); outline-
 /* (owner 2026-12-04: "çok oyunculu menüsü nasıl çıkıyorsa… merkezini ortala") centred in the space under the bar like the
    multiplayer panel, a little shorter than that space so it reads as a centred window; the rest scrolls inside */
 .theme3 .menu > .gc-ov:has(> .gc-pfull) { position: fixed; inset: calc(114 * var(--p)) 0 0 0; align-items: center; padding: 0 16px; box-sizing: border-box; }
-.theme3 .gc-modal.gc-pfull { max-height: calc((100vh - 114 * var(--p)) * .84); margin: auto; }
+.theme3 .gc-modal.gc-pfull { max-height: calc((calc(100vh / var(--zv, 1)) - 114 * var(--p)) * .84); margin: auto; }
 /* profile window: a long name wraps instead of running out of a narrow window */
 .theme3 .gc-pfull .gc-pnamerow b { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }

@@ -12,8 +12,8 @@
 .dm-modal,
 .theme3 .dm-modal.panel {
   position: relative;
-  width: min(860px, 94vw);
-  height: min(620px, 86vh);
+  width: min(860px, calc(94vw / var(--zv, 1)));
+  height: min(620px, calc(86vh / var(--zv, 1)));
   display: flex; flex-direction: column; gap: 12px;
   padding: 18px 20px;
   box-sizing: border-box;
@@ -527,8 +527,8 @@
 /* ---------- narrow screens: single column ---------- */
 @media (max-width: 640px) {
   .dm-modal {
-    width: 96vw;
-    height: 88vh;
+    width: calc(96vw / var(--zv, 1));
+    height: calc(88vh / var(--zv, 1));
     padding: 14px 12px;
     gap: 10px;
   }

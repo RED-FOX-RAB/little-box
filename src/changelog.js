@@ -4,6 +4,18 @@
 // "Katkıda bulunanlar" with a link to their GitHub profile.
 export const CHANGELOG = [
   {
+    v: '0.9.23', date: '2026-12-04', title: 'Büyük Ekranlar ve Zor Başarımlar',
+    items: [
+      'Arayüz artık ekranın boyutuna göre ölçekleniyor: oyun içi arayüz, menüler, sohbet, profil, mesajlar ve tüm pencereler ana menü gibi ekranına göre büyüyüp küçülür. 24 inç ve daha büyük (1440p, 4K) ekranlarda her şey dev görünmez, ekrana orantılı durur.',
+      'Tarayıcının yakınlaştırması (Ctrl + ve Ctrl -) artık menüleri ve oyun arayüzünü büyütüp küçültmüyor, ana menüde olduğu gibi. Arayüzün boyutunu bunun yerine Ayarlar içindeki yeni Arayüz Boyutu seçeneğiyle değiştirebilirsin: Küçük, Normal ya da Büyük.',
+      'Küçük ekranlarda (1366 x 768 gibi) arayüz okunabilir kalacak kadar küçülür; alt paneldeki düğmeler ve seçili birim paneli birbirinin üstüne binmez.',
+      'Başarımlar zorlaştı. Yeni eşikler (Bronz / Gümüş / Altın / Efsane): Savaş Gazisi 5 / 50 / 200 / 600 maç, Muzaffer 3 / 30 / 120 / 400 galibiyet, Savaşçı 100 / 2.000 / 10.000 / 40.000 düşman, Hazine Ustası 50 bin / 1 milyon / 8 milyon / 30 milyon kaynak, Baş Mimar 50 / 1.000 / 5.000 / 15.000 bina.',
+      'Diğer başarımların yeni eşikleri: Bilgin 20 / 300 / 1.500 / 4.000 teknoloji, Kuşatmacı 20 / 400 / 2.500 / 8.000 yıkılan düşman binası, Kıdemli 2 / 25 / 100 / 300 saat, Meydan Okuyan 3 / 30 / 120 / 400 çok oyunculu maç.',
+      'Çağlar Fatihi artık en yüksek çağı değil, Sanayi Çağına ulaştığın maç sayısını sayıyor: 1 / 10 / 40 / 120 maç. Sanayi Çağında başlatılan maçlar sayılmaz. Bu sayı oyunu bu sürümle ilk açtığında maç geçmişinden hesaplanır.',
+      'Başarım kademeleri istatistiklerinden yeniden hesaplandığı için bazı oyuncuların kademesi düşecek (örneğin Efsane olan bir başarım Altın ya da Gümüş olabilir). Sandbox ve öğretici maçları önceden olduğu gibi hiçbir istatistiğe ve başarıma sayılmaz.',
+    ],
+  },
+  {
     v: '0.9.22', date: '2026-12-04', title: 'Taze Görünüm, Profil ve Mesajlar',
     items: [
       'Taze görünüm: oyunun neredeyse her ekranı yenilendi. Ana menü, profil, sohbet ve oyun içi arayüz yeni, açık buzlu cam tasarımında; tüm ikonlar yenilendi (birimler, binalar, teknolojiler, komut düğmeleri, menü resimleri ve fare imleçleri artık oyunun tarzında boyanmış renkli resimler).',

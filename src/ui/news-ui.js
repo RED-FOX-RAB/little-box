@@ -138,7 +138,9 @@ export function newsBox(ui, opts) {
     const pr = par.getBoundingClientRect(); if (!pr.height) return;   // (a hidden page lays nothing out: try again when shown)
     const box = par.querySelector('.menu-box.main'), plate = par.querySelector('.mh-plate');
     const chat = par.querySelector('.gchat.menu-chat');
-    const bTop = box ? box.offsetTop : 0;   // (offsetTop: not moved by the rise-in transform)
+    // (offsetTop: not moved by the rise-in transform; the box is zoomed (style.css "one interface size") and its offset* are in its own px)
+    const bz = box ? (parseFloat(getComputedStyle(box).zoom) || 1) : 1;
+    const bTop = box ? box.offsetTop * bz : 0;
     let cTop = bTop;
     wrap.classList.remove('left'); wrap.style.left = wrap.style.width = wrap.style.top = '';
     if (getComputedStyle(card).display !== 'none' && box) {
@@ -149,7 +151,7 @@ export function newsBox(ui, opts) {
       if (room < card.offsetHeight + 12) { wrap.classList.remove('left'); wrap.style.left = wrap.style.width = ''; }
       else { cTop = Math.round(pBot + (room - card.offsetHeight) / 2); wrap.style.top = cTop + 'px'; }
     }
-    if (chat && box && getComputedStyle(chat).display !== 'none') { chat.style.top = cTop + 'px'; chat.style.height = Math.max(260, bTop + box.offsetHeight - cTop) + 'px'; }
+    if (chat && box && getComputedStyle(chat).display !== 'none') { chat.style.top = cTop + 'px'; chat.style.height = Math.max(260, bTop + box.offsetHeight * bz - cTop) + 'px'; }
   };
   addEventListener('resize', align); document.addEventListener('visibilitychange', align); requestAnimationFrame(() => { if (typeof ResizeObserver !== 'undefined' && wrap.parentElement) new ResizeObserver(align).observe(wrap.parentElement); requestAnimationFrame(align); }); setTimeout(align, 700); setTimeout(align, 1600); addEventListener('animationend', align, { capture: true });   // (again once the menu's fonts / rise-in settled)
   return wrap;

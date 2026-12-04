@@ -202,7 +202,7 @@ export class Input {
     if (!plan) { if (this.lineLbl) this.lineLbl.style.display = 'none'; return; }
     if (!this.lineLbl) {
       this.lineLbl = document.createElement('div');
-      this.lineLbl.style.cssText = 'position:fixed;z-index:60;pointer-events:none;padding:2px 7px;border-radius:4px;font:600 12px system-ui,sans-serif;background:rgba(10,12,16,.82);white-space:nowrap';
+      this.lineLbl.style.cssText = 'position:fixed;z-index:60;pointer-events:none;padding:calc(2px * var(--uiz, 1)) calc(7px * var(--uiz, 1));border-radius:4px;font:600 calc(12px * var(--uiz, 1)) system-ui,sans-serif;background:rgba(10,12,16,.82);white-space:nowrap';
       document.body.appendChild(this.lineLbl);
     }
     const d = BUILDINGS[this.placing], n = plan.filter(p => p.valid).length, want = plan.length;
@@ -323,7 +323,7 @@ export class Input {
     this.targeting = t;
     if (!this.tgtLbl) {
       this.tgtLbl = document.createElement('div');
-      this.tgtLbl.style.cssText = 'position:fixed;z-index:60;pointer-events:none;padding:2px 7px;border-radius:4px;font:600 12px system-ui,sans-serif;background:rgba(10,12,16,.82);color:#bfe6ff;white-space:nowrap';
+      this.tgtLbl.style.cssText = 'position:fixed;z-index:60;pointer-events:none;padding:calc(2px * var(--uiz, 1)) calc(7px * var(--uiz, 1));border-radius:4px;font:600 calc(12px * var(--uiz, 1)) system-ui,sans-serif;background:rgba(10,12,16,.82);color:#bfe6ff;white-space:nowrap';
       document.body.appendChild(this.tgtLbl);
     }
     this.tgtLbl.textContent = label;

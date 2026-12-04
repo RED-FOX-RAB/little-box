@@ -20,8 +20,9 @@ function statOf(s, key) {
 }
 
 // 10 tracks x 4 tiers = 40 achievements.
-// Thresholds are tuned so a new player unlocks the first Bronz tier within 1-3 matches,
-// while Efsane stays a long-term goal. Every icon key is a painted icon in src/icons.js IMG_ICONS.
+// (owner 2026-12-04: "bu başarımlar bu kadar kolay alınmaması lazım") thresholds were raised from the real totals of
+// the most active players: a new player still gets the first Bronz tiers within a few matches, today's busiest players
+// sit around Gümüş / Altın, and Efsane takes hundreds of hours. Every icon key is a painted icon in src/icons.js IMG_ICONS.
 export const ACHIEVEMENT_TRACKS = [
   {
     id: 'games',
@@ -29,7 +30,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Oynanan maç',
     icon: 'b-barracks',
     unit: 'count',
-    thresholds: [3, 15, 50, 150],
+    thresholds: [5, 50, 200, 600],
     value: (s) => int(s && s.games),
   },
   {
@@ -38,7 +39,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Galibiyet',
     icon: 'u-knight',
     unit: 'count',
-    thresholds: [1, 10, 35, 100],
+    thresholds: [3, 30, 120, 400],
     value: (s) => int(s && s.wins),
   },
   {
@@ -47,7 +48,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Öldürülen düşman',
     icon: 'u-swordsman',
     unit: 'count',
-    thresholds: [25, 250, 1500, 5000],
+    thresholds: [100, 2000, 10000, 40000],
     value: (s) => statOf(s, 'kills'),
   },
   {
@@ -56,7 +57,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Toplanan kaynak',
     icon: 'b-storage',
     unit: 'count',
-    thresholds: [5000, 50000, 250000, 1000000],
+    thresholds: [50000, 1000000, 8000000, 30000000],
     value: (s) => gatheredSum(s),
   },
   {
@@ -65,7 +66,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'İnşa edilen bina',
     icon: 'b-towncenter',
     unit: 'count',
-    thresholds: [15, 100, 400, 1200],
+    thresholds: [50, 1000, 5000, 15000],
     value: (s) => statOf(s, 'buildingsBuilt'),
   },
   {
@@ -74,7 +75,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Araştırılan teknoloji',
     icon: 'b-university',
     unit: 'count',
-    thresholds: [5, 40, 150, 500],
+    thresholds: [20, 300, 1500, 4000],
     value: (s) => statOf(s, 'techs'),
   },
   {
@@ -83,17 +84,18 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Yıkılan düşman binası',
     icon: 'u-catapult',
     unit: 'count',
-    thresholds: [5, 50, 250, 800],
+    thresholds: [20, 400, 2500, 8000],
     value: (s) => statOf(s, 'razed'),
   },
   {
     id: 'maxAge',
     name: 'Çağlar Fatihi',
-    sub: 'Ulaşılan en yüksek çağ',
+    sub: 'Sanayi Çağına ulaşılan maç',
     icon: 'c-ageup',
-    unit: 'age',
-    thresholds: [1, 2, 3, 4],
-    value: (s) => Math.min(4, int(s && s.maxAge)),
+    unit: 'count',
+    thresholds: [1, 10, 40, 120],
+    // a pub written before 0.9.23 has no lastAge: count its best age as one match
+    value: (s) => Math.max(int(s && s.lastAge), int(s && s.maxAge) >= 4 ? 1 : 0),
   },
   {
     id: 'time',
@@ -101,7 +103,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Toplam süre',
     icon: 'b-castle',
     unit: 'time',
-    thresholds: [1800, 18000, 72000, 180000],   // 30 min, 5 h, 20 h, 50 h
+    thresholds: [7200, 90000, 360000, 1080000],   // 2 h, 25 h, 100 h, 300 h
     value: (s) => int(s && s.totalTime),
   },
   {
@@ -110,7 +112,7 @@ export const ACHIEVEMENT_TRACKS = [
     sub: 'Çok oyunculu maç',
     icon: 'b-academy',
     unit: 'count',
-    thresholds: [1, 10, 30, 100],
+    thresholds: [3, 30, 120, 400],
     value: (s, extra) => Math.max(int(s && s.mp), int(extra && extra.mp)),
   },
 ];

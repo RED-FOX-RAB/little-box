@@ -7,6 +7,7 @@ import { tr } from './i18n.js';
 export const PROFILE_KEY = 'aevum.profile';
 export const MPNAME_KEY = 'aevum.mpName';     // legacy multiplayer name; kept in sync with the profile name
 export const HISTORY_CAP = 500;
+export const LAST_AGE = 4;   // Sanayi Çağı (AGES[4]); matches that reached it count toward the Çağlar Fatihi achievement
 export const NAME_MIN = 2, NAME_MAX = 20;
 export const UID_RE = /^[0-9a-f]{32}$/;
 export const RESULTS = ['won', 'lost', 'abandoned'];
@@ -150,6 +151,7 @@ export function buildRecord(game, ctx) {
     gameTime: Math.max(0, Math.round((game.time || 0) * 10) / 10),
     result,
     myAge: Math.max(0, (game.players[me] && game.players[me].age) | 0),
+    startAge: Math.max(0, Math.min(LAST_AGE, cfg.startAge | 0)),
     stats: copyStats(game.players[me] && game.players[me].stats),
     players,
   };
@@ -160,7 +162,7 @@ export const mpRecordId = (match, uid) => 'mp-' + String(match || 'MP').replace(
 // ---------- aggregation ----------
 const byNewest = (a, b) => (b.endedAt || 0) - (a.endedAt || 0);
 export function summarize(records) {
-  const t = { games: 0, wins: 0, losses: 0, abandoned: 0, winRate: 0, totalTime: 0, stats: copyStats(null), maxAge: 0, mapCounts: Object.create(null), topMap: null, sp: 0, mp: 0 };
+  const t = { games: 0, wins: 0, losses: 0, abandoned: 0, winRate: 0, totalTime: 0, stats: copyStats(null), maxAge: 0, lastAge: 0, mapCounts: Object.create(null), topMap: null, sp: 0, mp: 0 };
   for (const r of records || []) {
     t.games++;
     if (r.result === 'won') t.wins++; else if (r.result === 'lost') t.losses++; else t.abandoned++;
@@ -170,6 +172,7 @@ export function summarize(records) {
     for (const k of RES_KEYS) t.stats.gathered[k] += s.gathered[k];
     for (const k of STAT_KEYS) t.stats[k] += s[k];
     t.maxAge = Math.max(t.maxAge, r.myAge | 0);
+    if ((r.myAge | 0) >= LAST_AGE && (r.startAge | 0) < LAST_AGE) t.lastAge++;   // a match started in the last age does not count
     t.mapCounts[r.mapType] = (t.mapCounts[r.mapType] || 0) + 1;
   }
   const decided = t.wins + t.losses;
@@ -245,6 +248,7 @@ export function recordError(r, now) {
   if (!isNum(r.gameTime, 0, 1e8)) return tr('geçersiz süre');
   if (!RESULTS.includes(r.result)) return tr('geçersiz sonuç');
   if (!isInt(r.myAge, 0, 10)) return tr('geçersiz çağ');
+  if (r.startAge != null && !isInt(r.startAge, 0, 10)) return tr('geçersiz çağ');
   if (!validStats(r.stats)) return tr('geçersiz istatistik');
   if (r.uid != null && !isUid(r.uid)) return tr('geçersiz uid');
   if (r.me != null && !isInt(r.me, 0, 7)) return tr('geçersiz oyuncu no');
@@ -263,7 +267,7 @@ export function recordError(r, now) {
 function cleanRecord(r) {
   return {
     v: 1, id: r.id, uid: r.uid || null, me: r.me | 0, endedAt: r.endedAt, mode: r.mode, mapType: r.mapType, mapSize: r.mapSize,
-    difficulty: r.difficulty || null, gameTime: r.gameTime, result: r.result, myAge: r.myAge, stats: copyStats(r.stats),
+    difficulty: r.difficulty || null, gameTime: r.gameTime, result: r.result, myAge: r.myAge, startAge: r.startAge | 0, stats: copyStats(r.stats),
     players: r.players.map(p => ({ name: p.name, uid: p.uid || null, team: p.team, ai: p.ai, difficulty: p.difficulty || null, won: p.won == null ? null : p.won })),
   };
 }
@@ -277,7 +281,7 @@ export function publicSummary(records) {
   const list = (records || []).filter((r) => !recordError(r)).sort(byNewest);
   const t = summarize(list);
   const s = { games: t.games, wins: t.wins, losses: t.losses, abandoned: t.abandoned, totalTime: Math.round(t.totalTime), sp: t.sp, mp: t.mp,
-    maxAge: t.maxAge, topMap: t.topMap, topN: t.topMap ? t.mapCounts[t.topMap] : 0, stats: t.stats };
+    maxAge: t.maxAge, lastAge: t.lastAge, topMap: t.topMap, topN: t.topMap ? t.mapCounts[t.topMap] : 0, stats: t.stats };
   // a match without ids and player uids (other players' identities stay out of a public document)
   const r = list.slice(0, PUB_RECENT).map((x) => ({ endedAt: x.endedAt, mode: x.mode, mapType: x.mapType, mapSize: x.mapSize, difficulty: x.difficulty || null,
     gameTime: Math.round(x.gameTime * 10) / 10, result: x.result, myAge: x.myAge, me: x.me | 0, stats: copyStats(x.stats),
@@ -292,7 +296,7 @@ export function readPublic(str, now) {
   const x = o.s, n = (v) => (isNum(v, 0, 1e9) ? Math.floor(v) : 0);
   const st = copyStats(validStats(x.stats) ? x.stats : null);
   const s = { games: n(x.games), wins: n(x.wins), losses: n(x.losses), abandoned: n(x.abandoned), totalTime: isNum(x.totalTime, 0, 1e10) ? x.totalTime : 0, sp: n(x.sp), mp: n(x.mp),
-    maxAge: isInt(x.maxAge, 0, 10) ? x.maxAge : 0, topMap: MAP_TYPES.includes(x.topMap) ? x.topMap : null, topN: n(x.topN), stats: st };
+    maxAge: isInt(x.maxAge, 0, 10) ? x.maxAge : 0, lastAge: n(x.lastAge), topMap: MAP_TYPES.includes(x.topMap) ? x.topMap : null, topN: n(x.topN), stats: st };
   const r = [];
   for (const y of Array.isArray(o.r) ? o.r.slice(0, PUB_RECENT) : []) {
     if (!y || typeof y !== 'object') continue;

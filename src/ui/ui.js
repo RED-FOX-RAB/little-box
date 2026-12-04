@@ -50,6 +50,7 @@ const CARD_RES = { food: ico('c-food'), wood: ico('c-wood'), stone: ico('c-stone
 const RES_NAME = { food: tr('Yiyecek'), wood: tr('Odun'), stone: tr('Taş'), gold: tr('Altın') };
 const BARTER_RES = ['food', 'wood', 'stone'];   // (gold has the Sat / Al buttons)
 const STATE_TR = { idle: tr('Boşta'), move: tr('Yürüyor'), gather: tr('Topluyor'), return: tr('Taşıyor'), build: tr('İnşa ediyor'), attack: tr('Saldırıyor'), dead: tr('Öldü') };
+const UI_SCALES = [[0.88, 'Küçük'], [1, 'Normal'], [1.12, 'Büyük']];   // Arayüz Boyutu (UI._applyUiScale)
 const CLS_TR = { civil: tr('Sivil'), infantry: tr('Piyade'), ranged: tr('Menzilli'), cavalry: tr('Süvari'), siege: tr('Kuşatma'), ship: tr('Gemi'), train: tr('Tren') };
 const NATURE = {
   tree: { name: tr('Ağaç'), icon: NATURE_ICONS.tree, res: 'wood' }, stone: { name: tr('Taş Ocağı'), icon: NATURE_ICONS.stone, res: 'stone' },
@@ -144,6 +145,10 @@ export class UI {
     this.mode = 'menu';
     this.gameOverShown = false;
     this.settings = this._loadSettings();
+    this.uiZ = 1;
+    addEventListener('resize', () => this._applyUiZoom());   // (Ctrl +/- fires it too; before the HUD's own resize re-layout)
+    // (a touch screen keeps zoom 1: input.js may add html.touch only at the first touch)
+    safe(() => new MutationObserver(() => this._applyUiZoom()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }));
     this.setup = { mapSize: 320, mapType: 'random', climate: 'random', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 0, fog: 'explored', peaceTime: 0, ecoSpeed: 1 };
     this._build();
     this._applySettings();
@@ -419,7 +424,8 @@ export class UI {
     if (y < 6 && r.bottom + 8 + trR.height <= window.innerHeight - 6) y = r.bottom + 8;
     else y = Math.max(6, Math.min(window.innerHeight - trR.height - 6, y));
     x = Math.max(6, Math.min(window.innerWidth - trR.width - 6, x));
-    t.style.left = x + 'px'; t.style.top = y + 'px';
+    const z = this.uiZ || 1;   // (the tooltip is zoomed: style.css "one interface size")
+    t.style.left = (x / z) + 'px'; t.style.top = (y / z) + 'px';
   }
 
   // ------------------------------------------------------------------ menu
@@ -851,6 +857,18 @@ export class UI {
       seg.append(b);
     }
     row.append(seg); parent.append(row);
+    // (owner 2026-12-04: big screens) the size of every screen, menus and the game's interface
+    const zrow = el('div', 'frow', `<label>${tr('Arayüz Boyutu')}</label>`);
+    const zseg = el('div', 'seg');
+    for (const [v, t] of UI_SCALES) {
+      const b = el('button', (this.settings.uiScale || 1) === v ? 'on' : '', tr(t));
+      b.onclick = () => {
+        this._click(); this.settings.uiScale = v; zseg.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on');
+        this._applyUiScale(); this._saveSettings();
+      };
+      zseg.append(b);
+    }
+    zrow.append(zseg); parent.append(zrow);
     // (players 2026-11-22: "make it playable with a touchpad") two-finger scroll pans the camera, a pinch zooms (src/input.js onWheel)
     const trow = el('div', 'frow', `<label>${tr('Touchpad modu')}</label>`);
     const tseg = el('div', 'seg');
@@ -924,7 +942,7 @@ export class UI {
     return b;
   }
   _loadSettings() {
-    const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true, blockInvites: false };
+    const def = { vol: { master: 0.8, sfx: 0.8, ambient: 0.5, music: 0.7, ui: 0.6 }, quality: 'high', touchpad: false, edgePan: true, blockInvites: false, uiScale: 1 };
     try { const o = JSON.parse(localStorage.getItem('aevum.settings')); if (o && o.vol) return { ...def, ...o, vol: { ...def.vol, ...o.vol } }; } catch (e) { /* ignore */ }
     return def;
   }
@@ -932,6 +950,35 @@ export class UI {
   _applySettings() {
     for (const k in this.settings.vol) safe(() => this.app.audio?.setVolume(k, this.settings.vol[k]));
     safe(() => this.app.renderer?.setQuality(this.settings.quality));
+    this._applyUiScale();
+  }
+  // Arayüz Boyutu: scales every screen (theme3.css --p and the zoom below) on top of the automatic size
+  _applyUiScale() {
+    const k = UI_SCALES.some(([v]) => v === this.settings.uiScale) ? this.settings.uiScale : 1;
+    safe(() => { if (k === 1) document.documentElement.style.removeProperty('--ui-k'); else document.documentElement.style.setProperty('--ui-k', String(k)); });
+    this._applyUiZoom();
+  }
+  // (owner 2026-12-04) the px-drawn screens take the size of the main menu (style.css "one interface size"): uiZ = one --p
+  // in CSS px, the same formula as theme3.css (1080p = 1, above it a third of the growth), times Arayüz Boyutu; never below
+  // .8 so the HUD's small text stays readable on small laptops. Touch screens keep their own layout (html.touch zooms).
+  _applyUiZoom() {
+    const k = UI_SCALES.some(([v]) => v === this.settings.uiScale) ? this.settings.uiScale : 1;
+    const vs = Math.min(innerHeight || 1080, (innerWidth || 1920) * 0.5625) / 1080;
+    const p0 = Math.min(vs, 1 + (vs - 1) * 0.35), p = p0 * k;
+    const de = document.documentElement;
+    let touch = de.classList.contains('touch');
+    try { if (!touch && window.matchMedia && matchMedia('(pointer: coarse)').matches) touch = true; } catch (e) { /* */ }   // (input.js adds the class later)
+    const z = touch ? 1 : Math.round(Math.max(0.8, p0) * k * 1000) / 1000;   // (Arayüz Boyutu works above the .8 floor too)
+    const pz = Math.round((p / z) * 1000) / 1000;   // (--p inside a zoomed surface: one --p in that surface's own px)
+    const lw = (innerWidth || 1920) / z;            // (the HUD's own width: its narrow-window steps, style.css --bl-z)
+    const key = z + '|' + pz + '|' + (lw <= 920 ? 2 : lw <= 1140 ? 1 : 0);
+    if (key === this._uiZKey) return;
+    this._uiZKey = key; this.uiZ = z;
+    safe(() => {
+      de.style.setProperty('--uiz', String(z)); de.style.setProperty('--pz', String(pz));
+      de.classList.toggle('ui-w1140', lw <= 1140); de.classList.toggle('ui-w920', lw <= 920);
+    });
+    this._clearSig = null; this._clearDirty = true; this._chatPosDirty = true;
   }
 
   // ------------------------------------------------------------------ game binding
@@ -1404,10 +1451,11 @@ export class UI {
     if (!this.hudTop || !this.topPanel) return;
     const tb = this.topPanel.getBoundingClientRect(), all = this.hudTop.getBoundingClientRect(), vw = window.innerWidth || 0;
     if (!tb.width) return;
-    const q = tb.left < 266 ? Math.ceil(tb.bottom + 8) : 56, t = all.right > vw - 326 ? Math.ceil(all.bottom + 8) : 60;
+    const z = this.uiZ || 1;   // (page px -> the zoomed .hud's own px)
+    const q = tb.left < 266 * z ? Math.ceil(tb.bottom / z + 8) : 56, t = all.right > vw - 326 * z ? Math.ceil(all.bottom / z + 8) : 60;
     // the chat dock (left edge) ends above the bottom-left block, whose height changes with the next age box
     const bl = this.blEl?.getBoundingClientRect(), vh = window.innerHeight || 0;
-    const b = bl && bl.height ? Math.ceil(vh - bl.top + 10) : 262;
+    const b = bl && bl.height ? Math.ceil((vh - bl.top) / z + 10) : 262;
     const sig = q + ',' + t + ',' + b;
     if (sig === this._clearSig) return;
     this._clearSig = sig;
@@ -2447,7 +2495,7 @@ export class UI {
     const isSpec = !!(this.game && this.game.players && this.game.players[this._me()] && this.game.players[this._me()].spectator);
     const title = over ? tr('Maç Bitti') : !net ? tr('Duraklatıldı') : mpPaused ? tr('Oyun Duraklatıldı') : tr('Menü');
     const m = el('div', 'modal panel t3-pause', `<h2>${title}</h2>`);
-    m.style.width = 'min(420px, 92vw)';
+    m.style.width = 'min(420px, calc(92vw / var(--zv, 1)))';
     if (over) m.append(el('div', 'pause-info', esc(tr('Maç sona erdi.'))));
     else if (net) m.append(el('div', 'pause-info', esc(mpPaused ? (net.pausedBy || tr('Bir oyuncu')) + tr(' oyunu herkes için duraklattı.') : isSpec ? tr('İzleme modu: maç sürüyor.') : tr('Çok oyunculu maç sürüyor; duraklatırsan herkes için durur.'))));
     this.pauseInfoEl = el('div', 'pause-info'); m.append(this.pauseInfoEl);
@@ -3320,7 +3368,8 @@ export class UI {
       this._chatPosDirty = false;
       const sb = sh ? this.scoreEl.getBoundingClientRect() : null;
       const qb = qh ? this.questsEl.getBoundingClientRect() : null;
-      const top = Math.round(Math.max(sb && sb.height ? sb.bottom : 48, qb && qb.height ? qb.bottom : 0) + 10);
+      const z = this.uiZ || 1;   // (the dock is inside the zoomed .hud)
+      const top = Math.round(Math.max(sb && sb.height ? sb.bottom / z : 48, qb && qb.height ? qb.bottom / z : 0) + 10);
       if (top !== this._chatTop) { this._chatTop = top; d.style.setProperty('--chat-top', top + 'px'); }
     }
     const now = performance.now(), L = this.chatLog || [];

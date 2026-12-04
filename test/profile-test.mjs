@@ -86,6 +86,8 @@ ok(t.totalTime === 6 * 600 + 300, 'total game time summed');
 ok(t.stats.gathered.food === 700 && t.stats.kills === 14 && t.stats.techs === 28, 'stats summed');
 ok(t.topMap === 'islands' && t.mapCounts.islands === 4 && t.mapCounts.river === 3, 'most played map type');
 ok(t.maxAge === 3 && t.sp === 1 && t.mp === 6, 'max age, sp/mp counts');
+ok(t.lastAge === 0 && P.summarize([mk('a1', 'won', { age: 4 }), Object.assign(mk('a2', 'won', { age: 4 }), { startAge: 4 }), mk('a3', 'lost', { age: 3 })]).lastAge === 1, 'lastAge: matches that reached the last age, not started there');
+ok(P.readPublic(P.publicSummary([mk('a1', 'won', { age: 4, t: 1 })]), 10).s.lastAge === 1, 'lastAge goes through the public summary');
 ok(P.summarize([]).games === 0 && P.summarize([]).winRate === 0 && P.summarize([]).topMap === null, 'empty history');
 const hh = P.headToHead(hist, A);
 const hb = hh.find(x => x.uid === B), hc = hh.find(x => x.uid === C);

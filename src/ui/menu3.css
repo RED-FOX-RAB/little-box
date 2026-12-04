@@ -482,7 +482,7 @@ html.touch .m3-body { grid-template-columns: calc(452 * var(--p)) minmax(0, 1fr)
 .menu.m3-sub > :not(.m3-barroot):not(.panel) > .panel { animation: fadeIn .4s ease; }
 /* (review 2026-12-04) the screens fit in the space under the bar, so only the box scrolls, never the whole menu too */
 .menu.m3-sub > .menu-box, .menu.m3-sub > .mp-wrap, .menu.m3-sub > .mp-wrap > .menu-box,
-html:not(.touch).theme3 .menu.m3-sub > .menu-box.setup { max-height: calc(100vh - 114 * var(--p) - 16px); }
+html:not(.touch).theme3 .menu.m3-sub > .menu-box.setup { max-height: calc(calc(100vh / var(--zv, 1)) - 114 * var(--p) - 16px); }
 
 /* (owner 2026-12-04: "yine sarı olsun ama eskisi gibi") Yeni Oyun keeps the list row's size and icon, in the old flat gold */
 #ui .m3-item.m3-item-new { border-color: transparent; background: linear-gradient(180deg, #f4cf72, #d9a943); -webkit-backdrop-filter: none; backdrop-filter: none; }

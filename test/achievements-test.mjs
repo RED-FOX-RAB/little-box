@@ -34,49 +34,58 @@ console.log('Empty stats -> nothing earned');
 
 console.log('Thresholds & tiers');
 {
-  // early player: 2 matches, 1 win, 30 kills, 6000 gathered, 15 buildings, 5 techs, 5 razed, Bronze age, 30 min, 1 MP
+  // early player after a few matches: exactly every Bronz threshold
   const early = achievements({
-    games: 2, wins: 1, totalTime: 1800, mp: 1, maxAge: 1,
-    stats: { gathered: { food: 2500, wood: 2000, stone: 500, gold: 1000 }, kills: 30, buildingsBuilt: 15, razed: 5, techs: 5 },
+    games: 5, wins: 3, totalTime: 7200, mp: 3, maxAge: 4, lastAge: 1,
+    stats: { gathered: { food: 20000, wood: 15000, stone: 5000, gold: 10000 }, kills: 100, buildingsBuilt: 50, razed: 20, techs: 20 },
   });
   const byId = Object.fromEntries(early.map((a) => [a.id, a]));
-  ok(byId.games.tier === 0 && byId.games.next.need === 3 && Math.abs(byId.games.next.frac - 2 / 3) < 1e-9, 'games 2 -> tier 0, 2/3 toward Bronz');
-  ok(byId.wins.tier === 1 && byId.wins.tierId === 'bronze' && byId.wins.tierName === 'Bronz' && byId.wins.next.need === 10, 'wins 1 -> Bronz, next 10');
-  ok(byId.kills.tier === 1 && byId.kills.value === 30, 'kills 30 -> Bronz');
-  ok(byId.gathered.tier === 1 && byId.gathered.value === 6000, 'gathered sum 6000 -> Bronz');
-  ok(byId.buildings.tier === 1 && byId.buildings.value === 15, 'buildings 15 (exact boundary) -> Bronz');
-  ok(byId.techs.tier === 1 && byId.razed.tier === 1 && byId.maxAge.tier === 1 && byId.time.tier === 1 && byId.mp.tier === 1, 'exact Bronz thresholds unlock tier 1');
-  const tot = achievementTotals(early);
-  ok(tot.earned === 9 && tot.total === 40, 'early player has 9 / 40 earned');
+  ok(early.every((a) => a.tier === 1 && a.tierId === 'bronze' && a.tierName === 'Bronz'), 'exact Bronz thresholds unlock tier 1 on every track');
+  ok(byId.gathered.value === 50000 && byId.gathered.next.need === 1000000, 'gathered sum 50k -> Bronz, next 1M');
+  ok(byId.maxAge.value === 1 && byId.maxAge.unit === 'count' && byId.maxAge.next.need === 10, 'Çağlar Fatihi counts matches that reached the last age');
+  ok(achievementTotals(early).earned === 10, 'early player has 10 / 40 earned');
 
-  // check exact tier boundaries on games: 3 -> Bronz, 14 -> Bronz, 15 -> Gümüş, 50 -> Altın, 150 -> Efsane
+  // one match is no longer a tier: 1 game, 1 win, 30 kills, 6000 gathered
+  const one = achievements({ games: 1, wins: 1, totalTime: 1500, mp: 1, maxAge: 2, stats: { gathered: { food: 6000 }, kills: 30, buildingsBuilt: 15, razed: 5, techs: 5 } });
+  ok(achievementTotals(one).earned === 0, 'a single match earns nothing yet');
+
+  // check exact tier boundaries on games: 5 -> Bronz, 49 -> Bronz, 50 -> Gümüş, 200 -> Altın, 600 -> Efsane
   const gTier = (n) => achievements({ games: n }).find((a) => a.id === 'games');
-  ok(gTier(2).tier === 0, 'games 2 -> tier 0');
-  ok(gTier(3).tier === 1 && gTier(3).tierId === TIER_IDS[0] && gTier(3).tierName === TIER_NAMES[0], 'games 3 -> Bronz');
-  ok(gTier(14).tier === 1, 'games 14 -> still Bronz');
-  ok(gTier(15).tier === 2 && gTier(15).tierId === TIER_IDS[1] && gTier(15).tierName === TIER_NAMES[1], 'games 15 -> Gümüş');
-  ok(gTier(50).tier === 3 && gTier(50).tierId === TIER_IDS[2] && gTier(50).tierName === TIER_NAMES[2], 'games 50 -> Altın');
-  ok(gTier(150).tier === 4 && gTier(150).tierId === TIER_IDS[3] && gTier(150).tierName === TIER_NAMES[3] && gTier(150).next === null, 'games 150 -> Efsane, next = null');
+  ok(gTier(4).tier === 0, 'games 4 -> tier 0');
+  ok(gTier(5).tier === 1 && gTier(5).tierId === TIER_IDS[0] && gTier(5).tierName === TIER_NAMES[0], 'games 5 -> Bronz');
+  ok(gTier(49).tier === 1, 'games 49 -> still Bronz');
+  ok(gTier(50).tier === 2 && gTier(50).tierId === TIER_IDS[1] && gTier(50).tierName === TIER_NAMES[1], 'games 50 -> Gümüş');
+  ok(gTier(200).tier === 3 && gTier(200).tierId === TIER_IDS[2] && gTier(200).tierName === TIER_NAMES[2], 'games 200 -> Altın');
+  ok(gTier(600).tier === 4 && gTier(600).tierId === TIER_IDS[3] && gTier(600).tierName === TIER_NAMES[3] && gTier(600).next === null, 'games 600 -> Efsane, next = null');
+
+  // today's busiest player (owner's screenshot, 2026-12-04) lands around Gümüş / Altın, nothing Efsane
+  const vet = achievements({
+    games: 32, wins: 18, totalTime: 90000, mp: 14, maxAge: 4, lastAge: 12,
+    stats: { gathered: { food: 4000000, wood: 3000000, stone: 1000000, gold: 1690000 }, kills: 19381, buildingsBuilt: 2868, razed: 2615, techs: 1120 },
+  });
+  ok(vet.every((a) => a.tier < 4), 'busiest player has no Efsane');
+  ok(vet.find((a) => a.id === 'kills').tier === 3 && vet.find((a) => a.id === 'buildings').tier === 2, 'kills 19k -> Altın, buildings 2.9k -> Gümüş');
 
   // extra.mp merges with s.mp (takes the higher value)
-  const mpExtra = achievements({ mp: 2 }, { mp: 12 }).find((a) => a.id === 'mp');
-  ok(mpExtra.value === 12 && mpExtra.tier === 2, 'extra.mp overrides lower pub.s.mp');
-  const mpPub = achievements({ mp: 35 }, { mp: 10 }).find((a) => a.id === 'mp');
-  ok(mpPub.value === 35 && mpPub.tier === 3, 'higher pub.s.mp is kept over lower extra.mp');
+  const mpExtra = achievements({ mp: 2 }, { mp: 31 }).find((a) => a.id === 'mp');
+  ok(mpExtra.value === 31 && mpExtra.tier === 2, 'extra.mp overrides lower pub.s.mp');
+  const mpPub = achievements({ mp: 130 }, { mp: 10 }).find((a) => a.id === 'mp');
+  ok(mpPub.value === 130 && mpPub.tier === 3, 'higher pub.s.mp is kept over lower extra.mp');
 
-  // maxAge clamps to 4 even if malformed high value is passed
-  const ageHi = achievements({ maxAge: 9 }).find((a) => a.id === 'maxAge');
-  ok(ageHi.value === 4 && ageHi.tier === 4 && ageHi.next === null, 'maxAge clamped to 4 (Efsane)');
+  // a pub from before lastAge existed: reaching the last age counts as one match, a lower age as none
+  ok(achievements({ maxAge: 4 }).find((a) => a.id === 'maxAge').value === 1, 'old pub with maxAge 4 -> 1 match');
+  ok(achievements({ maxAge: 9 }).find((a) => a.id === 'maxAge').tier === 1, 'malformed high maxAge is only one match (Bronz)');
+  ok(achievements({ maxAge: 3 }).find((a) => a.id === 'maxAge').value === 0, 'maxAge 3 -> 0 matches');
 }
 
 console.log('nextGoal');
 {
   const list = achievements({
-    games: 10, wins: 9, totalTime: 900, mp: 0, maxAge: 1,
+    games: 10, wins: 27, totalTime: 900, mp: 0, maxAge: 1,
     stats: { gathered: { food: 1000, wood: 0, stone: 0, gold: 0 }, kills: 10, buildingsBuilt: 5, razed: 1, techs: 1 },
   });
   const g = nextGoal(list);
-  ok(g && g.id === 'wins' && g.next.tier === 2 && g.next.remain === 1 && Math.abs(g.next.frac - 0.9) < 1e-9, 'nextGoal picks wins at 9/10 (90%)');
+  ok(g && g.id === 'wins' && g.next.tier === 2 && g.next.remain === 3 && Math.abs(g.next.frac - 0.9) < 1e-9, 'nextGoal picks wins at 27/30 (90%)');
 
   // tie-breaking on equal frac: prefer lower next.tier
   const tied = [
@@ -87,8 +96,8 @@ console.log('nextGoal');
 
   // all maxed -> null
   const maxed = achievements({
-    games: 999, wins: 999, totalTime: 999999, mp: 999, maxAge: 4,
-    stats: { gathered: { food: 2000000, wood: 0, stone: 0, gold: 0 }, kills: 99999, buildingsBuilt: 99999, razed: 99999, techs: 99999 },
+    games: 999, wins: 999, totalTime: 2000000, mp: 999, maxAge: 4, lastAge: 999,
+    stats: { gathered: { food: 40000000, wood: 0, stone: 0, gold: 0 }, kills: 99999, buildingsBuilt: 99999, razed: 99999, techs: 99999 },
   });
   ok(achievementTotals(maxed).earned === 40 && nextGoal(maxed) === null, 'all maxed: 40/40 earned and nextGoal returns null');
   ok(nextGoal([]) === null && nextGoal(null) === null, 'nextGoal handles empty / null safely');
