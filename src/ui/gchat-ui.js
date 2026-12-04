@@ -173,10 +173,10 @@ export async function showPlayer(ui, m) {
 
   const me = cloud && cloud.user && cloud.user.uid;
   const isMe = !!(me && m.fb === me);
-  let profDone = false, pubData = null, infoData = null, puMod = null;
+  let profDone = false, pubData = null, infoData = null, puMod = null, cardData = null;
   const drawBody = () => {
     if (!p.isConnected || !profDone) return;
-    const render = (pu) => { if (p.isConnected) pu.renderPublic(body, pubData, { info: infoData, own: isMe }); };
+    const render = (pu) => { if (p.isConnected) pu.renderPublic(body, pubData, { info: infoData, own: isMe, card: cardData }); };
     if (puMod) { render(puMod); return; }
     import('./profile-ui.js').then((pu) => { puMod = pu; render(pu); }).catch((e) => {
       if (p.isConnected) { body.textContent = ''; body.append(h('div', 'prof-empty', errText(e))); }
@@ -188,6 +188,7 @@ export async function showPlayer(ui, m) {
       if (!p.isConnected) return;
       if (c && c.avatar && !m.av) { m.av = c.avatar; drawAv(); }
       if (c && c.name && !m.name) { m.name = c.name; drawHead(); }
+      cardData = c || null;
       const finish = (lp) => { if (!p.isConnected) return; pubData = lp || (c ? c.pub : null); profDone = true; drawBody(); };
       // own page: this browser's full history (fresher than the published copy)
       if (isMe) import('./profile-ui.js').then((pu) => { puMod = pu; return pu.ownPublic(ui.app); }).then(finish, () => finish(null));

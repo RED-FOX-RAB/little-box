@@ -50,7 +50,9 @@ const CARD_RES = { food: ico('c-food'), wood: ico('c-wood'), stone: ico('c-stone
 const RES_NAME = { food: tr('Yiyecek'), wood: tr('Odun'), stone: tr('Taş'), gold: tr('Altın') };
 const BARTER_RES = ['food', 'wood', 'stone'];   // (gold has the Sat / Al buttons)
 const STATE_TR = { idle: tr('Boşta'), move: tr('Yürüyor'), gather: tr('Topluyor'), return: tr('Taşıyor'), build: tr('İnşa ediyor'), attack: tr('Saldırıyor'), dead: tr('Öldü') };
-const UI_SCALES = [[0.88, 'Küçük'], [1, 'Normal'], [1.12, 'Büyük']];   // Arayüz Boyutu (UI._applyUiScale)
+// Arayüz Boyutu (UI._applyUiScale): a slider in % of the automatic size (owner 2026-12-04: the 3 small steps did nothing visible)
+const UI_SCALE_MIN = 0.7, UI_SCALE_MAX = 1.4;
+const uiScaleOf = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, Math.round(v * 20) / 20)) : 1);
 const CLS_TR = { civil: tr('Sivil'), infantry: tr('Piyade'), ranged: tr('Menzilli'), cavalry: tr('Süvari'), siege: tr('Kuşatma'), ship: tr('Gemi'), train: tr('Tren') };
 const NATURE = {
   tree: { name: tr('Ağaç'), icon: NATURE_ICONS.tree, res: 'wood' }, stone: { name: tr('Taş Ocağı'), icon: NATURE_ICONS.stone, res: 'stone' },
@@ -834,7 +836,7 @@ export class UI {
   }
   // opts.noLang: no language row (the lobby modal: switching the language reloads the page and leaves the room)
   _settingsBody(parent, opts = {}) {
-    const vols = [['master', tr('Ana Ses')], ['sfx', tr('Efektler')], ['ambient', tr('Ortam')], ['music', tr('Müzik')], ['ui', tr('Arayüz')]];
+    const vols = [['master', tr('Ana Ses')], ['sfx', tr('Efektler')], ['ambient', tr('Ortam')], ['music', tr('Müzik')], ['ui', tr('Arayüz Sesi')]];
     for (const [cat, label] of vols) {
       const cur = Math.round((this.settings.vol[cat] ?? 0.8) * 100);
       const row = el('div', 'frow', `<label>${label}</label><input type="range" min="0" max="100" value="${cur}"><span class="val">${cur}</span>`);
@@ -858,17 +860,15 @@ export class UI {
     }
     row.append(seg); parent.append(row);
     // (owner 2026-12-04: big screens) the size of every screen, menus and the game's interface
-    const zrow = el('div', 'frow', `<label>${tr('Arayüz Boyutu')}</label>`);
-    const zseg = el('div', 'seg');
-    for (const [v, t] of UI_SCALES) {
-      const b = el('button', (this.settings.uiScale || 1) === v ? 'on' : '', tr(t));
-      b.onclick = () => {
-        this._click(); this.settings.uiScale = v; zseg.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on');
-        this._applyUiScale(); this._saveSettings();
-      };
-      zseg.append(b);
-    }
-    zrow.append(zseg); parent.append(zrow);
+    const zcur = Math.round(uiScaleOf(this.settings.uiScale) * 100);
+    const zrow = el('div', 'frow', `<label>${tr('Arayüz Boyutu')}</label><input type="range" min="${UI_SCALE_MIN * 100}" max="${UI_SCALE_MAX * 100}" step="5" value="${zcur}"><span class="val">%${zcur}</span>`);
+    const zin = zrow.querySelector('input'), zval = zrow.querySelector('.val');
+    // the size applies when the slider is let go (resizing the panel under a dragging mouse would move the slider itself)
+    zin.oninput = () => { zval.textContent = '%' + zin.value; };
+    zin.onchange = () => { this._click(); this.settings.uiScale = uiScaleOf(zin.value / 100); this._applyUiScale(); this._saveSettings(); };
+    zrow.ondblclick = (ev) => { if (ev.target === zval) { zin.value = 100; zin.oninput(); zin.onchange(); } };
+    zval.title = tr('Çift tıkla: %100');
+    parent.append(zrow);
     // (players 2026-11-22: "make it playable with a touchpad") two-finger scroll pans the camera, a pinch zooms (src/input.js onWheel)
     const trow = el('div', 'frow', `<label>${tr('Touchpad modu')}</label>`);
     const tseg = el('div', 'seg');
@@ -954,7 +954,7 @@ export class UI {
   }
   // Arayüz Boyutu: scales every screen (theme3.css --p and the zoom below) on top of the automatic size
   _applyUiScale() {
-    const k = UI_SCALES.some(([v]) => v === this.settings.uiScale) ? this.settings.uiScale : 1;
+    const k = uiScaleOf(this.settings.uiScale);
     safe(() => { if (k === 1) document.documentElement.style.removeProperty('--ui-k'); else document.documentElement.style.setProperty('--ui-k', String(k)); });
     this._applyUiZoom();
   }
@@ -962,7 +962,7 @@ export class UI {
   // in CSS px, the same formula as theme3.css (1080p = 1, above it a third of the growth), times Arayüz Boyutu; never below
   // .8 so the HUD's small text stays readable on small laptops. Touch screens keep their own layout (html.touch zooms).
   _applyUiZoom() {
-    const k = UI_SCALES.some(([v]) => v === this.settings.uiScale) ? this.settings.uiScale : 1;
+    const k = uiScaleOf(this.settings.uiScale);
     const vs = Math.min(innerHeight || 1080, (innerWidth || 1920) * 0.5625) / 1080;
     const p0 = Math.min(vs, 1 + (vs - 1) * 0.35), p = p0 * k;
     const de = document.documentElement;

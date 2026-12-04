@@ -614,7 +614,10 @@ export function renderPublic(body, pub, opts = {}) {
   if (!pub && own) pub = P.readPublic(P.publicSummary([]));
   if (!pub) {
     if (mpCard) { const st = h('div', 'pf-strip'); st.append(mpCard); body.append(st); }
-    body.append(h('div', 'prof-empty', tr('Bu oyuncunun maç geçmişi henüz paylaşılmadı. Oyunu bir sonraki açışında burada görünür.')));
+    // (owner 2026-12-04) a player whose open game is an older version: at least the match and win counts of the card
+    const cd = opts && opts.card;
+    if (cd && (cd.games | 0) > 0) body.append(h('div', 'prof-empty', tr('{0} maç oynadı, {1} galibiyeti var. Ayrıntılı istatistikleri ve başarımları, oyunu güncel sürümle açtığında burada görünür.', cd.games | 0, cd.wins | 0)));
+    else body.append(h('div', 'prof-empty', tr('Bu oyuncunun maç geçmişi henüz paylaşılmadı. Oyunu bir sonraki açışında burada görünür.')));
     return;
   }
   const t = pub.s;
