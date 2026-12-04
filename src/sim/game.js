@@ -2692,7 +2692,7 @@ export class Game {
     // the buildings of the grid cells around it are visited now, in this.buildings order like before, with the same tests:
     // one outside these cells could not pass the distance test, so the chosen target and its tie-breaking are unchanged.)
     const bs = this.buildings, cand = this._bCand(src.x, src.z, r + 2);
-    for (let k = 0; k < cand.length; k++) { const b = bs[cand[k]]; if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
+    for (let k = 0; k < cand.length; k++) { const b = bs[cand[k]]; if (!this.isEnemy(src.owner, b.owner) || b.dead) continue; const bh = b.size / 2; if (Math.abs(b.x - src.x) > r + bh + 1 || Math.abs(b.z - src.z) > r + bh + 1) continue; const d = this._edge(src, b); if (nk && this.time < (b[nk] || 0) && !(wr && d <= wr)) continue; if (d < be && (!wr || d <= wr || !this._walled(src.x, src.z, b.x, b.z, b))) { be = d; best = b; } }
     return best;
   }
   // indices into this.buildings (ascending, each once) of every building whose footprint may reach the square of
@@ -2991,9 +2991,18 @@ export class Game {
   }
   _uAttack(u, o, dt) {
     const t = this.entities.get(o.targetId), d = UNITS[u.type];
-    if (!t || t.dead || t.aboard || t.garrisoned || !this._foe(u.owner, t) || (t.kind === 'resource' && !t.live) || (this.isPeace() && t.owner >= 0 && this.isEnemy(u.owner, t.owner))) return this._autoEnd(u, o);
+    if (!t || t.dead || t.aboard || t.garrisoned || !this._foe(u.owner, t) || (t.kind === 'resource' && !t.live) || (this.isPeace() && t.owner >= 0 && this.isEnemy(u.owner, t.owner))) {
+      // an ordered attack (and its follow-up chain) continues to the nearest visible enemy unit/building within the
+      // soldier's sight (unitLos), stopping when nothing is in sight; hold-stance units and villagers keep their old behaviour
+      if ((!o.auto || o.chain) && !u.queue.length && d.cls !== 'civil' && d.atk > 0 && u.stance !== 'hold' && !this.isPeace()) {
+        const sight = unitLos(u.type, this.players[u.owner]);
+        const next = this._acquire(u, sight, false, u.type === 'ram');
+        if (next) { u.order = { type: 'attack', targetId: next.id, auto: true, chain: 1, ox: u.x, oz: u.z, lr: sight }; u.targetId = next.id; u.path = null; u.pk = null; u.rpT = 0; return; }
+      }
+      return this._autoEnd(u, o);
+    }
     const m = this.players[u.owner].mods;
-    const leash = o.mv ? MOVE_LEASH : o.auto && u.stance === 'defensive' ? DEF_LEASH : (o.lr || this._uLos(u)) + 5;
+    const leash = o.mv ? MOVE_LEASH : o.auto && u.stance === 'defensive' && !o.chain ? DEF_LEASH : (o.lr || this._uLos(u)) + 5;
     if (o.auto && dhypot(u.x - o.ox, u.z - o.oz) > leash) return this._autoEnd(u, o);
     const range = d.range > 0 ? this._wRange(u) : 1.0;
     if (o.auto && u.stance === 'hold' && this._edge(u, t) > range + 0.05) return this._autoEnd(u, o);   // (holds its ground)
@@ -3020,7 +3029,7 @@ export class Game {
   }
   // an auto fight is over: a defensive or holding unit walks back to where it stood (if it moved and nothing is queued)
   _autoEnd(u, o) {
-    if (o && o.auto && (u.stance === 'defensive' || u.stance === 'hold') && !u.queue.length && o.ox != null && dhypot(u.x - o.ox, u.z - o.oz) > 0.8) {
+    if (o && o.auto && !o.chain && (u.stance === 'defensive' || u.stance === 'hold') && !u.queue.length && o.ox != null && dhypot(u.x - o.ox, u.z - o.oz) > 0.8) {
       u.order = { type: 'move', x: o.ox, z: o.oz, ret: 1 }; u.targetId = null; u.path = null; u.pk = null; u.rpT = 0; return;
     }
     this._next(u);
