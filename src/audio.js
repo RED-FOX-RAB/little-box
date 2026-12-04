@@ -485,6 +485,9 @@ export class AudioManager {
       const grp = vid.slice(0, 2), isV = grp === 'vm' || grp === 'vf';
       let k = kind || 'move';
       if (k.startsWith('gather:')) k = isV ? k.slice(7) : 'move';
+      // berries, deer and fish: only "Yiyecek toplarım" (line 1); "Tarlaya gidiyorum" (line 2) is for farms (feedback f3853d30)
+      let only = 0;
+      if (k === 'wildfood') { k = 'food'; only = 1; }
       if (k === 'build' && !isV) k = 'move';
       if (k === 'attack' && isV) k = 'move';
       const now = ctx.currentTime, sel = k === 'select';
@@ -497,8 +500,8 @@ export class AudioManager {
       const h = v.hist[set] || (v.hist[set] = []);
       for (let i = 1; i <= n; i++) this._want('vo/' + set + i);   // (a set that is not loaded yet: for the next order)
       let pool = [];
-      for (let i = 1; i <= n; i++) if (!h.includes(i) && this.buffers.has('vo/' + set + i)) pool.push(i);
-      if (!pool.length) { h.length = 0; for (let i = 1; i <= n; i++) if (this.buffers.has('vo/' + set + i)) pool.push(i); }
+      for (let i = 1; i <= n; i++) if ((!only || i === only) && !h.includes(i) && this.buffers.has('vo/' + set + i)) pool.push(i);
+      if (!pool.length) { if (!only) h.length = 0; for (let i = 1; i <= n; i++) if ((!only || i === only) && this.buffers.has('vo/' + set + i)) pool.push(i); }
       if (!pool.length) return;
       const pick = pool[(Math.random() * pool.length) | 0];
       h.push(pick); if (h.length >= n) h.splice(0, h.length - 1);

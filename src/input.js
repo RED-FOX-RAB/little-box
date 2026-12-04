@@ -607,7 +607,7 @@ export class Input {
           game.cmdGather(villagers, target.id, queue);
           const rest = units.filter(id => !villagers.includes(id));
           if (rest.length) game.cmdMove(rest, target.x, target.z, queue);
-          r.addMarker(target.x, target.z, C_GATHER); this.flash(target.id, C_GATHER); this.sfx('command', 'gather:' + ({ tree: 'wood', stone: 'stone', gold: 'gold', berries: 'food', deer: 'food', fish: 'food' })[target.type]);
+          r.addMarker(target.x, target.z, C_GATHER); this.flash(target.id, C_GATHER); this.sfx('command', 'gather:' + ({ tree: 'wood', stone: 'stone', gold: 'gold', berries: 'wildfood', deer: 'wildfood', fish: 'wildfood' })[target.type]);
           return;
         }
       } else if (target.kind === 'building' && target.owner === this.me() && villagers.length) {
@@ -644,7 +644,7 @@ export class Input {
             // (the rest of a mixed selection walks to the camp, as with a right click on a resource)
             const rest = units.filter(id => !villagers.includes(id));
             if (rest.length) game.cmdMove(rest, target.x, target.z, queue);
-            r.addMarker(target.x, target.z, C_GATHER, rad); r.addMarker(best.x, best.z, C_GATHER); this.flash(best.id, C_GATHER); this.sfx('command', 'gather:' + ({ tree: 'wood', stone: 'stone', gold: 'gold', berries: 'food', deer: 'food', fish: 'food' })[best.type]); return;
+            r.addMarker(target.x, target.z, C_GATHER, rad); r.addMarker(best.x, best.z, C_GATHER); this.flash(best.id, C_GATHER); this.sfx('command', 'gather:' + ({ tree: 'wood', stone: 'stone', gold: 'gold', berries: 'wildfood', deer: 'wildfood', fish: 'wildfood' })[best.type]); return;
           }
         }
       }
@@ -816,6 +816,7 @@ export class Input {
         try { handled = !!(app.ui.hotkey && app.ui.hotkey(k.toLowerCase())); } catch (err) { console.warn(err); }
         if (handled) return;
         if (code === 'KeyQ' && !app.selection.length && !this.placing && !this.targeting) { this.selectAllMilitary(); return; }
+        if (code === 'KeyE' && !app.selection.length && !this.placing && !this.targeting) { this.selectAllVillagers(); return; }
         if (code === 'KeyH' && !this.placing && !this.targeting) { this.goHome(); return; }
         if (code === 'KeyL' && !this.placing && !this.targeting) { this.boardNearestTransport(); return; }
       }
@@ -897,6 +898,15 @@ export class Input {
     }).map(u => u.id);
     if (!ids.length) {
       this.game.events.emit('notify', { text: tr('Askerî birlik yok.'), type: 'info' });
+      return;
+    }
+    this.app.select(ids);
+  }
+  // E (with nothing selected): every own villager on the map, busy or idle (2026-12-04 feedback f6ba4e6b)
+  selectAllVillagers() {
+    const ids = this.game.unitsOf(this.me()).filter(u => u.type === 'villager' && !u.dead && !u.aboard && !u.garrisoned && !u.sheltered).map(u => u.id);
+    if (!ids.length) {
+      this.game.events.emit('notify', { text: tr('Köylü yok.'), type: 'info' });
       return;
     }
     this.app.select(ids);

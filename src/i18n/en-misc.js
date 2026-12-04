@@ -91,6 +91,7 @@ export default {
   '🚩 Yeni balıkçı tekneleri doğrudan burada avlanacak': '🚩 New fishing boats will fish here directly',
   'Boşta köylü yok.': 'No idle villagers.',
   'Askerî birlik yok.': 'No military units.',
+  'Köylü yok.': 'No villagers.',
   'Bırak': 'Drop',
 
   // main.js
