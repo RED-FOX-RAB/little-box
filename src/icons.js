@@ -66,6 +66,24 @@ for (const [k, t] of Object.entries(TECHS)) if (!t.legacy) IMG_ICONS.add('t-' + 
 // (the URL is taken when the markup is made: the CDN while it works, the host after a few CDN failures)
 const imgSrc = key => assetUrls('icons/img/' + key + '.webp')[0];
 
+// (owner 2026-12-05: "oyundayken bu ikonların yüklendiğini görüyorum yavaş yavaş geliyorlar") a picture icon was only
+// fetched the first time a panel showed it, so command cards filled in one by one. Once the menu is up, every picture
+// icon (~170 files, ~1 MB) is fetched and decoded in the background, a few at a time; the Image objects are kept so the
+// decoded pictures stay in memory. Same URL as ico() makes, so the panels then take them from the cache.
+const preloaded = [];
+export function preloadIcons() {
+  if (typeof Image === 'undefined' || preloaded.length) return;
+  const keys = [...IMG_ICONS]; let i = 0;
+  const next = () => {
+    for (let n = 0; n < 8 && i < keys.length; n++, i++) {
+      const im = new Image(); im.decoding = 'async'; im.src = imgSrc(keys[i]); preloaded.push(im);
+      if (im.decode) im.decode().catch(() => {});
+    }
+    if (i < keys.length) setTimeout(next, 40);
+  };
+  next();
+}
+
 // the markup of icon `key` (it is safe to put into innerHTML; toast() keeps exactly this markup)
 export function ico(key, cls = '') {
   const img = IMG_ICONS.has(key);   // (checked before the alias: an alias always means the sprite symbol)

@@ -8,7 +8,10 @@ export const CHANGELOG = [
     items: [
       'Birim, bina, teknoloji ve komut kartı simgelerinin hepsi yenilendi: eski sade simgelerin şekilleri geri geldi, ama artık açık renkli, üç boyutlu low-poly resimler olarak. Her simge eskisi gibi tek ve kolay tanınan bir nesne (örneğin Üniversite bir mezuniyet kepi, Kereste Kampı kütüğe saplı bir balta, Ahır bir at nalı).',
       'Komut kartındaki düğmeler (dur, keşfet, sil, diziliş, duruş, saldırarak yürü, devriye, çağ atla, zil, döndür, taşı) ve pazarın yiyecek, odun ve taş düğmeleri de aynı yeni tarzda.',
-      'Kule ve Duvar simgeleri değişmedi.',
+      'Kule simgesi açık krem taştan, mazgallı ve kırmızı çatılı yeni bir kule oldu; eski koyu gri kule kalktı.',
+      'Sur simgesi de yeni tarzda: açık gri ve bej taş bloklardan bir duvar parçası.',
+      'Köylünün Ekonomi sekmesi düğmesindeki tahta tokmak ve balta açık ceviz rengine geçti.',
+      'Simgeler artık maç sırasında tek tek geç belirmiyor: ana menü açılınca hepsi arka planda önceden yükleniyor. Simge dosyaları da yaklaşık dörtte bir küçüldü (boyut ve netlik aynı).',
     ],
   },
   {

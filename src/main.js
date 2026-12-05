@@ -17,7 +17,7 @@ import { GoogleSignIn } from './cloud/google.js';
 import { createNotice, markInterrupted, clearInterrupted } from './net/notice.js';
 import { mountNoticeBanner, hostNameOf } from './ui/notice-ui.js';
 import { tr, loc } from './i18n.js';
-import { spriteReady } from './icons.js';
+import { spriteReady, preloadIcons } from './icons.js';
 
 const MENU_DRAFT = !!menuDraftReady;   // a main menu draft (?menu2 / ?menu3) is on
 const STEP = 1 / 30;
@@ -847,6 +847,7 @@ function boot() {
 
   startDemo();
   app.ui.showMenu();
+  setTimeout(preloadIcons, 1200);   // every picture icon into the cache before the first match (icons.js)
   // ?gizlilik (or ?privacy) opens the privacy policy right away: the address to give as the policy link
   if (/[?&](gizlilik|privacy)(=|&|$)/.test(location.search)) import('./ui/privacy-ui.js').then((m) => { let n = 0; const go = () => { if (document.querySelector('.m3-root, .acc-gate, .menu-box.main') || ++n > 40) setTimeout(() => m.openPrivacy(app.ui), 600); else setTimeout(go, 250); }; go(); }).catch((e) => console.warn('[privacy]', e));
   startBeat();
