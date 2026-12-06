@@ -6,7 +6,10 @@ import { EntityView } from './entities.js';
 import { Floaters } from './floaters.js';
 import { OrderLines } from './orderlines.js';
 import { PLAYER_COLORS, BUILDINGS } from '../data.js';
-import { loadTrees, treeVersion, treeGeo, glbWarm } from './glb-models.js';
+import { glbWarm } from './glb-models.js';
+import { makeTreeGeometry, makeBushGeometry } from './vegetation.js';
+import { landscapeClimate, makeGrassGeometry } from './landscape.js';
+import { WATER_VERT, WATER_FRAG } from './water.js';
 
 const HORIZON = 0xc4dcee;
 const ZENITH = 0x3a7bd0;
@@ -139,53 +142,6 @@ void main(){
   float s = max(dot(d, uSunDir), 0.0);
   col += vec3(1.0, 0.85, 0.6) * (pow(s, 350.0) * 2.0 + pow(s, 12.0) * 0.18);
   gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-
-const WATER_VERT = `
-varying vec3 vWorld;
-void main(){
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorld = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}`;
-const WATER_FRAG = `
-uniform float uTime; uniform float uMapSize; uniform float uFogDensity;
-uniform sampler2D uFow; uniform sampler2D uDepth;
-uniform vec3 uSunDir; uniform vec3 uFogColor; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky;
-varying vec3 vWorld;
-void main(){
-  vec2 p = vWorld.xz;
-  float t = uTime;
-  vec2 g = vec2(0.0);
-  g += vec2(1.0, 0.6) * cos(dot(p, vec2(1.0, 0.6)) * 0.9 + t * 1.1) * 0.10;
-  g += vec2(-0.7, 1.0) * cos(dot(p, vec2(-0.7, 1.0)) * 1.7 + t * 1.6) * 0.07;
-  g += vec2(0.3, -1.0) * cos(dot(p, vec2(0.3, -1.0)) * 3.1 + t * 2.3) * 0.045;
-  g += vec2(1.0, 1.0) * cos(dot(p, vec2(1.0, 1.0)) * 5.3 - t * 2.9) * 0.03;
-  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
-  vec3 v = normalize(cameraPosition - vWorld);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  vec2 uv = p / uMapSize;
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-  float depth = mix(1.0, texture2D(uDepth, (p + 0.5) / (uMapSize + 1.0)).r, inside);
-  vec3 col = mix(uShallow, uDeep, smoothstep(0.0, 0.75, depth));
-  col = mix(col, uSky, clamp(fres * 0.65, 0.0, 1.0));
-  vec3 hv = normalize(uSunDir + v);
-  col += vec3(1.0, 0.95, 0.8) * pow(max(dot(n, hv), 0.0), 140.0) * 1.3;
-  float foam = smoothstep(0.17, 0.0, depth) * (0.55 + 0.45 * sin(depth * 55.0 - t * 2.2 + p.x * 0.9 + p.y * 0.7));
-  foam = clamp(foam, 0.0, 1.0);
-  col = mix(col, vec3(1.0), foam * 0.75);
-  float alpha = mix(0.5, 0.93, smoothstep(0.0, 0.55, depth));
-  alpha = clamp(max(alpha, foam * 0.85) + fres * 0.2, 0.0, 1.0);
-  float fw = texture2D(uFow, clamp(uv, 0.0, 1.0)).r;
-  vec2 fo = max(-uv, uv - 1.0);   // outside the map: daylight within a few tiles, like the border hills
-  fw = mix(fw, 1.0, smoothstep(0.5, 7.0, max(max(fo.x, fo.y), 0.0) * uMapSize));
-  col *= mix(0.05, 1.0, fw);
-  float d = distance(cameraPosition, vWorld);
-  float ff = 1.0 - exp(-uFogDensity * uFogDensity * d * d);
-  col = mix(col, uFogColor, ff);
-  gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -378,7 +334,7 @@ export class Renderer {
     if (!game) return;
     const map = game.map, N = (this.N = map.size);
     this._heights = map.heights;
-    this.climateKey = climateOf(game.cfg); this.climate = CLIMATES[this.climateKey];
+    this.climateKey = climateOf(game.cfg); this.climate = landscapeClimate(CLIMATES[this.climateKey],game.cfg.mapType,this.climateKey);
     this.hemi.groundColor.setHex(this.climate.snowy ? 0xb4c2c8 : this.climateKey === 'arid' ? 0x9a8458 : 0x7a6845);   // (light bounced off the ground)
     this.shared.uMapSize.value = N;
     this.world = new THREE.Group();
@@ -417,15 +373,6 @@ export class Renderer {
     if (this.entityView) { try { this.entityView.dispose(); } catch (e) { console.warn(e); } this.entityView = null; }
     if (this.world) {
       const keepGeo = new Set(), keepMap = new Set();
-      if (this._emptyGeo) keepGeo.add(this._emptyGeo);
-      for (const k of [0, 1]) {
-        const gg = treeGeo(k);
-        if (!gg) continue;
-        if (gg.whole) keepGeo.add(gg.whole);
-        if (gg.trunk) keepGeo.add(gg.trunk);
-        if (gg.leaf) keepGeo.add(gg.leaf);
-        if (gg.map) keepMap.add(gg.map);
-      }
       this.world.traverse((o) => {
         if (o.geometry && !keepGeo.has(o.geometry)) o.geometry.dispose();
         if (o.material) {
@@ -436,7 +383,6 @@ export class Renderer {
       this.scene.remove(this.world);
       this.world = null;
     }
-    this._treeTexMat = null;
     for (const m of this._markers) { this.scene.remove(m.mesh); m.mesh.material.dispose(); }
     this._markers = [];
     for (const f of this._flashes) { this.scene.remove(f.mesh); f.mesh.material.dispose(); }
@@ -565,8 +511,8 @@ export class Renderer {
 
     const C = (h) => new THREE.Color(h);
     const K = this.climate || CLIMATES.temperate;
-    const pal = [C(K.grass), C(K.snowy ? 0x8a8278 : 0x66492a), C(K.sand), C(0xbfb27e), C(0x5f6f62), C(0x8d8780), C(K.forest)];
-    const grass2 = C(K.grass2), grass3 = C(K.grass3), rock = C(0x8a847c), snow = C(0xf5f8fc), dry = C(K.dry);
+    const pal = [C(K.grass), C(K.snowy ? 0x8a8278 : 0x817656), C(K.sand), C(0xb6b496), C(0x536f69), C(K.rock||0x8d8780), C(K.forest)];
+    const grass2 = C(K.grass2), grass3 = C(K.grass3), rock = C(K.rock||0x8a847c), snow = C(0xf5f8fc), dry = C(K.dry);
     const tmp = new THREE.Color();
     for (let vz = 0; vz < W; vz++) for (let vx = 0; vx < W; vx++) {
       const i = vz * W + vx;
@@ -739,8 +685,8 @@ export class Renderer {
       spots.push(jx, y, jz);
     }
     const n = spots.length / 3; if (!n) return;
-    // (cheap pines: two 6-sided tiers on a short dark base, ~26 triangles, no shadows)
-    const pineGeo = this._foliageGeo([new THREE.CylinderGeometry(0.06, 0.1, 0.5, 4).translate(0, 0.25, 0), new THREE.ConeGeometry(0.62, 1.2, 6, 1, true).translate(0, 1.05, 0), new THREE.ConeGeometry(0.44, 1.0, 6, 1, true).translate(0, 1.8, 0)]);
+    // Distant firs retain the same stepped silhouette with cheap open skirts.
+    const pineGeo = this._foliageGeo([new THREE.CylinderGeometry(.05,.1,.6,5).translate(0,.3,0), ...[0,1,2,3].map(i=>new THREE.ConeGeometry(.66-i*.13,.90-i*.10,6,1,true).rotateY(i*.41).translate(0,.55+i*.45+(.90-i*.10)/2,0))]);
     const leaf = new THREE.InstancedMesh(pineGeo, this.patchMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { outside: true }), n);
     const pc = (this.climate || CLIMATES.temperate).pine.map((c) => new THREE.Color(c));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -923,18 +869,10 @@ export class Renderer {
     this._falling = [];
     const list = [];
     for (const e of this.game.entities.values()) if (e.kind === 'resource' && e.type === 'tree') list.push(e);
-    const trunkMat = this.patchMaterial(new THREE.MeshLambertMaterial({ color: 0x7a5533 }), { sway: 0.012, hide: true });
+    const trunkMat = this.patchMaterial(new THREE.MeshLambertMaterial({ vertexColors:true, flatShading:true }), { sway: 0.012, hide: true });
     const leafMat = this.patchMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { sway: 0.03, hide: true });
-    const bTrunk = new THREE.CylinderGeometry(0.08, 0.14, 1.0, 6).translate(0, 0.5, 0);
-    const bLeaf = this._foliageGeo([
-      new THREE.IcosahedronGeometry(0.62, 1).scale(1, 0.85, 1).translate(0, 1.3, 0),
-      new THREE.IcosahedronGeometry(0.44, 0).translate(0.14, 1.85, 0.06),
-    ]);
-    const pTrunk = new THREE.CylinderGeometry(0.07, 0.12, 0.8, 6).translate(0, 0.4, 0);
-    const pLeaf = this._foliageGeo([
-      new THREE.ConeGeometry(0.58, 1.15, 7).translate(0, 1.15, 0),
-      new THREE.ConeGeometry(0.4, 1.0, 7).translate(0, 1.95, 0),
-    ]);
+    const broad=makeTreeGeometry(0),pine=makeTreeGeometry(1);
+    const bTrunk=broad.trunk,bLeaf=broad.leaf,pTrunk=pine.trunk,pLeaf=pine.leaf;
     // Trees are drawn in chunks of TREE_CHUNK x TREE_CHUNK tiles, each its own instanced mesh with a bounding
     // sphere: the camera and the sun's shadow camera skip every chunk they do not see (one mesh for the whole map
     // drew all forests twice a frame, the biggest GPU cost on large maps).
@@ -960,7 +898,6 @@ export class Renderer {
       if (!tm) {
         const n = (caps.get(key) || 0) + 24, cx = (Math.floor(x / TREE_CHUNK) + 0.5) * TREE_CHUNK, cz = (Math.floor(z / TREE_CHUNK) + 0.5) * TREE_CHUNK;
         tm = { trunk: mk(geos[kind][0], trunkMat, n, cx, cz), leaf: mk(geos[kind][1], leafMat, n, cx, cz), n: 0, cap: n, kind };
-        this._treeLook(tm);   // (a generated tree if its file has loaded already)
         this.treeMeshes.set(key, tm);
       }
       return tm;
@@ -973,34 +910,6 @@ export class Renderer {
       if (tm.leaf.instanceColor) tm.leaf.instanceColor.needsUpdate = true;
     }
     this._treeScan = 0;
-    this._treeV = treeVersion();
-    try { loadTrees(); } catch (err) { /* procedural trees */ }
-  }
-
-  // a tree chunk in the generated tree look (glb-models.js): a textured tree is drawn whole by the crown mesh with
-  // its own material (the climate colour only tints it lightly), the trunk mesh then draws nothing
-  _treeLook(tm) {
-    const gg = treeGeo(tm.kind);
-    if (!gg || tm.look === gg) return;
-    tm.look = gg;
-    if (gg.whole) {
-      this._treeTexMat = this._treeTexMat || [];
-      let m = this._treeTexMat[tm.kind];
-      if (!m) m = this._treeTexMat[tm.kind] = this.patchMaterial(new THREE.MeshLambertMaterial({ map: gg.map }), { sway: 0.03, hide: true });
-      this._emptyGeo = this._emptyGeo || new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3));
-      tm.trunk.geometry = this._emptyGeo; tm.trunk.visible = false;   // (nothing to draw: no empty draw call, main pass or shadow)
-      tm.leaf.geometry = gg.whole; tm.leaf.material = m;
-      // the instance colours were the climate's leaf colours (multiplying a grey crown): now only a light tint
-      if (tm.leaf.instanceColor) {
-        const a = tm.leaf.instanceColor.array;
-        for (let i = 0; i < a.length; i++) a[i] = 0.72 + 0.28 * Math.min(1, a[i] * 2.2);
-        tm.leaf.instanceColor.needsUpdate = true;
-      }
-      tm.tex = true;
-    } else {
-      if (gg.trunk) tm.trunk.geometry = gg.trunk;
-      tm.leaf.geometry = gg.leaf;
-    }
   }
 
   _addTree(e) {
@@ -1020,7 +929,6 @@ export class Renderer {
     tm.trunk.count = tm.leaf.count = tm.n;
     this._setTree(rec, this._amtScale(rec), 0);
     const c = this._leafCols[kind][v].clone().multiplyScalar(0.9 + h * 0.25);
-    if (tm.tex) { c.r = 0.72 + 0.28 * Math.min(1, c.r * 2.2); c.g = 0.72 + 0.28 * Math.min(1, c.g * 2.2); c.b = 0.72 + 0.28 * Math.min(1, c.b * 2.2); }
     tm.leaf.setColorAt(rec.idx, c);
     if (tm.leaf.instanceColor) tm.leaf.instanceColor.needsUpdate = true;
   }
@@ -1057,11 +965,6 @@ export class Renderer {
 
   _updateTrees(dt) {
     if (!this.treeMeshes) return;
-    // generated tree models arrived: every chunk swaps its trunk / crown look (instances stay as they are)
-    if (this._treeV !== treeVersion()) {
-      this._treeV = treeVersion();
-      for (const tm of this.treeMeshes.values()) this._treeLook(tm);
-    }
     // falling animation
     for (let i = this._falling.length - 1; i >= 0; i--) {
       const rec = this._falling[i];
@@ -1093,21 +996,9 @@ export class Renderer {
     const map = this.game.map, N = this.N, T = map.tiles;
     const rnd = mulberry((this.game.cfg && this.game.cfg.seed) || 1337);
     const d = this._dummy;
-    // grass tuft: 3 blades
-    const gp = [], gc = [], gn = [];
-    for (let b = 0; b < 3; b++) {
-      const a = (b / 3) * Math.PI * 2 + 0.4, cx = Math.cos(a), sz = Math.sin(a);
-      const px = -sz * 0.035, pz = cx * 0.035, lean = 0.09;
-      gp.push(cx * 0.03 - px, 0, sz * 0.03 - pz, cx * 0.03 + px, 0, sz * 0.03 + pz, cx * (0.03 + lean), 0.3, sz * (0.03 + lean));
-      gc.push(0.55, 0.55, 0.55, 0.55, 0.55, 0.55, 1.15, 1.15, 1.15);
-      gn.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
-    }
-    const gGeo = new THREE.BufferGeometry();
-    gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
-    gGeo.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3));
-    gGeo.setAttribute('normal', new THREE.Float32BufferAttribute(gn, 3));
-    const gMat = this.patchMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: 0.28, hide: true });
-    const nGrass = Math.min(9000, Math.floor(N * N * 0.45));
+    const gGeo = makeGrassGeometry();
+    const gMat = this.patchMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide,emissive:0x223319,emissiveIntensity:.35 }), { sway: 0.20, hide: true });
+    const nGrass = Math.min(160000, Math.floor(N * N * 2.2));
     const fGeo = new THREE.IcosahedronGeometry(0.06, 0).translate(0, 0.06, 0);
     const fMat = this.patchMaterial(new THREE.MeshLambertMaterial({}), { sway: 0.2, hide: true });
     const KD = this.climate || CLIMATES.temperate;
@@ -1115,10 +1006,13 @@ export class Renderer {
     const rGeo = new THREE.DodecahedronGeometry(0.22, 0);
     const rMat = this.patchMaterial(new THREE.MeshLambertMaterial({ color: 0x9a948c, flatShading: true }), { hide: true });
     const nRock = Math.min(700, Math.floor(N * N * 0.035));
+    const bGeo=makeBushGeometry(0,false);
+    const bMat=this.patchMaterial(new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}),{sway:.07,hide:true});
+    const nBush=Math.min(450,Math.floor(N*N*.014));
     const gcols = KD.blade.map((c) => new THREE.Color(c));
     const fcols = KD.flowers.map((c) => new THREE.Color(c));
     const CH = 32, cs = Math.ceil(N / CH);
-    const gBk = new Map(), fBk = new Map(), rBk = new Map();
+    const gBk = new Map(), fBk = new Map(), rBk = new Map(), bBk = new Map();
     const put = (map, x, y, z, matEl, col, rad, sink) => {
       const ck = Math.floor(z / CH) * cs + Math.floor(x / CH);
       let c = map.get(ck);
@@ -1132,18 +1026,24 @@ export class Renderer {
       c.meta.push(rad, sink);
       if (col) c.cols.push(col);
     };
-    let ng = 0, nf = 0, nr = 0;
+    let ng = 0, nf = 0, nr = 0, nb = 0;
     const tries = (nGrass + nFl + nRock) * 4;
-    for (let i = 0; i < tries && (ng < nGrass || nf < nFl || nr < nRock); i++) {
+    for (let i = 0; i < tries && (ng < nGrass || nf < nFl || nr < nRock || nb < nBush); i++) {
       const x = rnd() * N, z = rnd() * N;
       const t = T[(z | 0) * N + (x | 0)];
       const y = this.heightAt(x, z);
       if (y < 0.15) continue;
       const pick = rnd();
       d.rotation.set(0, rnd() * 6.28, 0);
-      if ((t === 0 || t === 6) && pick < 0.8 && ng < nGrass) {
-        if (vnoise(x * 0.2, z * 0.2) < 0.35) continue; // clumps
-        const s = 0.8 + rnd() * 1.0, rad = 0.09 * s, sink = -0.02, gy = this.slopeGroundY(x, z, rad) + sink;
+      if ((t === 0 || t === 6) && pick > .70 && pick < .78 && nb < nBush && !map.blocked[(z|0)*N+(x|0)]) {
+        const s=.55+rnd()*.55,rad=.45*s,sink=-.025,gy=this.slopeGroundY(x,z,rad)+sink;
+        d.position.set(x,gy,z);d.scale.set(s,s*(.8+rnd()*.35),s);d.updateMatrix();
+        put(bBk,x,gy,z,d.matrix.elements,null,rad,sink);nb++;
+      } else if ((t === 0 || t === 1 || t === 2 || t === 6) && pick < 0.8 && ng < nGrass) {
+        if(map.blocked[(z|0)*N+(x|0)] && t!==6)continue;
+        const density=vnoise(x*.13,z*.13);
+        if(density<.16 || (t===2 && pick>.35))continue;
+        const s = 0.65 + rnd() * .85, rad = 0.17 * s, sink = -0.02, gy = this.slopeGroundY(x, z, rad) + sink;
         d.position.set(x, gy, z); d.scale.set(s, s * (0.8 + rnd() * 0.6), s); d.updateMatrix();
         put(gBk, x, gy, z, d.matrix.elements, gcols[(rnd() * gcols.length) | 0], rad, sink);
         ng++;
@@ -1188,12 +1088,13 @@ export class Renderer {
     const gb = buildChunks(gBk, gGeo, gMat, false, true);
     const fb = buildChunks(fBk, fGeo, fMat, false, false);
     const rb = buildChunks(rBk, rGeo, rMat, true, true);
-    const grass = gb.out, flowers = fb.out, rocks = rb.out;
-    this.decor = { grass, flowers, rocks };
+    const bb = buildChunks(bBk,bGeo,bMat,true,true);
+    const grass = gb.out, flowers = fb.out, rocks = rb.out, bushes=bb.out;
+    this.decor = { grass, flowers, rocks, bushes };
     d.rotation.set(0, 0, 0);
     // tile -> decor instances (packed meshIndex * 2^16 + instance), so buildings / rails can hide what they cover
-    const idx = new Map(), meshes = grass.concat(flowers, rocks);
-    this._decorMeta = gb.metas.concat(fb.metas, rb.metas);
+    const idx = new Map(), meshes = grass.concat(flowers, rocks, bushes);
+    this._decorMeta = gb.metas.concat(fb.metas, rb.metas,bb.metas);
     for (let k = 0; k < meshes.length; k++) {
       const m = meshes[k], arr = m.instanceMatrix.array;
       for (let i = 0; i < m.count; i++) {
@@ -1353,7 +1254,7 @@ export class Renderer {
     this.renderer.shadowMap.enabled = !low;
     this.sun.castShadow = !low;
     if (this.decor) {
-      for (const m of this.decor.grass) m.visible = !low;
+      for (const m of this.decor.grass) {m.userData.fullCount??=m.count;m.count=low?Math.ceil(m.userData.fullCount*.35):m.userData.fullCount;m.visible=true;}
       for (const m of this.decor.flowers) m.visible = !low;
     }
     this.scene.traverse((o) => { if (o.material && !Array.isArray(o.material)) o.material.needsUpdate = true; });
@@ -1539,8 +1440,9 @@ export class Renderer {
     py = Math.max(py, this.groundY(px, pz) + 1.5);
     this.camera.position.set(px, py, pz);
     this.camera.lookAt(c.tx, ty, c.tz);
-    const nr = clamp(c.dist * 0.05, 1, 4);   // (the camera stays >= ~0.4 x dist above the ground it looks at)
+    const nr = this.commander?.active ? .08 : clamp(c.dist * 0.05, 1, 4);   // close TPS camera needs a short near plane
     if (Math.abs(this.camera.near - nr) > 0.02) { this.camera.near = nr; this.camera.updateProjectionMatrix(); }
+    this.commander?.updateCamera(dt);
     this.camera.updateMatrixWorld();
     this.sky.position.copy(this.camera.position);
 

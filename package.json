@@ -1,1 +1,19 @@
-{ "name": "aevum-rts", "version": "0.1.0", "private": true, "license": "AGPL-3.0-or-later", "type": "module", "engines": { "node": ">=20" }, "scripts": { "start": "node server.js" } }
+{
+  "name": "little-box",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test:characters": "node test/characters-test.mjs && node test/commander-test.mjs",
+    "test:vegetation": "node test/vegetation-test.mjs && node test/landscape-test.mjs",
+    "test:buildings": "node test/buildings-test.mjs"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}

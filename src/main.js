@@ -4,6 +4,7 @@ import { Game } from './sim/game.js';
 import { Renderer } from './render/renderer.js';
 import { UI, menuDraftReady } from './ui/ui.js';
 import { Input } from './input.js';
+import { Commander } from './commander.js';
 import { AudioManager } from './audio.js';
 import * as storage from './storage.js';
 import * as profile from './profile.js';
@@ -58,10 +59,10 @@ function showError(err) {
     document.body.appendChild(el);
   }
   if (err && (err.code === 'WEBGL_UNAVAILABLE' || /Error creating WebGL context/i.test(err.message || ''))) {
-    el.textContent = tr('Aevum başlatılamadı: Tarayıcında grafik hızlandırma (WebGL) kapalı veya desteklenmiyor.\nTarayıcı ayarlarından "Donanım hızlandırma" (Hardware Acceleration) seçeneğini açıp tarayıcıyı yeniden başlat veya tarayıcını güncelle.');
+    el.textContent = tr('Little Box başlatılamadı: Tarayıcında grafik hızlandırma (WebGL) kapalı veya desteklenmiyor.\nTarayıcı ayarlarından "Donanım hızlandırma" (Hardware Acceleration) seçeneğini açıp tarayıcıyı yeniden başlat veya tarayıcını güncelle.');
     return;
   }
-  el.textContent = tr('Aevum bir hatayla karşılaştı:\n') + (err && (err.stack || err.message) || String(err));
+  el.textContent = tr('Little Box bir hatayla karşılaştı:\n') + (err && (err.stack || err.message) || String(err));
 }
 
 const app = {
@@ -572,12 +573,14 @@ function attachGame(game, demo) {
   acc = 0; autosaveT = 0; warmDone = null;
   app.input?.reset();
   if (!demo) try { app.input?.restoreGroups?.(game); } catch (err) { console.warn('[groups]', err); }   // control groups saved with the game
+  app.commander?.exit();
   app.renderer.setGame(game);
   try { app.renderer.setSelection([]); } catch (err) { /* ignore */ }
   const p = game.players[app.me] || game.players[0];
   const cam = app.renderer.cam;
   cam.tx = p.startX; cam.tz = p.startZ;
   if (demo) { cam.dist = 46; } else if (p && p.spectator) { cam.dist = 42; } else { cam.dist = 34; }
+  app.commander?.attach(game,demo);
   try { app.audio.attach(game); } catch (err) { console.warn(err); }
   game.events.on('notify', ev => { if (ev && ev.x != null && ev.z != null) app.lastAlert = { x: ev.x, z: ev.z }; });
   game.events.on('underAttack', ev => { if (ev) app.lastAlert = { x: ev.x, z: ev.z }; });
@@ -790,7 +793,9 @@ function frame(now) {
       if (app.demo) app.renderer.cam.yaw += dt * 0.04;
     }
     app.input.update(dt);
+    app.commander.update(dt);
     app.renderer.render(dt);
+    app.commander.afterRender();
     app.ui.update(dt);
     const cam = app.renderer.cam;
     app.audio.setListener(cam.tx, cam.tz, cam.dist);
@@ -835,13 +840,14 @@ function boot() {
   initCloud();   // before the menu: the main menu shows the account line
   app.ui = new UI(app);
   app.input = new Input(app);
+  app.commander = new Commander(app);
   // an older Aevum tab keeps the save database on the previous version: saves / history wait until it closes
   storage.onBlocked((on) => {
     let n = document.getElementById('storage-blocked');
     if (!on) { if (n) n.remove(); return; }
     if (n) return;
     n = document.createElement('div'); n.id = 'storage-blocked'; n.className = 'storage-blocked';
-    n.textContent = tr('Aevum başka bir sekmede (eski sürüm) açık. Kayıtlar ve maç geçmişi için o sekmeyi kapat.');
+    n.textContent = tr('Little Box başka bir sekmede (eski sürüm) açık. Kayıtlar ve maç geçmişi için o sekmeyi kapat.');
     document.body.append(n);
   });
 

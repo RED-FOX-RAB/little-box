@@ -92,7 +92,7 @@ const FARM_RATE_UI = 16 / 9 * 0.85, FARM_RIPE_SHARE = 0.22, PASTURE_HERD_C = [1,
 const ATTACK_MS = 4000;  // how long the attack banner stays
 const DIR_TR = [tr('doğusunda'), tr('güneydoğusunda'), tr('güneyinde'), tr('güneybatısında'), tr('batısında'), tr('kuzeybatısında'), tr('kuzeyinde'), tr('kuzeydoğusunda')];   // how long a map flare stays on the minimap
 // map types (must match the generator's cfg.mapType values; 'random' is resolved by the simulation)
-const MAP_TYPES = [['random', tr('Rastgele')], ['river', tr('Nehir Vadisi')], ['continent', tr('Kıta')], ['highlands', tr('Yaylalar')], ['plains', tr('Ovalar')], ['inlandsea', tr('İç Deniz')], ['islands', tr('Adalar')]];
+const MAP_TYPES = [['random', tr('Rastgele')], ['river', tr('Nehir Vadisi')], ['continent', tr('Kıta')], ['highlands', tr('Yaylalar')], ['plains', tr('Ovalar')], ['inlandsea', tr('İç Deniz')], ['islands', tr('Adalar')], ['delta',tr('Nehir Deltası')], ['crater',tr('Krater Gölü')], ['canyon',tr('Kanyon')]];
 const MAP_TYPE_TR = Object.fromEntries(MAP_TYPES);
 // what each map type plays like (the "Yeni Oyun" screen)
 const MAP_DESC = {
@@ -103,15 +103,21 @@ const MAP_DESC = {
   plains: tr('Dağsız, açık ve düz araziler. Ordular her yönden gelebilir; hızlı akınlara uygun.'),
   inlandsea: tr('Haritanın ortasında büyük bir iç deniz; yerleşimler kıyı boyunca, deniz yolları da önemli.'),
   islands: tr('Her oyuncu kendi adasında başlar. Rakibe ulaşmak için gemi ve deniz gücü şart.'),
+  delta: tr('Üç kola ayrılan nehir, yeşil kıyılar ve güneyde geniş bir koy. Geçitlere hakim ol, deltayı kontrol et.'),
+  crater: tr('Ortada derin bir krater gölü, çevresinde kayalık bir halka. Dört geniş geçit kıyı yerleşimlerini birbirine bağlar.'),
+  canyon: tr('Dar bir nehir boyunca uzanan yüksek kayalıklar ve çayırlı platolar. Orta geçit orduların buluşma noktasıdır.'),
 };
 const MAP_FACTS = {
-  random: tr('Nehir · Kıta · Yaylalar · Ovalar · İç Deniz · Adalar'),
+  random: tr('9 farklı harita · Nehirlerden kanyonlara'),
   river: tr('Su: nehir · Dağ: orta · Orman: orta'),
   continent: tr('Su: çevrede deniz · Dağ: orta · Orman: orta'),
   highlands: tr('Su: az · Dağ: çok · Orman: bol'),
   plains: tr('Su: göller · Dağ: yok · Orman: az'),
   inlandsea: tr('Su: ortada deniz · Dağ: orta · Orman: orta'),
   islands: tr('Su: her yerde · Dağ: az · Orman: orta · Gemi gerekir'),
+  delta:tr('Su: dallanan nehirler · Dağ: yok · Orman: orta'),
+  crater:tr('Su: krater gölü · Dağ: halka · Orman: bol'),
+  canyon:tr('Su: dar nehir · Dağ: sarp kayalıklar · Orman: seyrek'),
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -190,6 +196,7 @@ export class UI {
     top.append(this.ageEl, el('div', 'sep'), this.clockEl, this.peaceEl, el('div', 'sep'));
     const tb = (icon, name, desc, fn) => {
       const b = el('button', 'tbtn', icon);
+      b.type = 'button'; b.setAttribute('aria-label', name); b.title = name;
       b.onclick = () => { this._click(); fn(); };
       this._tip(b, () => ({ name, desc }));
       top.append(b); return b;
@@ -504,7 +511,7 @@ export class UI {
     // (owner 2026-11-20: the layout of the draft he liked - one column on the left over the live demo, the big
     //  "Yeni Oyun" first, the rest as a list, three small buttons in a row, the feedback note bottom left, the
     //  player plate top right - in the game's own look: the same panel and gold buttons as before)
-    const box = this._menuBox(tr('<div class="logo">AEVUM</div><div class="tagline">Çağları aş · Uygarlığını kur</div>'));
+    const box = this._menuBox(tr('<div class="logo">Little Box</div><div class="tagline">Çağları aş · Uygarlığını kur</div>'));
     box.classList.add('main');
     this.menuEl.classList.add('m-left');
     if (note) this._menuNote(note);
@@ -3266,7 +3273,7 @@ export class UI {
     this._chatSess = this._chatKey(); this.chatLog = []; this.chatUnread = 0;
     if (this.chatFeed) this.chatFeed.innerHTML = '<div class="cspacer"></div>';
     this._chatBadge();
-    if (this.chatFeed) this._chatPush({ sys: true, text: tr('💬 Hata ya da önerin mi var? Enter ile sohbeti aç, @claude yazıp gönder; geliştiriciye gider.') });
+    if (this.chatFeed) this._chatPush({ sys: true, text: tr('Bir birim seç. Sağ tıkla yönlendir. Küçük adımlarla büyük bir dünya kur.') });
   }
   // a line typed into the chat -> true when it was sent. Multiplayer: to everyone in the room. Single player: only
   // @claude lines go anywhere (the cloud chat log, read with tools/read-chatlog.mjs --claude)

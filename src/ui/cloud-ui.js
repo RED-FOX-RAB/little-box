@@ -122,7 +122,7 @@ export async function resumeGoogleRedirect(ui) {
   if (!cloud) return;
   const box = ui._menuBox('');
   box.classList.add('acc-gate');
-  box.append(h('div', 'logo', 'AEVUM'), h('div', 'mpnote', tr('Google ile giriş tamamlanıyor...')));
+  box.append(h('div', 'logo', 'Little Box'), h('div', 'mpnote', tr('Google ile giriş tamamlanıyor...')));
   const r = await cloud.finishGoogleRedirect({ askMerge: (n) => mergeQuestion(n) });
   if (!r) { ui._menuMain(); return; }
   if (!r.ok) { carriedError = r.silent ? '' : (r.error || ''); ui._menuMain(); return; }
@@ -166,7 +166,7 @@ export function googleBlock(ui, opts = {}) {
 export function loginScreen(ui) {
   const box = ui._menuBox('');
   box.classList.add('acc-gate');
-  box.append(h('div', 'logo', 'AEVUM'), h('div', 'tagline', tr('Çağları aş · Uygarlığını kur')));
+  box.append(h('div', 'logo', 'Little Box'), h('div', 'tagline', tr('Çağları aş · Uygarlığını kur')));
   const card = h('div', 'gate-card');
   card.append(h('h2', '', tr('Hoş Geldin, Komutan')),
     h('p', 'gate-text', tr('Oynamak için Google hesabınla giriş yap. Her hesap tek bir oyuncudur: adın, avatarın, TP puanın, maç geçmişin ve kayıtların hesabına bağlı kalır ve her bilgisayarda seninle gelir.')));

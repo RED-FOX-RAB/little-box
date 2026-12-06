@@ -1,13 +1,10 @@
-// Aevum - Firebase project of the optional cloud accounts (public web config; safe to ship).
-// Only the free Spark features are used: Email/Password auth (Identity Toolkit + Secure Token) and
-// Firestore (REST). No Cloud Storage, no Cloud Functions.
+// Little Box Firebase web configuration (public app identifiers, not server credentials).
 export const FIREBASE = Object.freeze({
-  apiKey: 'AIzaSyBO5yPYlGCiZSnkfNZ7Fa9mWeLEaZzkN1Q',
-  authDomain: 'aevum-a081f.firebaseapp.com',
-  projectId: 'aevum-a081f',
-  storageBucket: 'aevum-a081f.firebasestorage.app',
-  messagingSenderId: '753822176528',
-  appId: '1:753822176528:web:25e9f000bdeaf027cf8195',
+  apiKey: 'AIzaSyAu2XHxSMqQDpxKg3fIGodwxwn0ssBUCJI',
+  authDomain: 'little-box-fa496.firebaseapp.com',
+  projectId: 'little-box-fa496',
+  storageBucket: 'little-box-fa496.firebasestorage.app',
+  messagingSenderId: '404997460653',
+  appId: '1:404997460653:web:0ec8f967c43ce554726c24',
 });
-
 export default FIREBASE;

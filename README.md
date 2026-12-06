@@ -1,6 +1,8 @@
-# Aevum
+# Little Box
 
-**Oyna:** https://aevum-8clf.onrender.com · **English:** see [CONTRIBUTING.md](CONTRIBUTING.md)
+Aevum tabanlı Little Box geliştirmesi. Özgün proje: https://github.com/flickrz/aevum-rts
+
+Render kurulumu: `render.yaml` ücretsiz Node servisini, sağlık kontrolünü ve Little Box Firebase projesini yapılandırır. `AEVUM_SECRET` Render tarafından üretilir. Yerel test için kullanılan `AEVUM_NO_AUTH` canlı ortamda etkinleştirilmez.
 
 Tarayıcıda çalışan, özgün bir 3B gerçek zamanlı strateji oyunu. Taş Devri'nden Sanayi Çağı'na beş çağ boyunca köy kur, kaynak topla, ordu bas, rakibi yık.
 

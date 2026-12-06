@@ -9,7 +9,7 @@
 
 export const THEME3 = typeof document !== 'undefined' && document.documentElement.classList.contains('theme3');
 
-const FONTS = 'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Alegreya:wght@500;600;700;800&family=Nunito:wght@500;600;700;800&display=swap';
+const FONTS = 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap';
 
 function link(id, href) {
   if (document.getElementById(id)) return;
@@ -24,6 +24,7 @@ export function ensureTheme() {
   link('aevum-menu3-font', FONTS);
   link('aevum-t3', new URL('./theme3.css', import.meta.url).href);
   link('aevum-menu3-css', new URL('./menu3.css', import.meta.url).href);
+  link('little-box-css', new URL('./little-box.css', import.meta.url).href);
 }
 
 // the main menu draft's entry: (ui, note) => void

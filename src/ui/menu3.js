@@ -5,7 +5,7 @@
 import { levelOf } from '../rank.js';
 import { avatarEl, tpText, loginScreen, googleBlock, rankBadge, placementBadge } from './cloud-ui.js';
 import { BANNER_COLORS, getBanner, paintBanner, ornamentOf, ORNAMENT_IDS } from './banner.js';
-import { newsBox, hasUnreadNews, openNews } from './news-ui.js';
+import { hasUnreadNews, openNews } from './news-ui.js';
 import { menuUpdates, hasUnseen } from './updates-ui.js';
 import { interruptedEntry } from './notice-ui.js';
 import { ico } from '../icons.js';
@@ -13,15 +13,15 @@ import { tr } from '../i18n.js';
 import {
   MENU3, safe, h, htmlEl, ensureCss, clickOf, frameDemoCamera, confirmLogout, buildMenuChat, warmMenuModules, SVG_TROPHY,
   SVG_USER, SVG_GEAR, SVG_LOGOUT,
-  SVG_NEWS, SVG_BULB, SVG_BELL, SVG_MAIL, SVG_GITHUB,
+  SVG_BELL, SVG_MAIL, SVG_GITHUB,
 } from './menu-shared.js';
 import { withBusy } from './busy.js';
 import { privacyLink } from './privacy-ui.js';
 
 // (owner 2026-12-03) the donation page
-const SUPPORT_URL = 'https://buymeacoffee.com/sibersorfcu/e/605401';
+
 import { assetUrls, cdnFailed } from '../cdn.js';
-import { ITEM_ARTS, SVG_CHEV, SVG_PLANE, laurel } from './menu3-art.js';
+import { ITEM_ARTS, SVG_CHEV, SVG_PLANE } from './menu3-art.js';
 
 export { MENU3 };
 
@@ -34,17 +34,14 @@ const menuPic = (key) => {
 
 const CSS_ID = 'aevum-menu3-css';
 const FONT_ID = 'aevum-menu3-font';
-const TIP_KEY = 'aevum.m3TipClosed';
 
-const tipClosed = () => { try { return sessionStorage.getItem(TIP_KEY) === '1'; } catch { return false; } };
-const closeTip = () => { try { sessionStorage.setItem(TIP_KEY, '1'); } catch { /* ignore */ } };
 let mailDotNow = null, mailListening = false;   // the envelope's unread dot of the menu on screen (menu3Main)
 let rankAskAt = 0;   // the last time the player card asked the server for the rank
 let bannerDrawNow = null, bannerListening = false;   // the same for the player card's banner (one listener per session)
 
 export function menu3Main(ui, note) {
   if (!ui._signedIn()) { loginScreen(ui); if (note) ui._menuNote(note); return; }
-  ensureCss(FONT_ID, 'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Alegreya:wght@500;600;700;800&family=Nunito:wght@500;600;700;800&display=swap');
+  ensureCss(FONT_ID, 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
   ensureCss(CSS_ID, new URL('./menu3.css', import.meta.url).href);
   frameDemoCamera(ui, { dist: 46, pitch: 1.0 });
 
@@ -53,7 +50,7 @@ export function menu3Main(ui, note) {
 
   const cloud = ui.app.cloud;
   const prof = safe(() => ui.app.getProfile(), null);
-  const root = h('div', 'm3-root');
+  const root = h('div', 'm3-root lb-classic');
   root.addEventListener('error', (ev) => {
     const t = ev.target;
     if (!t || t.tagName !== 'IMG' || !t.dataset || !t.dataset.host) return;
@@ -68,8 +65,8 @@ export function menu3Main(ui, note) {
   const topbar = h('header', 'm3-topbar');
 
   const brand = h('div', 'm3-brand');
-  brand.innerHTML = `${laurel('m3-laurel-l')}<span class="m3-brand-txt"><span class="m3-logo">AEVUM</span><span class="m3-tagline"></span></span>${laurel('m3-laurel-r')}`;
-  brand.querySelector('.m3-tagline').textContent = tr('Çağları aş · Uygarlığını kur');
+  brand.innerHTML = '<span class="lb-wordmark"><span class="lb-wordmark-small">LITTLE</span><span class="lb-wordmark-large">BOX</span></span><span class="lb-brand-rule" aria-hidden="true"><i></i><b>◆</b><i></i></span><span class="m3-tagline"></span>';
+  brand.querySelector('.m3-tagline').textContent = tr('Kendi dünyanı kur');
 
   // (owner 2026-12-04: "ortada logo olacak, üst ortadaki menüleri oradan alalım, kutucuklara koyalım") Arkadaşlar /
   // Güncellemeler / Nasıl Oynanır are a row of tiles under the play list now; the top bar keeps profile, logo and actions
@@ -122,16 +119,8 @@ export function menu3Main(ui, note) {
     if (cloud && cloud.loggedIn) import('./dm-ui.js').then((d) => { mailDot.classList.toggle('hidden', !(d.dmUnread() > 0)); d.refreshDmUnread(ui); }).catch(() => {});
   }
   // (owner 2026-12-03: "toparla, çok karışık") the support link lives in the top bar, a gold pill before the bell
-  const sup = h('a', 'm3-support');
-  sup.href = SUPPORT_URL;
-  sup.target = '_blank';
-  sup.rel = 'noopener noreferrer';
-  sup.title = tr('Sunucu ve geliştirme masraflarına katkı') + ' · ' + tr('Bağışlar ödeme sayfasında işlenir; oyunda bir avantaj vermez.');
-  sup.innerHTML = `<b></b>`;   // (owner 2026-12-04: "ikon olmasın o yazıda") just the gold text
-  sup.querySelector('b').textContent = tr("Aevum'a Destek Ol");
-  sup.onclick = () => { safe(() => ui._click()); };
   const gearBtn = roundBtn(SVG_GEAR, tr('Ayarlar'), () => ui._menuSettings());
-  topActs.append(sup, bellBtn, mailBtn, gearBtn);   // (+ Profil before the gear and Çıkış after it, added with the player card below)
+  topActs.append(bellBtn, mailBtn, gearBtn);   // (+ Profil before the gear and Çıkış after it, added with the player card below)
 
   // (the player card is built below and goes first: profile top-left, logo in the middle, actions top-right)
 
@@ -236,21 +225,15 @@ export function menu3Main(ui, note) {
   }
   topbar.append(pCard, brand, topActs);
 
-  // 2) Duyurular (newsBox, embedded, with paging dots)
-  let newsEl = null;
-  safe(() => {
-    const nb = newsBox(ui, { embedded: true, pager: true, onSeen: syncBellDot });
-    if (!nb) return;
-    nb.classList.add('m3-news', 'm3-frame');
-    const head = nb.querySelector('.news-head');
-    if (head) head.prepend(htmlEl('span', 'm3-card-ico', SVG_NEWS));
-    const main = nb.querySelector('.news-main');
-    if (main) main.append(htmlEl('span', 'm3-news-chev', SVG_CHEV));
-    newsEl = nb;   // (owner 2026-11-27: under the play list)
-  });
+  // A local introduction belongs to this edition, independent of upstream announcements.
+  const newsEl = h('section', 'lb-discover');
+  newsEl.append(h('span', 'lb-kicker', tr('YENİ BİR BAŞLANGIÇ')), h('h2', '', tr('Senin dünyan. Senin hikâyen.')), h('p', '', tr('İlk köyünden son çağa. Keşfet, inşa et ve izini bırak.')));
+  const discover = h('button', 'lb-discover-link', tr('Yolculuğa hazırlan') + '  ↗');
+  discover.type = 'button'; discover.onclick = click(() => ui._menuHowto()); newsEl.append(discover);
 
   // 3) the play list, "Yeni Oyun" first (owner 2026-12-04: "diğerleriyle aynı olsun, ikon da onlarla aynı boyutta" - no big gold
   //    button any more, the same row as the others)
+  leftInner.append(h('div', 'lb-kicker lb-nav-kicker', tr('İMPARATORLUĞUNU KUR')));
   const listEl = h('div', 'm3-list');
   const addItem = (iconHtml, title, sub, fn, cls = '') => {
     const b = h('button', 'm3-item' + (cls ? ' ' + cls : ''));
@@ -268,7 +251,7 @@ export function menu3Main(ui, note) {
   }
   const multiCard = addItem(menuPic('multi'), tr('Çok Oyunculu'), tr('Davet et, birlikte oyna'), () => ui._menuMulti());
   safe(() => interruptedEntry(ui, listEl, multiCard));
-  addItem(menuPic('sandbox'), tr('Sandbox'), tr('Serbest kur'), () => ui._menuSetup(true));
+  addItem(menuPic('sandbox'), tr('Özgür İnşa'), tr('Sınırları sen belirle'), () => ui._menuSetup(true));
   // (opening the save freezes the page: the card shows its ring first, src/ui/busy.js)
   const contCard = addItem(menuPic('cont'), tr('Devam Et'), '…', () => withBusy(contCard, () => Promise.resolve(safe(() => ui.app.continueLast(), false)).then((ok) => {
     if (!ok && ui.app.lastLoadError && ui.mode === 'menu') ui._menuSaves(ui.app.lastLoadError);
@@ -291,12 +274,12 @@ export function menu3Main(ui, note) {
   leftCol.append(leftInner);
   // (owner 2026-12-03) the bottom-left corner: one small line, GitHub and privacy (the support link is in the top bar)
   const gh = h('a', 'm3-flink');
-  gh.href = 'https://github.com/flickrz/aevum-rts';
+  gh.href = 'https://github.com/RED-FOX-RAB/little-box';
   gh.target = '_blank';
   gh.rel = 'noopener noreferrer';
-  gh.title = 'github.com/flickrz/aevum-rts';
+  gh.title = 'github.com/RED-FOX-RAB/little-box';
   gh.innerHTML = `<span class="m3-gh-ico" aria-hidden="true">${SVG_GITHUB}</span><span></span>`;
-  gh.querySelector('span:last-child').textContent = tr('Geliştirmeye katıl');
+  gh.querySelector('span:last-child').textContent = tr('Kaynak & lisans');
   const links = h('div', 'm3-flinks');
   links.append(gh, h('span', 'm3-fdot', '·'), privacyLink(ui, 'm3-flink m3-priv'));
   const foot = h('div', 'm3-foot');
@@ -305,19 +288,9 @@ export function menu3Main(ui, note) {
 
   // the middle: the live village and the tip bar at the bottom
   const stage = h('div', 'm3-stage');
-  if (!tipClosed()) {
-    const tip = h('div', 'm3-tip m3-frame');
-    const tipBody = htmlEl('button', 'm3-tip-body',
-      `<span class="m3-tip-ico" aria-hidden="true">${SVG_BULB}</span>` +
-      `<span class="m3-tip-txt">${tr('<b>Önerin mi var?</b> <b>Buraya tıkla ve yaz</b> ya da sohbete <b class="cmention">@claude</b> ile yaz. Her gece 03.00 civarında tüm öneri ve hata bildirimleri toplanıp değerlendirilir, birkaç saat içinde oyuna eklenir.')}</span>`);
-    tipBody.type = 'button';
-    tipBody.onclick = click(() => ui._fbBox());
-    const tipX = htmlEl('button', 'm3-tip-x', '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>');
-    tipX.type = 'button'; tipX.title = tr('Kapat'); tipX.setAttribute('aria-label', tr('Kapat'));
-    tipX.onclick = (ev) => { ev.stopPropagation(); safe(() => ui._click()); closeTip(); tip.remove(); };
-    tip.append(tipBody, tipX);
-    stage.append(tip);
-  }
+  const worldNote = h('div', 'lb-world-note');
+  worldNote.append(h('span', 'lb-world-diamond', '◆'), h('span', '', tr('Küçük bir dünya. Büyük bir hikâye.')));
+  stage.append(worldNote);
 
   // the right: Genel Sohbet
   const chatCol = h('div', 'm3-chat-col');

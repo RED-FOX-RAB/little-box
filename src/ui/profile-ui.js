@@ -14,7 +14,7 @@ import { achievements, achievementTotals, nextGoal, recentForm } from '../achiev
 import { tr, loc, pn } from '../i18n.js';
 import { withBusy } from './busy.js';
 
-const MAP_TR = { random: tr('Rastgele'), river: tr('Nehir Vadisi'), continent: tr('Kıta'), highlands: tr('Yaylalar'), plains: tr('Ovalar'), inlandsea: tr('İç Deniz'), islands: tr('Adalar') };
+const MAP_TR = { random: tr('Rastgele'), river: tr('Nehir Vadisi'), continent: tr('Kıta'), highlands: tr('Yaylalar'), plains: tr('Ovalar'), inlandsea: tr('İç Deniz'), islands: tr('Adalar'),delta:tr('Nehir Deltası'),crater:tr('Krater Gölü'),canyon:tr('Kanyon') };
 const SIZE_TR = { 96: tr('Eski Küçük'), 128: tr('Eski Orta'), 160: tr('Eski Büyük'), 192: tr('Minik'), 256: tr('Küçük'), 320: tr('Orta'), 384: tr('Büyük'), 448: tr('Çok Büyük'), 512: tr('Dev') };
 const DIFF_TR = { easy: tr('Kolay'), normal: tr('Normal'), hard: tr('Zor') };
 const RES_TR = { won: tr('Zafer'), lost: tr('Yenilgi'), abandoned: tr('Yarıda') };

@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Aevum</title>
+<title>Little Box</title>
 <!-- the deployed commit: server.js fills it in on the live site (RENDER_GIT_COMMIT), then style.css and src/** come
      from jsDelivr at that commit instead of this host; empty = everything from this host (README: How the live site is served) -->
 <meta name="aevum-cdn" content="">
-<link rel="icon" href="./favicon.svg" type="image/svg+xml">
-<link rel="icon" href="./favicon-32.png" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="./favicon.svg?v=littlebox-silver" type="image/svg+xml">
+<link rel="icon" href="./favicon-32.png?v=littlebox-silver" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png?v=littlebox-silver">
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#111b26">
 <!-- the loading sign (#boot-splash, below): the page showed nothing at all until every module had arrived and the menu
      was built. In the page's own dark background and the logo's gold; src/main.js removes it when the first menu is up -->
 <style>
@@ -64,15 +64,16 @@ html.theme3 #boot-splash { background: #0b0c0a; }
   if (d === 'menu3') {
     if (document.documentElement) document.documentElement.classList.add('theme3');
     var t = window.AEVUM_CODE + 'src/ui/', css = function (id, href) { document.write('<link rel="stylesheet" id="' + id + '" href="' + href + '">'); };
-    css('aevum-menu3-font', 'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Alegreya:wght@500;600;700;800&family=Nunito:wght@500;600;700;800&display=swap');
+    css('aevum-menu3-font', 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
     css('aevum-t3', t + 'theme3.css');
     css('aevum-menu3-css', t + 'menu3.css');
+    css('little-box-css', t + 'little-box.css');
   }
   /* every module of the game is asked for now, in parallel with the stylesheets. (Found level by level - main.js,
      what it imports, what those import, then the menu's own modules - they took 7 request waves one after the other.)
      PRE: the static imports of src/main.js; PRE_MENU3: the main menu's modules; PRE_EN: the English texts. */
   /* PRELOAD-BEGIN the three lists are written by: node tools/build-preload.mjs */
-  var PRE = 'main.js testmode.js sim/game.js render/renderer.js ui/ui.js input.js audio.js storage.js profile.js cloud/sync.js chatlog.js net/hashparts.js changelog.js cloud/config.js cloud/auth.js cloud/google.js net/notice.js ui/notice-ui.js i18n.js icons.js data.js sim/dmath.js sim/ai.js sim/quests.js sim/tutorial.js sim/history.js render/fx.js render/entities.js render/floaters.js render/orderlines.js render/glb-models.js ui/profile-ui.js rank.js ui/cloud-ui.js ui/mention.js ui/updates-ui.js ui/news-ui.js ui/gchat-ui.js ui/map-preview.js ui/tutorial-ui.js ui/ask.js ui/graphs-ui.js ui/busy.js cursor.js cdn.js voice-lines.js cloud/rest.js cloud/codec.js avatars.js render/construction.js render/models-sea.js render/static-batch.js ui/banner.js achievements.js news.js';
+  var PRE = 'main.js testmode.js sim/game.js render/renderer.js ui/ui.js input.js commander.js audio.js storage.js profile.js cloud/sync.js chatlog.js net/hashparts.js changelog.js cloud/config.js cloud/auth.js cloud/google.js net/notice.js ui/notice-ui.js i18n.js icons.js data.js sim/dmath.js sim/ai.js sim/quests.js sim/tutorial.js sim/history.js render/fx.js render/entities.js render/floaters.js render/orderlines.js render/glb-models.js render/vegetation.js render/landscape.js render/water.js ui/profile-ui.js rank.js ui/cloud-ui.js ui/mention.js ui/updates-ui.js ui/news-ui.js ui/gchat-ui.js ui/map-preview.js ui/tutorial-ui.js ui/ask.js ui/graphs-ui.js ui/busy.js cursor.js render/characters.js cdn.js voice-lines.js cloud/rest.js cloud/codec.js avatars.js render/construction.js render/models-sea.js render/static-batch.js render/minerals.js render/animals.js ui/banner.js achievements.js news.js render/lowpoly.js';
   var PRE_MENU3 = 'ui/theme3.js ui/menu3.js ui/menu-shared.js ui/privacy-ui.js ui/menu3-art.js';
   var PRE_EN = 'i18n/en-ui.js i18n/en-data.js i18n/en-sim.js i18n/en-misc.js';
   /* PRELOAD-END */
@@ -96,7 +97,7 @@ html.theme3 #boot-splash { background: #0b0c0a; }
 <body>
 <canvas id="game"></canvas>
 <div id="ui"></div>
-<div id="boot-splash" aria-hidden="true"><b>AEVUM</b><i></i></div>
+<div id="boot-splash" aria-hidden="true"><b>Little Box.</b><i></i></div>
 <script>
 /* the game's entry module (its imports load from the same place); if it or any module it imports cannot be fetched
    from the CDN, nothing of it has run yet and the same files are loaded from this host */

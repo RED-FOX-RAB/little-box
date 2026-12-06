@@ -24,7 +24,7 @@ function freePort() { return new Promise((res, rej) => { const s = net.createSer
 async function startServer(extra) {
   const port = await freePort();
   const env = Object.assign({}, process.env, { PORT: String(port), AEVUM_NO_AUTH: '1', AEVUM_SA: '' }, extra);
-  for (const k of ['RENDER_GIT_COMMIT', 'AEVUM_CDN_COMMIT']) if (!(k in extra)) delete env[k];
+  for (const k of ['RENDER_GIT_COMMIT', 'AEVUM_CDN_COMMIT', 'AEVUM_CODE_CDN']) if (!(k in extra)) delete env[k];
   const p = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', () => {}); p.stderr.on('data', () => {});
   const base = 'http://127.0.0.1:' + port;
@@ -108,6 +108,19 @@ try {
   ok(L.css === './style.css' && L.scripts.join(' ') === './src/main.js' && !L.written.some((w) => w.includes('modulepreload')), 'any host: style.css and src/main.js from the host');
   L = runLoaders(html2, { host: 'localhost', search: '?cdn=1' });
   ok(L.css === './style.css' && L.scripts.join(' ') === './src/main.js', '?cdn=1 without a commit: still the host');
+
+  console.log('Little Box Render deployment');
+  const fork = await startServer({ RENDER_GIT_COMMIT: SHA, AEVUM_CODE_CDN: '0', AEVUM_NO_AUTH: '0', AEVUM_SECRET: crypto.randomBytes(32).toString('hex') });
+  try {
+    const forkHtml = await (await fetch(fork.base + '/')).text();
+    const F = runLoaders(forkHtml, { host: 'little-box.onrender.com' });
+    ok(forkHtml === disk && F.css === './style.css' && F.scripts.join(' ') === './src/main.js', 'Render commit does not send fork code requests to upstream GitHub');
+    ok((await fetch(fork.base + '/mp/ping')).ok, 'production health check succeeds with authentication enabled');
+    for (const file of ['src/render/characters.js', 'src/render/animals.js', 'src/render/landscape.js', 'src/commander.js', 'src/ui/little-box.css']) {
+      const response = await fetch(fork.base + '/' + file);
+      ok(response.ok && await response.text() === fs.readFileSync(path.join(ROOT,file),'utf8'), file + ' serves the modified file');
+    }
+  } finally { fork.p.kill(); }
 
   console.log('a bad commit value');
   const bad = await startServer({ RENDER_GIT_COMMIT: 'abc"><script>' });

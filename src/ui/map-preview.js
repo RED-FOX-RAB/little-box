@@ -5,6 +5,7 @@
 import { Game } from '../sim/game.js';
 import { PLAYER_COLORS } from '../data.js';
 import { CLIMATES } from '../render/renderer.js';
+import { landscapeClimate } from '../render/landscape.js';
 
 const SIZE = 112, SEED = 424242;
 const cache = new Map();   // type|enemies|climate -> canvas
@@ -13,9 +14,9 @@ const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[
 
 function paint(type, enemies, climate) {
   const g = new Game({ mapSize: SIZE, enemies, difficulty: 'easy', startRes: 'normal', startAge: 0, sandbox: true, seed: SEED, mapType: type });
-  const C = CLIMATES[climate] || CLIMATES.temperate;
+  const C = landscapeClimate(CLIMATES[climate] || CLIMATES.temperate,type,climate);
   const map = g.map, N = map.size, V = N + 1, h = map.heights;
-  const col = [C.mm[0], [126, 100, 66], rgb(C.sand || 0xd8c48a), rgb(C.shallow), rgb(C.deep), [128, 124, 118], C.mm[1]];
+  const col = [rgb(C.grass), [126, 100, 66], rgb(C.sand || 0xd8c48a), rgb(C.shallow), rgb(C.deep), rgb(C.rock), rgb(C.forest)];
   const cv = document.createElement('canvas'); cv.width = N; cv.height = N;
   const cx = cv.getContext('2d'), img = cx.createImageData(N, N), d = img.data;
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {

@@ -37,6 +37,10 @@ or floating-point order differences inside `src/sim/`.
 
 ## How the live site is served
 
+Little Box's `render.yaml` sets `AEVUM_CODE_CDN=0`: its modified JavaScript and CSS
+are served directly by Render. The upstream code CDN behavior described below
+is only used when this override is absent. Model assets still use the existing asset pin.
+
 The live site runs on Render's free plan (5 GB of bandwidth a month), so Render serves as little as possible. The
 repository is public, and jsDelivr serves its files for free from its edge:
 

@@ -5,6 +5,10 @@ import { BUILDINGS } from '../data.js';
 import { updateConstruction, disposeConstruction, updateRepair } from './construction.js';
 import { SEA_BUILD, SEA_UNITS, makeSeaUnit, seaAnimUnit, seaAnimBuilding, makeFish, seaAnimFish, seaMask, pastureSheepK, dockY, SEA_K } from './models-sea.js';
 import { StaticBatches } from './static-batch.js';
+import { CHARACTER_KITS, makeLowPolyHuman, makeLowPolyHorse, updateWorkerLook } from './characters.js';
+import { makeLowPolyBush } from './vegetation.js';
+import { makeMineralGeometry } from './minerals.js';
+import { makeLowPolyAnimal } from './animals.js';
 import { loadGlbModels, loadEra, glbVersion, hasGlb, glbPlanned, eraSettled, addGlbBuilding, addGlbPiece, loadCrop, cropGeo, loadSea, hasSea, dockFile, addSeaModel, glbWarmColors } from './glb-models.js';
 
 const PI = Math.PI;
@@ -1284,7 +1288,7 @@ const MINE_VARIANTS = 4;
 const MINE_T = { value: 0 };   // glint clock (EntityView.update)
 const MINE_ROCK = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .93, metalness: 0, flatShading: true });
 const MINE_GOLD = (() => {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffc634, roughness: .3, metalness: .75, emissive: 0x7a5208, emissiveIntensity: .55, flatShading: true });
+  const m = new THREE.MeshStandardMaterial({ color: 0xe1bd68, roughness: .38, metalness: .65, emissive: 0x6b4e19, emissiveIntensity: .14, flatShading: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uMineT = MINE_T;
     sh.vertexShader = 'varying vec3 vMineW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvMineW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -1297,80 +1301,9 @@ const MINE_GOLD = (() => {
 })();
 const MINE_GEO = new Map();
 function mineGeo(type, variant) {
-  const key = type + variant;
-  let r = MINE_GEO.get(key);
-  if (r) return r;
-  let s = (variant * 7919 + (type === 'gold' ? 104729 : 31337)) % 233280;
-  const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
-  const gold = type === 'gold';
-  const rock = [], ore = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
-  const tones = gold ? [0x766a5a, 0x655b4e, 0x857660, 0x5a5146] : [0x9a9a95, 0x84868a, 0xaba9a1, 0x75777b];
-  // one boulder: a faceted dodecahedron, each face its own shade (light from above, darker underneath)
-  const stone = (sx, sy, sz, x, y, z, tone) => {
-    const g = G.rock.index ? G.rock.toNonIndexed() : G.rock.clone();
-    e.set(rnd() * 3, rnd() * 6.28, rnd() * 3); q.setFromEuler(e);
-    m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz)); g.applyMatrix4(m);
-    g.computeVertexNormals();
-    const n = g.attributes.normal.array, cnt = g.attributes.position.count, col = new Float32Array(cnt * 3);
-    for (let f = 0; f < cnt; f += 3) {
-      c.setHex(tones[tone]);
-      const k = .82 + rnd() * .2 + n[f * 3 + 1] * .1;
-      for (let v = 0; v < 3; v++) { col[(f + v) * 3] = c.r * k; col[(f + v) * 3 + 1] = c.g * k; col[(f + v) * 3 + 2] = c.b * k; }
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.deleteAttribute('uv');
-    rock.push(g);
-  };
-  const nugget = (r, x, y, z) => {
-    const g = G.rock.index ? G.rock.toNonIndexed() : G.rock.clone();
-    e.set(rnd() * 3, rnd() * 3, rnd() * 3); q.setFromEuler(e);
-    m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(r * 2, r * 1.6, r * 2)); g.applyMatrix4(m);
-    g.deleteAttribute('uv');
-    ore.push(g);
-  };
-  // the main boulder fills most of the tile; two or three more around it; rubble at the foot
-  const bw = .92 + rnd() * .18, bh = .62 + rnd() * .22, bd = .82 + rnd() * .16;
-  stone(bw, bh, bd, (rnd() - .5) * .1, bh * .3, (rnd() - .5) * .1, 0);
-  const side = 2 + (rnd() < .5 ? 1 : 0), a0 = rnd() * 6.28;
-  const sides = [];
-  for (let i = 0; i < side; i++) {
-    const a = a0 + i * 6.28 / side + (rnd() - .5) * .6, d = .36 + rnd() * .1, w = .42 + rnd() * .2, h = .34 + rnd() * .22;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
-    stone(w, h, w * (.8 + rnd() * .3), x, h * .28, z, 1 + (i % 3));
-    sides.push([x, h, z, w]);
-  }
-  for (let i = 0; i < 4; i++) { const a = rnd() * 6.28, d = .42 + rnd() * .1, r = .12 + rnd() * .08; stone(r * 1.3, r, r * 1.2, Math.cos(a) * d, r * .25, Math.sin(a) * d, (i + 1) & 3); }
-  if (!gold && variant % 2 === 0) {   // a quarry: a couple of cut blocks next to the rock
-    const a = a0 + 3.14 / side, x = Math.cos(a) * .4, z = Math.sin(a) * .4;
-    const blk = (w, h, d, bx, by, bz, ry) => {
-      const g = G.box.toNonIndexed(); q.setFromEuler(e.set(0, ry, 0));
-      m.compose(new THREE.Vector3(bx, by, bz), q, new THREE.Vector3(w, h, d)); g.applyMatrix4(m);
-      const cnt = g.attributes.position.count, col = new Float32Array(cnt * 3), n = g.attributes.normal.array;
-      for (let v = 0; v < cnt; v++) { c.setHex(0xc9c2b2); const k = .86 + n[v * 3 + 1] * .12; col[v * 3] = c.r * k; col[v * 3 + 1] = c.g * k; col[v * 3 + 2] = c.b * k; }
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.deleteAttribute('uv'); rock.push(g);
-    };
-    blk(.22, .16, .16, x, 0, z, a); blk(.2, .14, .15, x + .05, .16, z - .02, a + .4);
-  }
-  if (gold) {
-    // veins: rows of nuggets running over the boulder's upper surface (an arc on its ellipsoid), plus a few
-    // set in the side rocks and lying at the foot
-    const veins = 2 + (rnd() < .5 ? 1 : 0);
-    for (let v = 0; v < veins; v++) {
-      const az = rnd() * 6.28, tilt = (rnd() - .5) * 1.2, steps = 6 + ((rnd() * 3) | 0);
-      for (let i = 0; i < steps; i++) {
-        const t = (i / (steps - 1) - .5) * 2.0, th = .35 + Math.abs(t) * .75, ph = az + t * .9 + tilt * t * t;
-        const x = Math.cos(ph) * Math.sin(th) * bw * .47, z = Math.sin(ph) * Math.sin(th) * bd * .47, y = bh * .3 + Math.cos(th) * bh * .47;
-        nugget(.045 + rnd() * .035, x, y, z);
-      }
-    }
-    for (const [x, h, z, w] of sides) { nugget(.05 + rnd() * .03, x, h * .28 + h * .4, z); nugget(.04 + rnd() * .02, x + w * .25, h * .28 + h * .25, z + w * .1); }
-    for (let i = 0; i < 4; i++) { const a = rnd() * 6.28, d = .38 + rnd() * .14; nugget(.04 + rnd() * .03, Math.cos(a) * d, .03, Math.sin(a) * d); }
-  }
-  r = { rock: mergeGeometries(rock, false), ore: ore.length ? mergeGeometries(ore, false) : null };
-  for (const g of rock) g.dispose(); for (const g of ore) g.dispose();
-  if (r.ore) r.ore.computeVertexNormals();
-  MINE_GEO.set(key, r);
-  return r;
+  const key=type+variant;
+  if(!MINE_GEO.has(key))MINE_GEO.set(key,makeMineralGeometry(type,variant));
+  return MINE_GEO.get(key);
 }
 function makeMine(e, g) {
   const v = mineGeo(e.type, ((e.variant | 0) + e.id) % MINE_VARIANTS);
@@ -1387,8 +1320,8 @@ function makeResource(e) {
     try { makeMine(e, g); root.userData.g = g; return root; }   // (shared geometry: not baked, not disposed)
     catch (err) { g.clear(); for (let i = 0; i < 3; i++) mk(G.rock, g, MT.stone, .7, .5, .6, (i - 1) * .3, .15, 0); }
   } else if (e.type === 'berries') {
-    for (let i = 0; i < 4; i++) { const a = i * 1.57 + rnd(); sp(g, i % 2 ? MT.green : MT.dgreen, .26 + rnd() * .08, Math.cos(a) * .17, .22 + rnd() * .1, Math.sin(a) * .17); }
-    for (let i = 0; i < 12; i++) { const a = rnd() * 6.28, d = .2 + rnd() * .22; sp(g, MT.berry, .04, Math.cos(a) * d, .25 + rnd() * .25, Math.sin(a) * d); }
+    makeLowPolyBush(g,e.id);
+    root.userData.g=g;return root;
   }
   bake(g);
   root.userData.g = g;
@@ -1396,193 +1329,11 @@ function makeResource(e) {
 }
 
 // ---------- units ----------
-const KIT = {
-  villager: { villager: 1 },
-  spearman: { weapon: 'spear', shield: 1, helm: 'cap' },
-  swordsman: { weapon: 'sword', shield: 1, helm: 'bronze' },
-  archer: { weapon: 'bow', helm: 'hood' },
-  heavyinf: { armor: 1, weapon: 'sword', shield: 1, helm: 'steel', plume: 1 },
-  crossbow: { weapon: 'xbow', helm: 'steel' },
-  longbow: { weapon: 'bow', helm: 'hood', legs: 0x3d5a2e },
-  sharpshooter: { weapon: 'gun', helm: 'hood', legs: 0x4a5236 },
-  bayonet: { weapon: 'spear', shield: 1, helm: 'kepi', legs: 0x22324f },
-  guardsman: { armor: 1, weapon: 'sword', shield: 1, helm: 'steel', plume: 1, legs: 0x5a1f1f },
-  musketeer: { weapon: 'gun', helm: 'hat' },
-  rifleman: { weapon: 'gun', helm: 'kepi', legs: 0x2f3540 },
-  lightcav: { cav: 1, weapon: 'spear', helm: 'cap', coat: 0x8a5a35 },
-  knight: { cav: 1, armor: 1, weapon: 'spear', shield: 1, helm: 'steel', plume: 1, coat: 0x54453a, barding: 1 },
-  cuirassier: { cav: 1, armor: 1, weapon: 'sword', helm: 'hat', coat: 0x2a2420 },
-  healer: { healer: 1 },
-};
+const KIT = CHARACTER_KITS;
 const CARRY_M = { wood: MT.wood, food: MT.red, stone: MT.stone, gold: MT.gold };
 
-function makeHuman(g, color, k, P, age) {
-  const A = Math.max(0, Math.min(4, age | 0)), V = !!k.villager;
-  if (k.healer) return makeHealer(g, color, P, A);
-  const cloth = mat(color, .85, 0);
-  const legM = A <= 1 ? MT.skin : A === 2 ? XM.hose : mat(k.legs || (A === 4 ? 0x2f3540 : 0x5a4632), .9);
-  let torsoM, armM;
-  if (V) { torsoM = A === 0 ? XM.fur : (A === 1 || A === 3) ? XM.linen : A === 4 ? MT.white : cloth; armM = A <= 1 ? MT.skin : A === 3 ? XM.linen : A === 4 ? MT.white : cloth; }
-  else if (A === 0) { torsoM = XM.hide; armM = MT.skin; }
-  else if (A === 1) { torsoM = k.armor ? MT.bronze : cloth; armM = MT.skin; }
-  else if (A === 2) { torsoM = k.armor ? MT.steel : XM.mail; armM = torsoM; }
-  else if (A === 3) { torsoM = MT.steel; armM = cloth; }
-  else { torsoM = k.armor ? MT.steel : cloth; armM = cloth; }
-  P.legL = piv(g, .075, .38, 0); bx(P.legL, legM, .1, .38, .11, 0, -.38, 0);
-  P.legR = piv(g, -.075, .38, 0); bx(P.legR, legM, .1, .38, .11, 0, -.38, 0);
-  if (A >= 3) { bx(P.legL, MT.black, .11, .14, .12, 0, -.38, 0); bx(P.legR, MT.black, .11, .14, .12, 0, -.38, 0); }
-  else if (A === 0) { bx(P.legL, XM.fur, .11, .08, .12, 0, -.38, 0); bx(P.legR, XM.fur, .11, .08, .12, 0, -.38, 0); }
-  P.torso = piv(g, 0, .38, 0); bx(P.torso, torsoM, .3, .36, .18, 0, 0, 0);
-  bx(P.torso, A === 1 && !V ? MT.bronze : MT.leather, .315, .04, .2, 0, .06, 0);   // belt (no side flush with the torso or a band)
-  if (A <= 1) bx(P.torso, A === 0 ? (V ? XM.fur : XM.hide) : (V ? XM.linen : cloth), .32, .13, .2, 0, -.1, 0);
-  // owner colour stays readable in every age
-  if (A === 0) { const sh = bx(P.torso, cloth, .08, .4, .195, .13, .0, 0); sh.rotation.z = .6; }
-  else if (A === 1) { if (V || k.armor) bx(P.torso, cloth, .31, .06, .195, 0, .13, 0); }
-  else if (A === 2) { if (!V) bx(P.torso, cloth, .15, .3, .195, 0, .03, 0); }
-  else if (A === 3) { if (V) { bx(P.torso, cloth, .22, .24, .195, 0, .03, 0); bx(P.torso, MT.white, .2, .04, .2, 0, .33, 0); } else { bx(P.torso, cloth, .33, .09, .205, 0, -.02, 0); if (k.armor) bx(P.torso, MT.gold, .04, .2, .19, 0, .12, 0); } }
-  else if (V) { bx(P.torso, cloth, .1, .3, .195, .105, .03, 0); bx(P.torso, cloth, .1, .3, .195, -.105, .03, 0); bx(P.torso, cloth, .31, .3, .05, 0, .03, -.07); }
-  else { const b1 = bx(P.torso, MT.white, .045, .4, .195, .13, .0, 0); b1.rotation.z = .6; bx(P.torso, MT.gold, .03, .22, .19, 0, .08, 0); bx(P.torso, MT.leather, .2, .18, .07, 0, .12, -.12); }
-  P.head = piv(P.torso, 0, .37, 0); bx(P.head, MT.skin, .17, .17, .17, 0, 0, 0);
-  let hs;
-  if (V) hs = 'v' + A;
-  else if (A === 0) hs = 'hide';
-  else if (A === 1) hs = 'bronze';
-  else if (A === 2) hs = k.armor ? 'great' : k.helm === 'hood' ? 'hood' : 'kettle';
-  else if (A === 3) hs = k.helm === 'hat' ? 'hat' : 'morion';
-  else hs = k.helm === 'kepi' ? 'kepi' : 'shako';
-  if (hs === 'v0') bx(P.head, XM.hair, .18, .05, .18, 0, .15, 0);
-  else if (hs === 'v1') { bx(P.head, XM.hair, .18, .04, .18, 0, .15, 0); bx(P.head, cloth, .185, .035, .185, 0, .1, 0); }
-  else if (hs === 'v2' || hs === 'hood') { bx(P.head, cloth, .19, .09, .19, 0, .12, -.01); bx(P.head, cloth, .19, .16, .04, 0, 0, -.09); }
-  else if (hs === 'v3') { cy(P.head, MT.hay, .17, .02, 0, .16, 0); cy(P.head, MT.hay, .085, .07, 0, .17, 0); bx(P.head, cloth, .175, .02, .175, 0, .18, 0); }
-  else if (hs === 'v4') { bx(P.head, XM.capg, .19, .045, .2, 0, .16, .01); bx(P.head, XM.capg, .14, .015, .06, 0, .16, .12); }
-  else if (hs === 'hide') { bx(P.head, MT.leather, .18, .06, .18, 0, .14, 0); bx(P.head, XM.bone, .03, .08, .03, .08, .18, 0); bx(P.head, XM.bone, .03, .08, .03, -.08, .18, 0); }
-  else if (hs === 'bronze') { mk(G.dome, P.head, MT.bronze, .21, .2, .21, 0, .1, 0); bx(P.head, cloth, .03, .1, .17, 0, .27, -.01); bx(P.head, MT.bronze, .03, .1, .02, 0, .03, .09); }
-  else if (hs === 'kettle') { mk(G.dome, P.head, MT.steel, .2, .14, .2, 0, .12, 0); cy(P.head, MT.steel, .145, .015, 0, .115, 0); }
-  else if (hs === 'great') { bx(P.head, MT.steel, .2, .22, .2, 0, -.02, 0); bx(P.head, MT.black, .14, .02, .01, 0, .1, .1); bx(P.head, MT.gold, .02, .14, .01, 0, .02, .101); if (k.plume) bx(P.head, cloth, .04, .12, .14, 0, .2, -.02); }
-  else if (hs === 'morion') { mk(G.dome, P.head, MT.steel, .2, .16, .2, 0, .11, 0); bx(P.head, MT.steel, .18, .015, .32, 0, .11, 0); bx(P.head, MT.steel, .02, .05, .2, 0, .25, 0); if (k.plume) bx(P.head, cloth, .04, .12, .1, 0, .28, -.06); }
-  else if (hs === 'hat') { cy(P.head, MT.black, .16, .02, 0, .16, 0); cy(P.head, MT.black, .085, .08, 0, .17, 0); bx(P.head, cloth, .03, .1, .03, .07, .2, 0); }
-  else if (hs === 'kepi') { cy(P.head, cloth, .09, .08, 0, .16, 0); bx(P.head, MT.black, .12, .015, .08, 0, .16, .1); }
-  else { cy(P.head, MT.black, .085, .15, 0, .16, 0); bx(P.head, MT.black, .12, .015, .07, 0, .16, .1); sp(P.head, cloth, .035, 0, .34, 0); bx(P.head, MT.gold, .05, .05, .01, 0, .2, .086); }
-  P.armL = piv(P.torso, .2, .33, 0); bx(P.armL, armM, .085, .32, .085, 0, -.32, 0); bx(P.armL, MT.skin, .07, .06, .07, 0, -.36, 0);
-  P.armR = piv(P.torso, -.2, .33, 0); bx(P.armR, armM, .085, .32, .085, 0, -.32, 0); bx(P.armR, MT.skin, .07, .06, .07, 0, -.36, 0);
-  if (!V && A === 1) { bx(P.armL, MT.bronze, .095, .08, .095, 0, -.3, 0); bx(P.armR, MT.bronze, .095, .08, .095, 0, -.3, 0); }
-  if (A === 4 && !V) { bx(P.armL, MT.white, .095, .04, .095, 0, -.31, 0); bx(P.armR, MT.white, .095, .04, .095, 0, -.31, 0); }
-  const w = k.weapon, wm = A === 0 ? MT.stone : A === 1 ? MT.bronze : MT.steel;
-  if (w === 'spear') { cy(P.armR, MT.wood, .014, 1.2, 0, -.9, .03); cn(P.armR, wm, .03, .14, 0, -.9, .03).rotation.x = PI; if (A >= 3) bx(P.armR, cloth, .02, .08, .1, 0, -.72, .08); }
-  else if (w === 'sword') { bx(P.armR, wm, A === 0 ? .04 : .025, .05, A === 0 ? .36 : .46, 0, -.36, A === 0 ? .22 : .27); bx(P.armR, A === 0 ? MT.wood : A >= 3 ? MT.gold : MT.bronze, .12, .03, .03, 0, -.35, .05); }
-  else if (w === 'bow') { mk(G.bow, P.armL, MT.wood, 1.3, 1.3, 1.3, 0, -.34, 0); P.bow = 1; bx(P.torso, MT.leather, .08, .28, .06, -.06, .08, -.12); }
-  else if (w === 'xbow') { bx(P.armR, MT.wood, .04, .42, .05, 0, -.72, 0); bx(P.armR, MT.steel, .34, .03, .03, 0, -.7, 0); P.gun = 1; }
-  else if (w === 'gun') { bx(P.armR, MT.wood, .04, .3, .05, 0, -.5, 0); cy(P.armR, MT.iron, .014, .42, 0, -.9, 0); if (A >= 4) cn(P.armR, MT.steel, .012, .12, 0, -.9, 0).rotation.x = PI; P.gun = 1; }
-  if (k.shield) {
-    if (A === 0) { mk(G.wheel, P.armL, MT.dwood, .03, .3, .3, .07, -.24, .02); bx(P.armL, XM.hide, .035, .14, .14, .072, -.31, .02); }
-    else if (A === 1) { mk(G.wheel, P.armL, MT.bronze, .03, .34, .34, .07, -.24, .02); mk(G.wheel, P.armL, cloth, .036, .25, .25, .07, -.24, .02); sp(P.armL, MT.bronze, .035, .09, -.24, .02); }
-    else if (A === 2) { bx(P.armL, MT.wood, .035, .3, .26, .065, -.36, .02); bx(P.armL, MT.wood, .035, .08, .15, .065, -.43, .02); bx(P.armL, cloth, .04, .2, .2, .07, -.31, .02); bx(P.armL, MT.white, .05, .2, .04, .07, -.31, .02); }
-    else if (A === 3) { mk(G.wheel, P.armL, MT.steel, .03, .22, .22, .07, -.26, .02); sp(P.armL, MT.gold, .03, .085, -.26, .02); }
-  }
-  if (V) {
-    P.tools = {};
-    const names = ['axe', 'pick', 'hoe', 'hammer'];
-    const hm = A === 0 ? MT.stone : A === 1 ? MT.bronze : null;
-    for (let i = 0; i < 4; i++) {
-      const tg = piv(P.armR, 0, -.34, 0); tg.visible = false; P.tools[names[i]] = tg;
-      bx(tg, A === 0 ? MT.dwood : MT.wood, .028, .028, .42, 0, -.014, .2);
-      if (i === 0) bx(tg, hm || MT.steel, .025, .14, .1, 0, -.1, .36);
-      else if (i === 1) bx(tg, hm || MT.iron, .03, .32, .04, 0, -.16, .4);
-      else if (i === 2) bx(tg, hm || MT.iron, .13, .1, .025, 0, -.1, .41);
-      else bx(tg, hm || MT.iron, .09, .09, .15, 0, -.045, .36);
-    }
-    P.bundle = bx(P.torso, MT.wood, .24, .22, .14, 0, .1, -.16); P.bundle.visible = false; P.bundle.userData.dyn = 1; // material swapped per load
-  }
-}
-// Büyücü (healer): a woman in a long hooded robe in the owner's colour with a staff topped by a glowing orb. Same rig
-// as makeHuman (legL/legR/torso/head/armL/armR) so _animHuman drives her; the legs are only feet under the hem.
-function makeHealer(g, color, P, A) {
-  const cloth = mat(color, .85, 0);
-  const robeM = A === 4 ? XM.robe4 : cloth;
-  const trimM = [XM.fur, XM.linen, XM.emb, MT.gold, MT.white][A];
-  const sashM = [XM.hide, MT.leather, XM.emb, MT.gold, MT.black][A];
-  const footM = A >= 3 ? MT.black : MT.leather;
-  P.legL = piv(g, .06, .38, 0); bx(P.legL, footM, .07, .06, .11, 0, -.38, .01);
-  P.legR = piv(g, -.06, .38, 0); bx(P.legR, footM, .07, .06, .11, 0, -.38, .01);
-  // the skirt down to the ground (static: merged into the body), its hem in the age's trim
-  mk(G.robe, g, robeM, .44, .44, .32, 0, 0, 0);
-  mk(G.cyl, g, trimM, .45, .05, .33, 0, 0, 0);
-  if (A === 4) bx(g, cloth, .1, .44, .02, 0, 0, .162).rotation.x = -.144;   // owner-colour stole down the front of the dark robe
-  P.torso = piv(g, 0, .38, 0); bx(P.torso, robeM, .26, .34, .16, 0, 0, 0);
-  bx(P.torso, sashM, .27, .045, .17, 0, .05, 0);
-  bx(P.torso, cloth, .3, .08, .19, 0, .27, 0);   // shoulder mantle (owner colour in every age)
-  if (A === 0) { bx(P.torso, XM.fur, .31, .05, .2, 0, .32, 0); bx(P.torso, MT.leather, .015, .1, .01, 0, .17, .085); bx(P.torso, XM.bone, .035, .06, .02, 0, .12, .09); }
-  else if (A === 1) sp(P.torso, MT.bronze, .03, 0, .3, .095);
-  else if (A === 2) bx(P.torso, XM.emb, .05, .26, .02, 0, 0, .08);
-  else if (A === 3) sp(P.torso, MT.gold, .03, 0, .3, .095);
-  else { bx(P.torso, cloth, .12, .26, .02, 0, 0, .08); bx(P.torso, MT.white, .025, .26, .022, .06, 0, .08); bx(P.torso, MT.white, .025, .26, .022, -.06, 0, .08); }
-  // head with the hood up (face open to the front, +z), fringe and long strands of hair falling over the chest
-  P.head = piv(P.torso, 0, .36, 0); bx(P.head, MT.skin, .15, .16, .15, 0, 0, 0);
-  bx(P.head, cloth, .2, .06, .2, 0, .15, -.015);
-  bx(P.head, cloth, .025, .2, .19, .09, -.04, -.02); bx(P.head, cloth, .025, .2, .19, -.09, -.04, -.02);
-  bx(P.head, cloth, .2, .24, .04, 0, -.06, -.1);
-  py(P.head, cloth, .14, .1, .14, 0, .2, -.04).rotation.x = -.5;
-  bx(P.head, A === 3 ? cloth : trimM, .205, .03, .03, 0, .145, .08);   // hood rim
-  bx(P.head, XM.hairF, .15, .03, .02, 0, .125, .076);
-  // (the long strands hang from the torso, at the head's rest place (pivot y .36): on the head they cut into the chest
-  // when the idle head turns)
-  bx(P.torso, XM.hairF, .045, .26, .035, .055, .12, .085); bx(P.torso, XM.hairF, .04, .16, .03, -.055, .22, .085);
-  // slim arms in wide sleeves
-  const sl = robeM, cuff = A === 3 ? cloth : trimM;
-  P.armL = piv(P.torso, .165, .3, 0); bx(P.armL, sl, .08, .3, .08, 0, -.3, 0); bx(P.armL, cuff, .1, .07, .1, 0, -.3, 0); bx(P.armL, MT.skin, .06, .06, .06, 0, -.35, 0);
-  P.armR = piv(P.torso, -.165, .3, 0); bx(P.armR, sl, .08, .3, .08, 0, -.3, 0); bx(P.armR, cuff, .1, .07, .1, 0, -.3, 0); bx(P.armR, MT.skin, .06, .06, .06, 0, -.35, 0);
-  // the staff in her right hand: tilted against the arm's resting angle (-.3, see _animHuman) so it stands upright
-  const st = piv(P.armR, 0, -.33, .03); st.rotation.x = .3;
-  cy(st, A === 0 ? MT.dwood : MT.wood, .016, 1.0, 0, -.32, 0);
-  const cm = [XM.bone, MT.bronze, MT.dwood, MT.gold, MT.steel][A];
-  cy(st, cm, .03, .04, 0, .64, 0);
-  bx(st, cm, .018, .12, .018, .035, .66, 0); bx(st, cm, .018, .12, .018, -.035, .66, 0);
-  bx(st, cm, .018, .12, .018, 0, .66, .035); bx(st, cm, .018, .12, .018, 0, .66, -.035);
-  if (A === 0) bx(st, MT.leather, .04, .07, .04, 0, .5, 0);
-  else if (A === 2) bx(st, XM.emb, .038, .05, .038, 0, .52, 0);
-  sp(st, XM.orb, .045, 0, .74, 0);
-  P.staff = 1;
-}
-function makeHorse(g, coatHex, P, sc) {
-  const m = mat(coatHex, .9), dk = mat(0x241a12, .9);
-  P.hbody = piv(g, 0, 0, 0);
-  bx(P.hbody, m, .3, .32, .8, 0, .46, 0);
-  const neck = bx(P.hbody, m, .16, .42, .2, 0, .62, .38); neck.rotation.x = .5;
-  P.hhead = piv(P.hbody, 0, .98, .58); bx(P.hhead, m, .15, .16, .34, 0, -.06, .08);
-  bx(P.hhead, dk, .03, .08, .03, .05, .1, 0); bx(P.hhead, dk, .03, .08, .03, -.05, .1, 0);
-  bx(P.hbody, dk, .05, .3, .05, 0, .7, .36).rotation.x = .5;
-  const tail = bx(P.hbody, dk, .06, .36, .06, 0, .42, -.42); tail.rotation.x = -.3;
-  P.hl = [];
-  for (let i = 0; i < 4; i++) {
-    const l = piv(P.hbody, (i & 1 ? 1 : -1) * .1, .48, (i & 2 ? -1 : 1) * .3);
-    bx(l, m, .08, .48, .09, 0, -.48, 0); bx(l, dk, .092, .07, .102, 0, -.48, 0);   // (hoof clear of the leg's faces)
-    P.hl.push(l);
-  }
-  if (sc) P.hbody.scale.setScalar(sc);
-}
-// (owner 2026-11-23: "ayıyı düzelt", the stretched horse read as a horse) a bear of its own: heavy low body with a
-// shoulder hump, no neck, a big head with round ears and a lighter snout, short thick legs. Same pivots as makeHorse
-// (hbody / hhead / hl) so _animHorse walks it.
-function makeBear(g, P, sc) {
-  const m = mat(0x4a3322, .95), dk = mat(0x2a1c12, .95), sn = mat(0x8a6a4a, .9);
-  P.hbody = piv(g, 0, 0, 0);
-  bx(P.hbody, m, .5, .42, .82, 0, .5, 0);            // body
-  bx(P.hbody, m, .46, .16, .3, 0, .76, .18);          // shoulder hump
-  bx(P.hbody, m, .44, .36, .24, 0, .48, -.38);        // rump
-  P.hhead = piv(P.hbody, 0, .6, .46);
-  bx(P.hhead, m, .32, .28, .28, 0, 0, .08);            // head
-  bx(P.hhead, sn, .16, .13, .16, 0, -.05, .28);        // snout
-  bx(P.hhead, dk, .07, .05, .04, 0, .0, .37);          // nose
-  bx(P.hhead, m, .09, .09, .05, .11, .17, .02); bx(P.hhead, m, .09, .09, .05, -.11, .17, .02);   // ears
-  bx(P.hbody, m, .1, .1, .08, 0, .58, -.52);           // stubby tail
-  P.hl = [];
-  for (let i = 0; i < 4; i++) {
-    const l = piv(P.hbody, (i & 1 ? 1 : -1) * .16, .4, (i & 2 ? -1 : 1) * .27);
-    bx(l, m, .15, .36, .16, 0, -.2, 0); bx(l, dk, .16, .06, .2, 0, -.38, .02);   // leg + paw
-    P.hl.push(l);
-  }
-  if (sc) P.hbody.scale.setScalar(sc);
-}
+function makeHuman(g, color, k, P, age) { return makeLowPolyHuman(g, color, k, P, age); }
+function makeHorse(g, coatHex, P, sc) { return makeLowPolyHorse(g, coatHex, P, sc || 1); }
 function makeWheels(g, P, r, hw, z1, z2, age) {
   P.wheels = [];
   for (let i = 0; i < 4; i++) {
@@ -1694,13 +1445,13 @@ function makeUnitRaw(type, color, age) {
     const r = makeSeaUnit(type, color, A, root, inner, P); rig = r.rig; h = r.h; pw = r.pw; pd = r.pd;
   } else if (type === 'deer') {
     rig = 'deer'; h = .6; pw = .85; pd = 1.0;
-    makeHorse(inner, 0xa5713f, P, .5);
+    makeLowPolyAnimal(inner, 'deer', P, .5);
   } else if (type === 'wolf') {   // (the wild predators reuse the deer rig: same quadruped, other size and coat)
     rig = 'deer'; h = .5; pw = .8; pd = .95;
-    makeHorse(inner, 0x6e6964, P, .4);
+    makeLowPolyAnimal(inner, 'wolf', P, .55);
   } else if (type === 'bear') {
     rig = 'deer'; h = .8; pw = .95; pd = 1.15;
-    makeBear(inner, P, .75);
+    makeLowPolyAnimal(inner, 'bear', P, .75);
   } else { makeHuman(inner, color, KIT.villager, P, A); inner.scale.setScalar(.72); }
   inner.scale.multiplyScalar(USCALE); h *= USCALE; pw *= USCALE; pd *= USCALE;
   P.spear = !!(k && k.weapon === 'spear');
@@ -2576,6 +2327,7 @@ export class EntityView {
 
   _animHuman(v, e, t, gt, riding) {
     const P = v.P, a = e.anim;
+    updateWorkerLook(P, a);
     let ll = 0, rl = 0, la = 0, ra = 0, lean = 0, bob = 0, hy = 0, tool = '', thrust = 0;
     if (a === 'walk') {
       const s = Math.sin(t * 10);
@@ -2591,7 +2343,7 @@ export class EntityView {
       const k = gt - (e.attackT == null ? -9 : e.attackT);
       if (P.bow) { la = -1.5; ra = k >= 0 && k < .25 ? -1.5 : -1.1 - Math.min(.4, Math.max(0, k - .25) * .6); }
       else if (P.gun) { la = -1.25; ra = -1.5; if (k >= 0 && k < .25) { ra -= (.25 - k) * 2; lean = -(.25 - k) * .5; } }
-      else if (P.spear) { ra = -1.35; la = -.6; if (k >= 0 && k < .34) { const p = k / .34; thrust = Math.sin(p * PI); ra = -1.5; lean = thrust * .32; la = -.9; } }
+      else if (P.spear) { ra = 1.35; la = -.6; if (k >= 0 && k < .34) { const p = k / .34; thrust = Math.sin(p * PI); ra = 1.5; lean = thrust * .32; la = -.9; } }
       else if (k >= 0 && k < .38) { const p = k / .38; ra = -2.5 + p * 2.3; lean = Math.sin(p * PI) * .3; la = -.5; }
       else { ra = -1.0 + Math.sin(t * 3) * .08; la = -.5; }
     } else {
@@ -2616,6 +2368,7 @@ export class EntityView {
   // gp / amp (deer): a gait phase and leg swing that follow the drawn speed; others step at a fixed pace
   _animHorse(v, e, t, walking, gp, amp) {
     const hl = v.P.hl;
+    if(v.P.tail)v.P.tail.rotation.z=Math.sin(t*(walking?7:2))*(walking?.14:.07);
     if (walking) {
       const ph = gp === undefined ? t * 11 : gp, A = amp === undefined ? .7 : amp;
       const s = Math.sin(ph), c = Math.cos(ph);
@@ -3190,5 +2943,6 @@ export class EntityView {
 
 // the raw (unbaked) unit model, for screens outside the game world (the menu lobby draft: drafts/lobby.html)
 export { makeUnitRaw as makeUnitModel };
+export { makeUnit as makeBakedUnitModel };
 // the procedural building model (dev tools: tools/zfight-check.js sweeps every type x era x mask for coplanar faces)
 export { makeBuilding as makeBuildingModel };

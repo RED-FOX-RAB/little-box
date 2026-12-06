@@ -216,7 +216,7 @@ function rleDecode(a, len) { const g = new Uint8Array(len); if (!Array.isArray(a
 const RING4 = [[0.2, 0.8], [0.2, 0.2], [0.8, 0.2], [0.8, 0.8]];
 const RING8 = [[0.2, 0.8], [0.14, 0.5], [0.2, 0.2], [0.5, 0.14], [0.8, 0.2], [0.86, 0.5], [0.8, 0.8], [0.5, 0.86]];
 // map types (cfg.mapType; 'random' resolves from the seed in _generate)
-export const MAP_TYPES = ['river', 'continent', 'highlands', 'plains', 'inlandsea', 'islands'];
+export const MAP_TYPES = ['river', 'continent', 'highlands', 'plains', 'inlandsea', 'islands', 'delta', 'crater', 'canyon'];
 // per-type terrain: base/amp hills, mountains (mt threshold, mg gain, mc cap), lakes (lt threshold, lg gain), river,
 // start plateau (pi inner radius, po blend radius), forest share of open land (fs), grass variant threshold (vt), shape mask, sea border
 const MAP_P = {
@@ -226,6 +226,9 @@ const MAP_P = {
   plains: { base: 0.75, amp: 1.0, mt: 9, mg: 0, mc: 0, lt: 0.31, lg: 25, pi: 9, po: 16, fs: 0.14, vt: 0.58 },
   inlandsea: { base: 0.5, amp: 2.0, mt: 0.67, mg: 40, mc: 5, lt: 0.25, lg: 30, pi: 12, po: 20, fs: 0.2, vt: 0.6, shape: 'inlandsea' },
   islands: { base: 0.55, amp: 1.6, mt: 0.7, mg: 40, mc: 4, lt: 0.2, lg: 30, pi: 12, po: 20, fs: 0.18, vt: 0.6, shape: 'islands', border: true },
+  delta: { base:.65, amp:1.1, mt:9, mg:0, mc:0, lt:.23, lg:18, pi:10, po:18, fs:.19, vt:.66 },
+  crater: { base:.85, amp:1.4, mt:.76, mg:28, mc:3, lt:.18, lg:20, pi:10, po:18, fs:.22, vt:.63 },
+  canyon: { base:.9, amp:1.3, mt:.76, mg:25, mc:3, lt:.18, lg:18, pi:10, po:18, fs:.13, vt:.55 },
 };
 
 class Events {
@@ -499,6 +502,32 @@ export class Game {
         if (dr < w + 2.5) { const ford = (vz % 26) < 6; const dep = ford ? -0.15 : -0.9; const t = Math.max(0, (dr - w) / 2.5); h = dep + (Math.min(h, 1.2) - dep) * t; }
       }
       if (shape) h += (SEA - h) * shape(vx, vz);
+      if(mt==='delta') {
+        // Three distributaries fan out from one northern river into a southern bay.
+        const spread=sstep(N*.30,N*.92,vz)*N*.25;
+        const centre=H+dsin(vz/N*9+ph)*N*.035;
+        const dr=Math.min(Math.abs(vx-centre),Math.abs(vx-centre-spread),Math.abs(vx-centre+spread));
+        const width=Math.max(1.6,N*.012),bank=1-sstep(width,width+N*.018,dr);
+        h+=(-1.1-h)*bank;
+        const coast=sstep(N*.88,N*.99,vz)*(1-sstep(N*.30,N*.47,Math.abs(vx-H)));
+        h+=(-1.3-h)*coast;
+      } else if(mt==='crater') {
+        const r=dhypot(vx-H,vz-H)/N;
+        const irregular=(fbm(vx/N*7+330,vz/N*7+330,seed+12)-.5)*.025;
+        const lake=1-sstep(.18,.215,r+irregular);
+        h+=(-1.3-h)*lake;
+        const rim=sstep(.205,.24,r)*(1-sstep(.285,.33,r));
+        // Broad north/south and east/west passes keep the ring traversable.
+        const pass=sstep(.018,.05,Math.min(Math.abs(vx-H),Math.abs(vz-H))/N);
+        h+=rim*pass*3.6;
+      } else if(mt==='canyon') {
+        const dr=Math.abs(vx-(H+dsin(vz/N*9+ph)*N*.08))/N;
+        const cliffs=sstep(.045,.075,dr)*(1-sstep(.18,.25,dr));
+        const pass=sstep(.025,.065,Math.abs(vz/N-.5));
+        h+=cliffs*pass*3.7;
+        const channel=1-sstep(.010,.025,dr);
+        h+=(-.85-h)*channel;
+      }
       if (riv) {
         const ds = sDist(vx, vz);
         // (river start ground widened 1.7x with the bigger buildings, 2026-11-13: 9..16 -> 15..27)

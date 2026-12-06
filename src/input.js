@@ -61,6 +61,7 @@ export class Input {
     c.addEventListener('auxclick', e => e.preventDefault());
     window.addEventListener('keydown', e => this.onKeyDown(e));
     window.addEventListener('keyup', e => {
+      this.app.commander?.keys.delete(e.code);
       this.keys.delete(e.code); this.shift = e.shiftKey;
       if (e.key === ' ' && this.rot && this.rot.space) {
         const tap = this.rot.moved < 4; this.rot = null;
@@ -354,6 +355,7 @@ export class Input {
 
   // ---------- mouse ----------
   onDown(e) {
+    if(this.app.commander?.active){this.app.commander.pointerDown(e);return;}
     this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
     if (e.button === 1) {
       e.preventDefault();
@@ -408,6 +410,7 @@ export class Input {
   }
 
   onMove(e) {
+    if(this.app.commander?.active){this.app.commander.pointerMove(e);return;}
     if (e.isTrusted && this._lastTouchT && performance.now() - this._lastTouchT < 500) return;
     const cr = this._viewRect();
     const lx = e.clientX - cr.left, ly = e.clientY - cr.top;
@@ -489,6 +492,7 @@ export class Input {
   endDrag() { this.drag = null; this.box.style.display = 'none'; this.fdrag = null; this.fline.style.display = 'none'; }
 
   onUp(e) {
+    if(this.app.commander?.active){this.app.commander.drag=null;return;}
     if (e.button === 1) { if (!(this.rot && this.rot.space)) this.rot = null; this.mpan = null; return; }
     if (e.button === 2 && this.fdrag) {
       const f = this.fdrag; this.fdrag = null; this.fline.style.display = 'none';
@@ -520,6 +524,7 @@ export class Input {
       else app.select(ids);
       return;
     }
+    if(app.commander?.tryPick(e.clientX,e.clientY))return;
     const id = app.renderer.pick(e.clientX, e.clientY);
     const ent = this.ent(id);
     if (!ent || ent.dead || !this.game.isEntityVisible(ent)) { if (!e.shiftKey) app.select([]); return; }
@@ -532,6 +537,7 @@ export class Input {
   }
 
   onDbl(e) {
+    if(this.app.commander?.active)return;
     if (!this.active || this.placing || e.button !== 0) return;
     const ent = this.ent(this.app.renderer.pick(e.clientX, e.clientY));
     if (ent && ent.owner === this.me() && ent.kind === 'building' && !ent.dead) {
@@ -549,6 +555,7 @@ export class Input {
   }
 
   onWheel(e) {
+    if(this.app.commander?.active){this.app.commander.wheel(e);return;}
     e.preventDefault();
     const r = this.app.renderer, cam = r.cam;
     // touchpad mode (Settings): two-finger scroll pans, a pinch (the browser sends it as a wheel with ctrlKey) zooms
@@ -753,6 +760,8 @@ export class Input {
     this.shift = e.shiftKey;
     const app = this.app, game = this.game;
     const k = e.key, code = e.code;
+    if(app.commander?.active){app.commander.keyDown(e);return;}
+    if(code==='KeyC'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&this.active){e.preventDefault();app.commander?.enter();return;}
 
     if (code === 'F5') { e.preventDefault(); if (this.active && !app.net) app.saveGame(); return; }
     if (!this.active) return;
@@ -1007,6 +1016,7 @@ export class Input {
 
   // ---------- per frame ----------
   update(dt) {
+    if(this.app.commander?.active)return;
     this.touchTick();
     if (!this.active) return;
     const r = this.app.renderer, cam = r.cam, K = this.keys;

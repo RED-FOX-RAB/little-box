@@ -1,16 +1,29 @@
 {
-  "name": "Aevum",
-  "short_name": "Aevum",
-  "description": "Çağları aş, uygarlığını kur",
+  "name": "Little Box",
+  "short_name": "Little Box",
+  "description": "Küçük başla. Büyük düşün. Kendi dünyanı kur.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
-  "background_color": "#0b1220",
-  "theme_color": "#0b1220",
+  "background_color": "#111b26",
+  "theme_color": "#111b26",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

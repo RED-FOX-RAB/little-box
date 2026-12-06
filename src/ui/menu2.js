@@ -174,7 +174,7 @@ export function menu2Main(ui, note) {
   const bannerBody = h('div', 'm2-banner-body');
   bannerBody.append(
     htmlEl('div', 'm2-crest-emblem', SVG_CREST),
-    h('div', 'm2-logo', 'AEVUM'),
+    h('div', 'm2-logo', 'Little Box'),
     h('div', 'm2-tagline', '✦ ' + tr('Çağları aş · Uygarlığını kur') + ' ✦')
   );
   const bannerTip = htmlEl('div', 'm2-banner-tip',

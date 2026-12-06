@@ -3,6 +3,7 @@
 // Builders follow entities.js conventions: buildings add meshes to c.body / c.roof (baked later),
 // animated parts go to c.live (left unbaked, attached to the root as userData.live).
 import * as THREE from 'three';
+import {makeLowPolyAnimal} from './animals.js';
 import { loadSea, hasSea, addSeaModel, seaHeight } from './glb-models.js';
 
 const PI = Math.PI;
@@ -11,8 +12,10 @@ const G = {
   cyl: new THREE.CylinderGeometry(.5, .5, 1, 10).translate(0, .5, 0),
   cone: new THREE.ConeGeometry(.5, 1, 10).translate(0, .5, 0),
   sph: new THREE.SphereGeometry(.5, 10, 8),
+  fish: new THREE.OctahedronGeometry(.5),
   wheel: new THREE.CylinderGeometry(.5, .5, 1, 12).rotateZ(PI / 2),
   ring: new THREE.RingGeometry(.36, .5, 20).rotateX(-PI / 2),
+  ripple: new THREE.RingGeometry(.37,.384,24,1,.2,PI*1.6).rotateX(-PI/2),
   tri: (() => { // thin triangular sail, base along z at y=0, apex up at z=0 (local +x thickness)
     const g = new THREE.BufferGeometry();
     const p = [0, 0, -.5, 0, 0, .5, 0, 1, -.5, 0, 1, -.5, 0, 0, .5, 0, 0, -.5, 0, 1, -.5, 0, 0, .5, 0, 0, -.5];
@@ -42,9 +45,9 @@ const M = {
   gold: mat(0xffc62e, .25, 1), glass: mat(0x2a3440, .3, .2, 0x332200), rust: mat(0x6a4a3a, .8, .4),
 };
 const FOAM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .45, depthWrite: false });
-const RIPPLE = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: .85, depthWrite: false });
+const RIPPLE = new THREE.MeshBasicMaterial({ color: 0xb9d6dc, transparent: true, opacity: .17, depthWrite: false });
 // (owner 2026-11-25: fish easier to see) dark backs of the shoal just under the surface, always shown
-const SHOAL = new THREE.MeshBasicMaterial({ color: 0xd8eef4, transparent: true, opacity: .8, depthWrite: false });
+const SHOAL = new THREE.MeshBasicMaterial({ color: 0x325666, transparent: true, opacity: .28, depthWrite: false });
 
 function mk(geo, p, m, sx, sy, sz, x, y, z) {
   const o = new THREE.Mesh(geo, m);
@@ -214,10 +217,8 @@ const SEA_BUILD = {
     const live = new THREE.Group(); c.live = live; live.userData.sheep = [];
     for (let i = 0; i < 8; i++) {
       const sh = new THREE.Group(); live.add(sh);
-      mk(G.sph, sh, M.wool, .28, .22, .38, 0, .2, 0);
-      for (let l = 0; l < 4; l++) cy(sh, M.shead, .025, .12, (l & 1 ? .07 : -.07), 0, (l & 2 ? .1 : -.1));
-      const hd = piv(sh, 0, .26, .17); bx(hd, M.shead, .1, .1, .14, 0, -.05, .05);
-      sh.userData.head = hd;
+      const rig={};makeLowPolyAnimal(sh,'sheep',rig,.48);
+      sh.userData.head=rig.hhead;sh.userData.legs=rig.hl;
       const a = i * 2.4, rr = .35 + (i % 3) * .3;
       sh.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr * .8 + .2);
       sh.userData.tx = sh.position.x; sh.userData.tz = sh.position.z; sh.userData.w = i * .7;
@@ -279,6 +280,7 @@ export function seaAnimBuilding(view, v, e, dt, t, U) {
     const s = sh[i], u = s.userData;
     s.visible = i < n; if (!s.visible) continue;
     const dx = u.tx - s.position.x, dz = u.tz - s.position.z, d = Math.sqrt(dx * dx + dz * dz);
+    if (u.legs) for(let j=0;j<4;j++)u.legs[j].rotation.x=d>.03?Math.sin(t*9+i)*(j===0||j===3?1:-1)*.4:0;
     if (d > .03) {
       const st = Math.min(d, dt * sp);
       s.position.x += dx / d * st; s.position.z += dz / d * st;
@@ -301,13 +303,13 @@ export function seaAnimBuilding(view, v, e, dt, t, U) {
 export function makeFish(e) {
   const root = new THREE.Group(), g = new THREE.Group(); root.add(g);
   const rings = [];
-  for (let i = 0; i < 3; i++) { const r = mk(G.ring, g, RIPPLE, 2, 1, 2, (i - 1) * .35, .02, (i & 1) * .3 - .15); r.castShadow = false; r.receiveShadow = false; rings.push(r); }
+  for (let i = 0; i < 2; i++) { const r = mk(G.ripple, g, RIPPLE, 1, 1, 1, (i-.5)*.35,.02,(i&1)*.3-.15);r.rotation.y=e.id*.7+i*2;r.castShadow=false;r.receiveShadow=false;rings.push(r); }
   const backs = [];
-  for (let i = 0; i < 9; i++) { const b = mk(G.sph, g, SHOAL, .22, .015, .6, Math.cos(i * 2.4) * (.3 + (i % 3) * .25), .035, Math.sin(i * 2.4) * (.3 + (i % 3) * .25)); b.castShadow = false; b.receiveShadow = false; b.userData.ph = i * .9 + e.id * .37; b.userData.r = .3 + (i % 3) * .25; backs.push(b); }
+  for (let i = 0; i < 4; i++) { const b = mk(G.sph, g, SHOAL, .10, .015, .32, Math.cos(i * 2.4) * (.3 + (i % 3) * .25), .035, Math.sin(i * 2.4) * (.3 + (i % 3) * .25)); b.castShadow = false; b.receiveShadow = false; b.userData.ph = i * .9 + e.id * .37; b.userData.r = .3 + (i % 3) * .25; backs.push(b); }
   const fish = [], n = 5 + (e.id % 3);
   for (let i = 0; i < n; i++) {
     const f = new THREE.Group(); g.add(f);
-    mk(G.sph, f, M.fish, .1, .11, .32, 0, 0, 0);
+    mk(G.fish, f, M.fish, .1, .11, .32, 0, 0, 0);
     const tl = bx(f, M.fish, .015, .13, .1, 0, -.06, -.18); tl.castShadow = false;
     f.visible = false; f.userData.ph = i * 1.37 + e.id * .31; f.userData.a = i * 2.1;
     fish.push(f);
@@ -319,7 +321,7 @@ export function seaAnimFish(v, t) {
   const U = v.root.userData; if (!U.fishShoal) return;
   v.root.position.y = .02;
   const rings = U.rings;
-  for (let i = 0; i < rings.length; i++) { const k = ((t * .35 + i / rings.length) % 1); const s = .8 + k * 2; rings[i].scale.set(s, 1, s); }
+  for (let i = 0; i < rings.length; i++) { const k = ((t * .24 + i / rings.length+v.e.id*.13) % 1); const s = .5 + k * 1.2; rings[i].scale.set(s, 1, s); }
   const backs = U.backs;
   if (backs) for (let i = 0; i < backs.length; i++) { const b = backs[i], a = t * (.5 + (i % 3) * .12) * (i & 1 ? 1 : -1) + b.userData.ph; b.position.set(Math.cos(a) * b.userData.r, .035, Math.sin(a) * b.userData.r); b.rotation.y = -a + (i & 1 ? 0 : PI); }
   const fish = U.fish;
